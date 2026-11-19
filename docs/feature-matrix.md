@@ -155,7 +155,7 @@
 | 功能 | 参考 | 状态 | 优先级 | 说明 |
 | --- | --- | --- | --- | --- |
 | Retroid Pocket Duo 真机 | bili-duo | ✅ | P0 | 双/单屏、IME、手柄已验 |
-| MuMu / AYN Thor 兼容 | bili-duo | ⬜ | P2 | v1 验收目标仅 Duo；布局已按宽度自适应 |
+| MuMu / AYN Thor 兼容 | bili-duo | 🟡 | P2 | MuMu 1280×960 登录页已渲染验证；登录后页面/串流未在模拟器复测；AYN Thor 无设备 |
 | 720p/30 性能档 | 官方 | ✅ | P1 | 真机切到 720p/30 后重连，状态页显示 1280×720、30 FPS、1.2 Mbps、5 ms |
 | 发热/功耗策略 | bili-duo | ⬜ | P2 | 降码率优先于降输入 |
 | 前后台会话保持 | 官方 | ✅ | P1 | Home 后静音并 release-all + `gpd_disconnect`，XInput 消失；返回后画面恢复且重新 `gpd_connect` |
