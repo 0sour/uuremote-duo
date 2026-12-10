@@ -618,26 +618,29 @@ internal fun settingsRows(
             ),
             row(
                 "帧率",
-                "30 / 60 FPS",
+                "30 / 60 / 90 / 144 FPS；高帧率需主机支持",
                 "${settings.fps} FPS",
                 adjust = { delta ->
-                    onChange(settings.copy(fps = if (delta < 0) 30 else 60))
+                    val values = listOf(30, 60, 90, 144)
+                    val index = values.indexOf(settings.fps).let { if (it < 0) 0 else it }
+                    val step = if (delta == 0) 1 else delta
+                    onChange(settings.copy(fps = values[(index + step + values.size) % values.size]))
                 },
             ),
             row(
                 "画质",
-                "流畅 / 标准 / 高清",
+                "流畅 / 清晰 / 高清 / 原画",
                 qualityLabel(settings.quality),
-                adjust = stringCycle(listOf("smooth", "standard", "hd"), settings.quality) {
+                adjust = stringCycle(listOf("smooth", "standard", "hd", "bluray"), settings.quality) {
                     onChange(settings.copy(quality = it))
                 },
             ),
             row(
                 "码率上限",
-                "自动或手动上限",
+                "自动或 20–500 Mbps；高码率需网络支持",
                 if (settings.bitrateMbps == 0) "自动" else "${settings.bitrateMbps} Mbps",
                 adjust = { delta ->
-                    val values = listOf(0, 20, 50, 100)
+                    val values = listOf(0, 20, 50, 100, 200, 500)
                     val index = values.indexOf(settings.bitrateMbps).coerceAtLeast(0)
                     val step = if (delta == 0) 1 else delta
                     onChange(settings.copy(bitrateMbps = values[(index + step + values.size) % values.size]))
@@ -943,7 +946,8 @@ private fun resolutionLabel(value: String): String = when (value) {
 
 private fun qualityLabel(value: String): String = when (value) {
     "smooth" -> "流畅"
-    "standard" -> "标准"
+    "standard" -> "清晰"
+    "bluray" -> "原画"
     else -> "高清"
 }
 

@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.sour.duoremote.ui.shell
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Monitor
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.sour.duoremote.R
+import com.sour.duoremote.ui.luma.DuoKeys
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaFocusable
+import com.sour.duoremote.ui.luma.LumaMetrics
+import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaType
+import kotlinx.coroutines.delay
+
+enum class DuoDestination(
+    val label: String,
+    val icon: ImageVector,
+) {
+    DEVICES("设备", Icons.Outlined.Monitor),
+    FILES("文件", Icons.Outlined.Folder),
+    SETTINGS("设置", Icons.Outlined.Settings),
+    ACCOUNT("账号", Icons.Outlined.Person),
+}
+
+data class DuoAction(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val onClick: () -> Unit,
+)
+
+data class DuoKeyHint(val key: String, val label: String)
+
+enum class DuoModeTone(val color: Color) {
+    LOCAL(LumaColors.Accent),
+    PASSTHROUGH(LumaColors.Signal),
+    MENU(LumaColors.Warning),
+}
+
+/**
+ * Fixed browse shell transplanted from LumaDuo: 64dp rail, 44dp app bar, flexible
+ * content and 28dp mode bar. All controls live on the bottom display; the top screen
+ * is a read-only context mirror.
+ */
+@Composable
+fun LumaDuoShell(
+    destination: DuoDestination,
+    onDestinationChange: (DuoDestination) -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    memberLabel: String? = null,
+    memberTone: Color = LumaColors.Vip,
+    actions: List<DuoAction> = emptyList(),
+    modeLabel: String = "手柄：下屏",
+    modeHint: String? = null,
+    modeTone: DuoModeTone = DuoModeTone.LOCAL,
+    keyHints: List<DuoKeyHint> = listOf(
+        DuoKeyHint(DuoKeys.ConfirmLabel, "选择"),
+        DuoKeyHint(DuoKeys.BackLabel, "返回"),
+    ),
+    overlayOpen: Boolean = false,
+    pageFormOpen: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val requesters = remember {
+        DuoDestination.entries.associateWith { FocusRequester() }
+    }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val view = LocalView.current
+    LaunchedEffect(windowFocused, destination, pageFormOpen) {
+        if (windowFocused && !overlayOpen) {
+            delay(120)
+            // Compose only honours FocusRequester once its host view owns focus.
+            view.requestFocus()
+            requesters[destination]?.requestFocus()
+        }
+    }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(LumaColors.Bg),
+    ) {
+        val compact = maxWidth < 600.dp
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                DuoRail(
+                    destination = destination,
+                    onDestinationChange = onDestinationChange,
+                    requesters = requesters,
+                    compact = compact,
+                )
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    DuoAppBar(
+                        title = title,
+                        subtitle = subtitle,
+                        memberLabel = memberLabel,
+                        memberTone = memberTone,
+                        actions = actions,
+                        compact = compact,
+                    )
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        content()
+                    }
+                }
+            }
+            DuoModeBar(
+                label = modeLabel,
+                hint = modeHint,
+                tone = modeTone,
+                keyHints = keyHints,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DuoRail(
+    destination: DuoDestination,
+    onDestinationChange: (DuoDestination) -> Unit,
+    requesters: Map<DuoDestination, FocusRequester>,
+    compact: Boolean,
+) {
+    val focusManager = LocalFocusManager.current
+    Column(
+        Modifier
+            .width(if (compact) 52.dp else LumaMetrics.RailWidth)
+            .fillMaxHeight()
+            .background(LumaColors.Surface2)
+            .drawBehind {
+                drawLine(
+                    color = LumaColors.Outline,
+                    start = Offset(size.width - 1f, 0f),
+                    end = Offset(size.width - 1f, size.height),
+                    strokeWidth = 1f,
+                )
+            }
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_brand_mark),
+            contentDescription = "DuoRemote",
+            modifier = Modifier
+                .padding(top = 2.dp, bottom = if (compact) 6.dp else 10.dp)
+                .size(if (compact) 30.dp else 38.dp)
+                .clip(RoundedCornerShape(8.dp)),
+        )
+        DuoDestination.entries.forEach { item ->
+            val selected = item == destination
+            LumaFocusable(
+                onClick = {
+                    if (selected) {
+                        focusManager.moveFocus(FocusDirection.Right)
+                    } else {
+                        onDestinationChange(item)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 48.dp else 56.dp)
+                    .padding(vertical = 2.dp),
+                cornerRadius = 8.dp,
+                focusRequester = requesters.getValue(item),
+            ) { focused ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(LumaShapes.control)
+                        .background(
+                            when {
+                                selected -> LumaColors.AccentSoft
+                                focused -> LumaColors.Surface3
+                                else -> Color.Transparent
+                            },
+                        ),
+                ) {
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .width(3.dp)
+                                .height(20.dp)
+                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                .background(LumaColors.Accent),
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (compact) 20.dp else 22.dp),
+                            tint = if (selected) LumaColors.Accent else LumaColors.Secondary,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = item.label,
+                            style = LumaType.micro,
+                            color = if (selected) LumaColors.Accent else LumaColors.Secondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuoAppBar(
+    title: String,
+    subtitle: String?,
+    memberLabel: String?,
+    memberTone: Color,
+    actions: List<DuoAction>,
+    compact: Boolean,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(if (compact) 40.dp else LumaMetrics.AppBarHeight)
+            .background(LumaColors.Surface1)
+            .drawBehind {
+                drawLine(
+                    color = LumaColors.Outline,
+                    start = Offset(0f, size.height - 1f),
+                    end = Offset(size.width, size.height - 1f),
+                    strokeWidth = 1f,
+                )
+            }
+            .padding(start = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = LumaType.titleM,
+                color = LumaColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (subtitle != null && !compact) {
+                Text(
+                    text = subtitle,
+                    style = LumaType.micro,
+                    color = LumaColors.Tertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
+        if (memberLabel != null) {
+            Text(
+                text = memberLabel,
+                style = LumaType.micro.copy(fontWeight = FontWeight.SemiBold),
+                color = memberTone,
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .clip(LumaShapes.chip)
+                    .background(memberTone.copy(alpha = 0.12f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                maxLines = 1,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            actions.forEach { action ->
+                LumaFocusable(
+                    onClick = action.onClick,
+                    modifier = Modifier.size(if (compact) 36.dp else LumaMetrics.TouchTarget),
+                    cornerRadius = 8.dp,
+                ) { focused ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(LumaShapes.control)
+                            .background(if (focused) LumaColors.Surface3 else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = action.contentDescription,
+                            modifier = Modifier.size(18.dp),
+                            tint = LumaColors.Secondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuoModeBar(
+    label: String,
+    hint: String?,
+    tone: DuoModeTone,
+    keyHints: List<DuoKeyHint>,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(LumaMetrics.ModeBarHeight)
+            .background(LumaColors.Surface1)
+            .drawBehind {
+                drawLine(
+                    color = LumaColors.Outline,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1f,
+                )
+            }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(tone.color),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = LumaType.micro,
+            color = LumaColors.Secondary,
+            maxLines = 1,
+        )
+        if (hint != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "· $hint",
+                style = LumaType.micro,
+                color = LumaColors.Tertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            keyHints.forEach { keyHint ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = keyHint.key,
+                        style = LumaType.micro.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumaColors.Accent,
+                        modifier = Modifier
+                            .clip(LumaShapes.chip)
+                            .background(LumaColors.Surface3)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                    Text(
+                        text = keyHint.label,
+                        style = LumaType.micro,
+                        color = LumaColors.Tertiary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Shared content inset for pages inside the browse shell. */
+@Composable
+fun DuoPagePadding(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = LumaMetrics.PagePadding, vertical = 10.dp)
+            .widthIn(max = 960.dp),
+    ) {
+        content()
+    }
+}

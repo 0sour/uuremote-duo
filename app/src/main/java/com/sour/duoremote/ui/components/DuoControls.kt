@@ -97,6 +97,7 @@ fun DuoPageHeader(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     trailing: String? = null,
+    badge: (@Composable () -> Unit)? = null,
     compact: Boolean = true,
 ) {
     val colors = LocalDuoColors.current
@@ -142,6 +143,9 @@ fun DuoPageHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (badge != null) {
+            badge()
         }
         if (trailing != null) {
             Text(

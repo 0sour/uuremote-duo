@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,9 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.ui.components.gamepadFocusRing
-import com.sour.duoremote.ui.theme.DuoMonoStyle
-import com.sour.duoremote.ui.theme.DuoRadius
-import com.sour.duoremote.ui.theme.LocalDuoColors
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaType
 
 @Composable
 fun LocalMenuOverlay(
@@ -57,7 +56,6 @@ fun LocalMenuOverlay(
     onControlCenter: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    val colors = LocalDuoColors.current
     val selected = ui.localMenuIndex
     val focus = remember { FocusRequester() }
     BackHandler(onBack = onClose)
@@ -88,7 +86,7 @@ fun LocalMenuOverlay(
     Box(
         Modifier
             .fillMaxSize()
-            .background(colors.scrim)
+            .background(Color.Black.copy(alpha = 0.68f))
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
                 if (native.action != KeyEvent.ACTION_UP) {
@@ -129,10 +127,10 @@ fun LocalMenuOverlay(
     ) {
         Column(
             Modifier
-                .width(430.dp)
-                .clip(RoundedCornerShape(DuoRadius.xl))
-                .background(colors.surface1)
-                .border(1.dp, colors.outlineStrong, RoundedCornerShape(DuoRadius.xl))
+                .width(440.dp)
+                .clip(LumaShapes.sheet)
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, LumaShapes.sheet)
                 .clickable { }
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -141,8 +139,8 @@ fun LocalMenuOverlay(
                 Column(Modifier.weight(1f)) {
                     Text(
                         "本地菜单",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
-                        color = colors.textPrimary,
+                        style = LumaType.titleM,
+                        color = LumaColors.Text,
                     )
                     Text(
                         if (gamepadPassthrough) {
@@ -150,24 +148,24 @@ fun LocalMenuOverlay(
                         } else {
                             "本地操作时 A 打开；B 确认 / A 关闭"
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
-                        color = colors.textTertiary,
+                        style = LumaType.caption,
+                        color = LumaColors.Tertiary,
                     )
                 }
                 Row(
                     Modifier
                         .height(22.dp)
-                        .clip(RoundedCornerShape(DuoRadius.pill))
-                        .background(colors.warning.copy(alpha = 0.10f))
+                        .clip(RoundedCornerShape(50))
+                        .background(LumaColors.Warning.copy(alpha = 0.10f))
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Box(Modifier.size(5.dp).background(colors.warning, CircleShape))
+                    Box(Modifier.size(5.dp).background(LumaColors.Warning, CircleShape))
                     Text(
                         "远端手柄已暂停",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = colors.warning,
+                        style = LumaType.micro,
+                        color = LumaColors.Warning,
                     )
                 }
             }
@@ -211,12 +209,12 @@ fun LocalMenuOverlay(
                 Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(colors.outline.copy(alpha = 0.5f)),
+                    .background(LumaColors.Outline.copy(alpha = 0.5f)),
             )
             Text(
                 "打开本地菜单时，应用会先发零值并 gpd_disconnect，释放远端所有按住的键；关闭后恢复直通并重新 gpd_connect。本地操作模式下，手柄才用于导航抽屉。",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 13.sp),
-                color = colors.textTertiary,
+                style = LumaType.micro,
+                color = LumaColors.Tertiary,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
@@ -233,22 +231,21 @@ private fun MenuOption(
     danger: Boolean = false,
     showKey: Boolean = true,
 ) {
-    val colors = LocalDuoColors.current
     Row(
         Modifier
             .fillMaxWidth()
-            .height(42.dp)
-            .gamepadFocusRing(selected, DuoRadius.md)
-            .clip(RoundedCornerShape(DuoRadius.md))
-            .background(if (selected) colors.accentSoft else colors.surface2)
+            .height(46.dp)
+            .gamepadFocusRing(selected, 10.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) LumaColors.Surface3 else LumaColors.Surface1)
             .border(
                 1.dp,
                 when {
-                    danger -> colors.error.copy(alpha = 0.22f)
-                    selected -> colors.accent.copy(alpha = 0.45f)
-                    else -> colors.outline
+                    danger -> LumaColors.Error.copy(alpha = 0.22f)
+                    selected -> LumaColors.FocusRing.copy(alpha = 0.35f)
+                    else -> LumaColors.Outline
                 },
-                RoundedCornerShape(DuoRadius.md),
+                RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
@@ -258,26 +255,26 @@ private fun MenuOption(
         Icon(
             icon,
             contentDescription = null,
-            tint = if (danger) colors.error else if (selected) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(16.dp),
+            tint = if (danger) LumaColors.Error else if (selected) LumaColors.Accent else LumaColors.Secondary,
+            modifier = Modifier.size(18.dp),
         )
         Text(
             label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 12.sp),
-            color = if (danger) colors.error else colors.textPrimary,
+            style = LumaType.bodyL.copy(fontWeight = FontWeight.Medium),
+            color = if (danger) LumaColors.Error else LumaColors.Text,
             modifier = Modifier.weight(1f),
         )
         if (mode != null) {
-            Text(mode, style = DuoMonoStyle.copy(fontSize = 10.sp), color = colors.accent)
+            Text(mode, style = LumaType.caption, color = LumaColors.Accent)
         }
         if (showKey) {
             Text(
                 "B",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
-                color = colors.textSecondary,
+                style = LumaType.micro.copy(fontWeight = FontWeight.SemiBold),
+                color = LumaColors.Secondary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(5.dp))
-                    .border(1.dp, colors.outline, RoundedCornerShape(5.dp))
+                    .border(1.dp, LumaColors.Outline, RoundedCornerShape(5.dp))
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )
         }

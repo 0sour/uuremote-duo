@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +48,9 @@ import com.sour.duoremote.ui.components.DuoActionBar
 import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
 import java.text.SimpleDateFormat
@@ -227,7 +231,7 @@ fun LocalPickerScreen(
                             else -> onBack()
                         }
                     },
-                    height = 38,
+                    height = 44,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                 )
             }
@@ -273,13 +277,13 @@ private fun RootChip(
     val colors = LocalDuoColors.current
     Row(
         modifier
-            .height(32.dp)
-            .clip(RoundedCornerShape(DuoRadius.sm))
-            .background(if (selected) colors.accentSoft else colors.surface1)
+            .height(38.dp)
+            .clip(LumaShapes.control)
+            .background(if (selected) LumaColors.Surface3 else LumaColors.Surface1)
             .border(
                 1.dp,
-                if (selected) colors.accent.copy(alpha = 0.45f) else colors.outline,
-                RoundedCornerShape(DuoRadius.sm),
+                if (selected) LumaColors.Accent.copy(alpha = 0.45f) else LumaColors.Outline,
+                LumaShapes.control,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp),
@@ -289,22 +293,19 @@ private fun RootChip(
         Icon(
             Icons.Outlined.Folder,
             contentDescription = null,
-            tint = if (selected) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(15.dp),
+            tint = if (selected) LumaColors.Accent else LumaColors.Secondary,
+            modifier = Modifier.size(17.dp),
         )
         Text(
             label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            color = if (selected) colors.accent else colors.textPrimary,
+            style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
+            color = if (selected) LumaColors.Accent else LumaColors.Text,
             maxLines = 1,
         )
         Text(
             detail,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-            color = colors.textTertiary,
+            style = LumaType.micro,
+            color = LumaColors.Tertiary,
             maxLines = 1,
         )
     }
@@ -321,13 +322,13 @@ private fun PathBar(
 ) {
     val colors = LocalDuoColors.current
     Row(
-        Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             path.ifBlank { "本机" },
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.textTertiary,
+            style = LumaType.caption,
+            color = LumaColors.Tertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -335,16 +336,16 @@ private fun PathBar(
         TextButton(onClick = onUp, enabled = canGoUp) {
             Text(
                 "上级",
-                fontSize = 9.sp,
-                color = if (canGoUp) colors.accent else colors.textTertiary,
+                style = LumaType.caption,
+                color = if (canGoUp) LumaColors.Accent else LumaColors.Tertiary,
             )
         }
         TextButton(onClick = onRefresh) {
-            Text("刷新", fontSize = 9.sp, color = colors.accent)
+            Text("刷新", style = LumaType.caption, color = LumaColors.Accent)
         }
         if (canRevoke) {
             TextButton(onClick = onRevoke) {
-                Text("撤销授权", fontSize = 9.sp, color = colors.error)
+                Text("撤销授权", style = LumaType.caption, color = LumaColors.Error)
             }
         }
     }
@@ -408,16 +409,13 @@ private fun AuthPrompt(
             )
             Text(
                 "授权一个文件夹",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = colors.textPrimary,
+                style = LumaType.titleM,
+                color = LumaColors.Text,
             )
             Text(
                 "只需选择一次，之后浏览、上传、下载都在应用内完成。建议新建一个专用文件夹，只放需要传输的文件。首次授权会短暂打开系统页面；不授权也可以使用无需权限的应用目录。",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = colors.textSecondary,
+                style = LumaType.caption,
+                color = LumaColors.Secondary,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -437,7 +435,7 @@ private fun AuthPrompt(
                 onAction = { index ->
                     if (index == 0) onGrantFolder() else onUseApp()
                 },
-                height = 38,
+                height = 44,
             )
         }
     }
@@ -471,14 +469,25 @@ private fun LocalEntryList(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
-                    .gamepadFocusRing(selected, DuoRadius.sm)
-                    .clip(RoundedCornerShape(DuoRadius.sm))
-                    .background(if (selected) colors.accentSoft else colors.surface1)
+                    .height(56.dp)
+                    .gamepadFocusRing(selected, 10.dp)
+                    .clip(LumaShapes.card)
+                    .background(
+                        if (selected) {
+                            Brush.horizontalGradient(
+                                listOf(LumaColors.Accent.copy(alpha = 0.13f), LumaColors.Surface1),
+                            )
+                        } else {
+                            Brush.horizontalGradient(
+                                listOf(LumaColors.Surface1, LumaColors.Surface1),
+                            )
+                        },
+                    )
                     .border(
                         1.dp,
-                        if (selected) colors.accent.copy(alpha = 0.45f) else colors.outline,
-                        RoundedCornerShape(DuoRadius.sm),
+                        if (selected) LumaColors.Accent.copy(alpha = 0.38f)
+                        else LumaColors.Outline.copy(alpha = 0.55f),
+                        LumaShapes.card,
                     )
                     .clickable {
                         onSelect(index)
@@ -490,18 +499,17 @@ private fun LocalEntryList(
                 Icon(
                     if (entry.isDirectory) Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile,
                     contentDescription = null,
-                    tint = if (entry.isDirectory) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(17.dp),
+                    tint = if (entry.isDirectory) LumaColors.Accent else LumaColors.Secondary,
+                    modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         entry.name,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = if (entry.isDirectory) FontWeight.Medium else FontWeight.Normal,
+                        style = LumaType.bodyL.copy(
+                            fontWeight = if (entry.isDirectory) FontWeight.SemiBold else FontWeight.Normal,
                         ),
-                        color = colors.textPrimary,
+                        color = LumaColors.Text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -511,22 +519,22 @@ private fun LocalEntryList(
                             entry.size < 0 -> "大小未知"
                             else -> formatLocalSize(entry.size)
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = colors.textTertiary,
+                        style = LumaType.caption,
+                        color = LumaColors.Tertiary,
                         maxLines = 1,
                     )
                 }
                 Text(
                     formatLocalTime(entry.modifiedTime),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = colors.textTertiary,
+                    style = LumaType.caption,
+                    color = LumaColors.Tertiary,
                     maxLines = 1,
                 )
                 if (showUploadFolders && entry.isDirectory) {
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier
-                            .size(26.dp)
+                            .size(30.dp)
                             .clickable {
                                 onSelect(index)
                                 onUploadFolder(entry)
@@ -536,8 +544,8 @@ private fun LocalEntryList(
                         Icon(
                             Icons.Outlined.Upload,
                             contentDescription = "上传此文件夹",
-                            tint = colors.textTertiary,
-                            modifier = Modifier.size(17.dp),
+                            tint = LumaColors.Tertiary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 } else if (showMarks && !entry.isDirectory) {
@@ -545,15 +553,15 @@ private fun LocalEntryList(
                     val marked = isMarked(entry)
                     Box(
                         Modifier
-                            .size(26.dp)
+                            .size(30.dp)
                             .clickable { onToggleMark(entry) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             if (marked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
                             contentDescription = if (marked) "取消选择" else "加入上传列表",
-                            tint = if (marked) colors.accent else colors.textTertiary,
-                            modifier = Modifier.size(17.dp),
+                            tint = if (marked) LumaColors.Accent else LumaColors.Tertiary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -577,8 +585,8 @@ private fun LocalFooter(state: LocalFilesUiState) {
 
                 else -> "B 打开文件夹/保存 · A 返回 · X 刷新 · L1/R1 切换目录"
             },
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-            color = colors.textTertiary,
+            style = LumaType.micro,
+            color = LumaColors.Tertiary,
             maxLines = 1,
         )
     }

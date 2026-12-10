@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,9 +33,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -41,6 +50,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
+import com.sour.duoremote.data.MemberTier
 import com.sour.duoremote.data.SecureStore
 import com.sour.duoremote.data.SettingsStore
 import com.sour.duoremote.protocol.api.ErrorText
@@ -48,11 +59,14 @@ import com.sour.duoremote.protocol.api.UuApiClient
 import com.sour.duoremote.protocol.file.FileEntry
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.rtc.RtcRuntime
+import com.sour.duoremote.session.ActiveTransfer
 import com.sour.duoremote.session.DownloadSource
 import com.sour.duoremote.session.DownloadTarget
 import com.sour.duoremote.session.FileTransferState
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.SessionKeepAliveService
+import com.sour.duoremote.session.TransferKind
+import com.sour.duoremote.session.TransferStatus
 import com.sour.duoremote.session.UploadSource
 import com.sour.duoremote.ui.AppRoute
 import com.sour.duoremote.ui.components.GamepadHelpOverlay
@@ -62,7 +76,6 @@ import com.sour.duoremote.ui.controlcenter.ControlField
 import com.sour.duoremote.ui.controlcenter.controlRows
 import com.sour.duoremote.ui.devices.DeviceManageAction
 import com.sour.duoremote.ui.devices.DeviceManageScreen
-import com.sour.duoremote.ui.devices.DeviceManageTopPreview
 import com.sour.duoremote.ui.devices.DeviceManageUiState
 import com.sour.duoremote.ui.files.FilesScreen
 import com.sour.duoremote.ui.files.FilesTab
@@ -78,14 +91,12 @@ import com.sour.duoremote.ui.files.LocalRootKind
 import com.sour.duoremote.ui.files.PendingDownload
 import com.sour.duoremote.ui.home.BlackHost
 import com.sour.duoremote.ui.home.DemoDevice
+import com.sour.duoremote.ui.home.DemoDevices
 import com.sour.duoremote.ui.home.DeviceSort
 import com.sour.duoremote.ui.home.sortDevices
-import com.sour.duoremote.ui.home.DualBottomScreen
 import com.sour.duoremote.ui.home.EmptyDevice
 import com.sour.duoremote.ui.home.HomeFocus
 import com.sour.duoremote.ui.home.HomeUiState
-import com.sour.duoremote.ui.home.SingleHomeScreen
-import com.sour.duoremote.ui.home.TopDetailScreen
 import com.sour.duoremote.ui.host.DuoPresentation
 import com.sour.duoremote.ui.host.HostCoordinator
 import com.sour.duoremote.ui.host.HostLayout
@@ -93,22 +104,33 @@ import com.sour.duoremote.ui.host.ScreenMode
 import com.sour.duoremote.ui.host.SingleHost
 import com.sour.duoremote.ui.input.GamepadMapper
 import com.sour.duoremote.ui.input.InputRouter
-import com.sour.duoremote.ui.screens.account.AccountSingleScreen
-import com.sour.duoremote.ui.screens.account.AccountTopPreview
 import com.sour.duoremote.ui.screens.keysetup.KeySetupScreen
 import com.sour.duoremote.ui.screens.login.LoginBottomPane
 import com.sour.duoremote.ui.screens.login.LoginController
 import com.sour.duoremote.ui.screens.login.LoginMode
 import com.sour.duoremote.ui.screens.login.LoginSingleScreen
 import com.sour.duoremote.ui.screens.login.LoginTopPane
-import com.sour.duoremote.ui.settings.SettingsBottomScreen
 import com.sour.duoremote.ui.settings.SettingsCategory
-import com.sour.duoremote.ui.settings.SettingsSingleScreen
-import com.sour.duoremote.ui.settings.SettingsTopPreview
 import com.sour.duoremote.ui.settings.SettingsUiState
 import com.sour.duoremote.ui.settings.settingsRows
+import com.sour.duoremote.ui.shell.DuoAccountPage
+import com.sour.duoremote.ui.shell.DuoAction
+import com.sour.duoremote.ui.shell.DuoConfirmPanel
+import com.sour.duoremote.ui.shell.DuoDestination
+import com.sour.duoremote.ui.shell.DuoDevicesPage
+import com.sour.duoremote.ui.shell.DuoKeyHint
+import com.sour.duoremote.ui.shell.DuoModeTone
+import com.sour.duoremote.ui.shell.DuoOverlay
+import com.sour.duoremote.ui.shell.DuoSettingsPage
+import com.sour.duoremote.ui.shell.DuoSettingsTop
+import com.sour.duoremote.ui.shell.DuoTopScreen
+import com.sour.duoremote.ui.shell.LumaDuoShell
+import com.sour.duoremote.ui.shell.rememberOverlayInitialFocus
+import com.sour.duoremote.ui.luma.DuoKeys
+import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.streaming.DualStreamingBottom
 import com.sour.duoremote.ui.streaming.ImeMode
+import com.sour.duoremote.ui.streaming.LocalMenuOverlay
 import com.sour.duoremote.ui.streaming.RemoteVideo
 import com.sour.duoremote.ui.streaming.SingleStreamingScreen
 import com.sour.duoremote.ui.streaming.StreamingUiState
@@ -135,6 +157,7 @@ class MainActivity : ComponentActivity() {
     private val homeUi = HomeUiState()
     private val settingsUi = SettingsUiState()
     private val controlCenter = ControlCenterState()
+    private var controlCenterPaywall by mutableStateOf(false)
     private val filesUi = FilesUiState()
     private val localFilesUi = LocalFilesUiState()
     private val deviceManage = DeviceManageUiState()
@@ -149,6 +172,41 @@ class MainActivity : ComponentActivity() {
     private lateinit var settingsStore: SettingsStore
     private var hasKey by mutableStateOf(false)
     private var hasToken by mutableStateOf(false)
+    private val shellPreview by lazy {
+        BuildConfig.DEBUG && intent.getBooleanExtra("shell_preview", false)
+    }
+    private val controlPreview by lazy {
+        shellPreview && intent.getStringExtra("shell_preview_screen") == "control"
+    }
+    private val menuPreview by lazy {
+        BuildConfig.DEBUG && shellPreview &&
+            intent.getStringExtra("shell_preview_screen") == "menu"
+    }
+    private val filesTopPreview by lazy {
+        BuildConfig.DEBUG && shellPreview &&
+            intent.getStringExtra("shell_preview_screen") == "files-top"
+    }
+    private val filesPreview by lazy {
+        BuildConfig.DEBUG && shellPreview &&
+            intent.getStringExtra("shell_preview_screen") == "files"
+    }
+    private val demoFilesTopState = FileTransferState(
+        path = "C:\\Users\\Public\\Documents",
+        entries = listOf(
+            FileEntry(0, "Screenshots", 0, 0, "C:\\Users\\Public\\Documents\\Screenshots"),
+            FileEntry(1, "notes.txt", 12_400, 0, "C:\\Users\\Public\\Documents\\notes.txt"),
+            FileEntry(1, "demo.mp4", 48_000_000, 0, "C:\\Users\\Public\\Documents\\demo.mp4"),
+        ),
+        transfer = ActiveTransfer(
+            id = 1,
+            name = "demo.mp4",
+            kind = TransferKind.DOWNLOAD,
+            total = 48_000_000,
+            done = 22_000_000,
+            status = TransferStatus.TRANSFERRING,
+        ),
+    )
+    private var controlPreviewSettingsApplied = false
     private var api by mutableStateOf<UuApiClient?>(null)
     private var loginController by mutableStateOf<LoginController?>(null)
     private var sessionController by mutableStateOf<SessionController?>(null)
@@ -160,6 +218,12 @@ class MainActivity : ComponentActivity() {
     private var showHelp by mutableStateOf(false)
     private var pipMode by mutableStateOf(false)
     private var accountName by mutableStateOf("本机账号")
+    private var memberState by mutableStateOf(MemberState())
+    private var settingsTop by mutableStateOf(
+        DuoSettingsTop("画面", "画质、帧率与缩放", emptyList()),
+    )
+    private var shellNotice by mutableStateOf<String?>(null)
+    private var vipRecovered by mutableStateOf(false)
     private var accountIndex by mutableStateOf(0)
     private var accountConfirmLogout by mutableStateOf(false)
     private var devices by mutableStateOf<List<DemoDevice>>(emptyList())
@@ -197,10 +261,36 @@ class MainActivity : ComponentActivity() {
         settingsStore = SettingsStore(this)
         hasKey = secure.hasSigningKey()
         hasToken = !secure.token().isNullOrBlank()
+        if (shellPreview) {
+            // Debug-only visual harness: no account, key, or network request is involved.
+            hasKey = true
+            hasToken = true
+            accountName = "预览账号"
+            memberState = MemberState(
+                tier = when (intent.getStringExtra("shell_preview_tier")) {
+                    "free" -> MemberTier.FREE
+                    "svip" -> MemberTier.SVIP
+                    else -> MemberTier.VIP
+                },
+                known = true,
+            )
+            devices = DemoDevices
+            selectedId.value = DemoDevices.first().id
+            if (controlPreview) {
+                controlCenter.open(duoSettings)
+                route = AppRoute.ControlCenter
+            }
+        }
 
         lifecycleScope.launch {
             settingsStore.settings.collect { saved ->
                 duoSettings = saved
+                if (controlPreview && !controlPreviewSettingsApplied) {
+                    // The preview opens before DataStore emits; re-snapshot so the draft
+                    // matches the real saved values instead of showing a phantom pending row.
+                    controlPreviewSettingsApplied = true
+                    controlCenter.open(saved)
+                }
                 if (devices.isNotEmpty()) {
                     devices = sortDevices(
                         devices,
@@ -271,7 +361,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(hasKey) {
-                    if (hasKey && api == null) {
+                    if (!shellPreview && hasKey && api == null) {
                         val key = withContext(Dispatchers.IO) { secure.signingKey() }
                         if (key == null) {
                             hasKey = false
@@ -316,7 +406,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         loadDevices()
-                        loadAccountName(client)
+                        loadAccountInfo(client)
                     }
                 }
 
@@ -338,7 +428,8 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(route, sessionController?.videoTrack) {
                     updateKeepScreenOn()
-                    if ((route == AppRoute.ControlCenter || route == AppRoute.Files) &&
+                    if (!controlPreview &&
+                        (route == AppRoute.ControlCenter || route == AppRoute.Files) &&
                         sessionController?.videoTrack == null
                     ) {
                         route = AppRoute.Home
@@ -358,10 +449,40 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Box(Modifier.fillMaxSize()) {
-                    ActivityContent(stage, layout)
+                    if (filesTopPreview) {
+                        // Debug-only visual harness for the dual-screen top file summary.
+                        FilesTopPreview(demoFilesTopState, Modifier.fillMaxSize())
+                    } else if (filesPreview) {
+                        val previewUi = androidx.compose.runtime.remember { FilesUiState() }
+                        FilesScreen(
+                            state = demoFilesTopState,
+                            ui = previewUi,
+                            onList = {},
+                            onCancel = {},
+                            onClose = {},
+                            onUpload = {},
+                            onDownload = {},
+                            onDownloadFolder = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        ActivityContent(stage, layout)
+                    }
                     // DUAL keeps the top read-only, so help belongs to the bottom pane only.
                     if (showHelp && layout == HostLayout.SINGLE_TOP) {
                         GamepadHelpOverlay(onClose = { showHelp = false })
+                    }
+                    if (menuPreview) {
+                        // Debug-only visual harness for the in-stream local menu.
+                        LocalMenuOverlay(
+                            gamepadPassthrough = false,
+                            ui = streamingUi,
+                            onClose = {},
+                            onToggleGamepad = {},
+                            onSettings = {},
+                            onControlCenter = {},
+                            onDisconnect = {},
+                        )
                     }
                 }
             }
@@ -411,47 +532,42 @@ class MainActivity : ComponentActivity() {
 
             Stage.HOME -> when (route) {
                 AppRoute.Settings -> when (layout) {
-                    HostLayout.DUAL -> SettingsTopPreview(
-                        settings = duoSettings,
-                        onBack = ::closeSettings,
+                    HostLayout.DUAL -> DuoTopScreen(
+                        destination = DuoDestination.SETTINGS,
+                        device = selectedDevice(),
+                        deviceCount = devices.size,
+                        onlineCount = devices.count { it.online },
+                        accountName = accountName,
+                        member = memberState,
+                        preferenceSummary = preferenceSummary(),
+                        settingsTop = settingsTop,
+                        sessionStatus = homeStatus(),
+                        version = "v${BuildConfig.VERSION_NAME}",
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    HostLayout.SINGLE_TOP -> SettingsSingleScreen(
-                        settings = duoSettings,
-                        uiState = settingsUi,
-                        onChange = ::updateSettings,
-                        onBack = ::closeSettings,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    HostLayout.SINGLE_TOP -> SettingsShellContent()
 
                     HostLayout.SINGLE_BOTTOM -> BlackHost(modifier = Modifier.fillMaxSize())
                 }
 
                 AppRoute.Account -> {
                     when (layout) {
-                        HostLayout.DUAL -> AccountTopPreview(
-                            accountName = accountName,
+                        HostLayout.DUAL -> DuoTopScreen(
+                            destination = DuoDestination.ACCOUNT,
+                            device = selectedDevice(),
                             deviceCount = devices.size,
                             onlineCount = devices.count { it.online },
+                            accountName = accountName,
+                            member = memberState,
+                            preferenceSummary = preferenceSummary(),
+                            settingsTop = settingsTop,
+                            sessionStatus = homeStatus(),
                             version = "v${BuildConfig.VERSION_NAME}",
-                            status = homeStatus(),
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        HostLayout.SINGLE_TOP -> AccountSingleScreen(
-                            accountName = accountName,
-                            deviceCount = devices.size,
-                            onlineCount = devices.count { it.online },
-                            version = "v${BuildConfig.VERSION_NAME}",
-                            selectedIndex = accountIndex,
-                            confirmLogout = accountConfirmLogout,
-                            status = homeStatus(),
-                            onRefresh = ::accountRefresh,
-                            onLogout = ::accountLogout,
-                            onBack = ::accountBack,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        HostLayout.SINGLE_TOP -> AccountShellContent()
 
                         HostLayout.SINGLE_BOTTOM -> BlackHost(modifier = Modifier.fillMaxSize())
                     }
@@ -477,22 +593,36 @@ class MainActivity : ComponentActivity() {
                             videoScale = duoSettings.videoScale,
                         )
 
-                        video != null && client != null && layout == HostLayout.SINGLE_TOP -> ControlCenterScreen(
+                        (video != null && client != null || controlPreview) &&
+                            layout == HostLayout.SINGLE_TOP -> ControlCenterScreen(
                             state = controlCenter,
                             settings = duoSettings,
+                            member = memberState,
+                            paywallOpen = controlCenterPaywall,
                             onAdjust = ::adjustControlCenter,
                             onApply = ::applyControlCenter,
                             onCancel = ::cancelControlCenter,
                             onClose = ::closeControlCenter,
                             onOpenHelp = { showHelp = true },
+                            onDismissPaywall = { controlCenterPaywall = false },
+                            onOpenMembership = {
+                                controlCenterPaywall = false
+                                openMembershipPage()
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        layout == HostLayout.DUAL -> TopDetailScreen(
+                        layout == HostLayout.DUAL -> DuoTopScreen(
+                            destination = DuoDestination.DEVICES,
                             device = selected,
+                            deviceCount = devices.size,
                             onlineCount = devices.count { it.online },
+                            accountName = accountName,
+                            member = memberState,
                             preferenceSummary = preferenceSummary(),
+                            settingsTop = settingsTop,
                             sessionStatus = homeStatus(),
+                            version = "v${BuildConfig.VERSION_NAME}",
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -501,9 +631,17 @@ class MainActivity : ComponentActivity() {
                 }
 
                 AppRoute.Devices -> when (layout) {
-                    HostLayout.DUAL -> DeviceManageTopPreview(
-                        devices = devices,
-                        selectedId = selectedId.value,
+                    HostLayout.DUAL -> DuoTopScreen(
+                        destination = DuoDestination.DEVICES,
+                        device = selectedDevice(),
+                        deviceCount = devices.size,
+                        onlineCount = devices.count { it.online },
+                        accountName = accountName,
+                        member = memberState,
+                        preferenceSummary = preferenceSummary(),
+                        settingsTop = settingsTop,
+                        sessionStatus = homeStatus(),
+                        version = "v${BuildConfig.VERSION_NAME}",
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -554,6 +692,7 @@ class MainActivity : ComponentActivity() {
                             stats = client.stats,
                             ui = streamingUi,
                             settings = duoSettings,
+                            member = memberState,
                             session = client,
                             gamepadPassthrough = effectiveGamepadPassthrough,
                             onToggleGamepad = ::toggleGamepadPassthrough,
@@ -565,33 +704,23 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        layout == HostLayout.DUAL -> TopDetailScreen(
+                        layout == HostLayout.DUAL -> DuoTopScreen(
+                            destination = DuoDestination.DEVICES,
                             device = selected,
+                            deviceCount = devices.size,
                             onlineCount = devices.count { it.online },
+                            accountName = accountName,
+                            member = memberState,
                             preferenceSummary = preferenceSummary(),
+                            settingsTop = settingsTop,
                             sessionStatus = homeStatus(),
+                            version = "v${BuildConfig.VERSION_NAME}",
                             modifier = Modifier.fillMaxSize(),
                         )
 
                         layout == HostLayout.SINGLE_BOTTOM -> BlackHost(modifier = Modifier.fillMaxSize())
 
-                        else -> SingleHomeScreen(
-                            devices = devices,
-                            selectedId = selectedId.value,
-                            hostLabel = host.label,
-                            homeUi = homeUi,
-                            onSelect = { selectedId.value = it.id },
-                            onConfirm = ::connectSession,
-                            onRefresh = { refreshDevices() },
-                            onAccount = ::openAccount,
-                            onOpenSettings = { openSettings() },
-                            onOpenPreferences = ::openPreferences,
-                            onManageDevices = ::openDeviceManage,
-                            onBack = ::handleBack,
-                            preferenceSummary = preferenceSummary(),
-                            sessionStatus = homeStatus(),
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        else -> DevicesShellContent()
                     }
                 }
             }
@@ -677,47 +806,26 @@ class MainActivity : ComponentActivity() {
             }
 
             Stage.HOME -> when (route) {
-                AppRoute.Settings -> if (layout == HostLayout.DUAL) {
-                    SettingsBottomScreen(
-                        settings = duoSettings,
-                        uiState = settingsUi,
-                        onChange = ::updateSettings,
-                        onBack = ::closeSettings,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    SettingsSingleScreen(
-                        settings = duoSettings,
-                        uiState = settingsUi,
-                        onChange = ::updateSettings,
-                        onBack = ::closeSettings,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                AppRoute.Settings -> SettingsShellContent()
 
-                AppRoute.Account -> AccountSingleScreen(
-                    accountName = accountName,
-                    deviceCount = devices.size,
-                    onlineCount = devices.count { it.online },
-                    version = "v${BuildConfig.VERSION_NAME}",
-                    selectedIndex = accountIndex,
-                    confirmLogout = accountConfirmLogout,
-                    status = homeStatus(),
-                    onRefresh = ::accountRefresh,
-                    onLogout = ::accountLogout,
-                    onBack = ::accountBack,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                AppRoute.Account -> AccountShellContent()
 
                 AppRoute.ControlCenter -> if (video != null && client != null) {
                     ControlCenterScreen(
                         state = controlCenter,
                         settings = duoSettings,
+                        member = memberState,
+                        paywallOpen = controlCenterPaywall,
                         onAdjust = ::adjustControlCenter,
                         onApply = ::applyControlCenter,
                         onCancel = ::cancelControlCenter,
                         onClose = ::closeControlCenter,
                         onOpenHelp = { showHelp = true },
+                        onDismissPaywall = { controlCenterPaywall = false },
+                        onOpenMembership = {
+                            controlCenterPaywall = false
+                            openMembershipPage()
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -739,6 +847,7 @@ class MainActivity : ComponentActivity() {
                         stats = client.stats,
                         ui = streamingUi,
                         settings = duoSettings,
+                        member = memberState,
                         session = client,
                         gamepadPassthrough = effectiveGamepadPassthrough,
                         onToggleGamepad = ::toggleGamepadPassthrough,
@@ -757,6 +866,7 @@ class MainActivity : ComponentActivity() {
                         stats = client.stats,
                         ui = streamingUi,
                         settings = duoSettings,
+                        member = memberState,
                         session = client,
                         gamepadPassthrough = effectiveGamepadPassthrough,
                         onToggleGamepad = ::toggleGamepadPassthrough,
@@ -768,40 +878,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    layout == HostLayout.DUAL -> DualBottomScreen(
-                        devices = devices,
-                        selectedId = selectedId.value,
-                        homeUi = homeUi,
-                        onSelect = { selectedId.value = it.id },
-                        onConfirm = ::connectSession,
-                        onRefresh = { refreshDevices() },
-                        onAccount = ::openAccount,
-                        onOpenSettings = { openSettings() },
-                        onOpenPreferences = ::openPreferences,
-                        onManageDevices = ::openDeviceManage,
-                        onBack = ::handleBack,
-                        preferenceSummary = preferenceSummary(),
-                        sessionStatus = homeStatus(),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    else -> SingleHomeScreen(
-                        devices = devices,
-                        selectedId = selectedId.value,
-                        hostLabel = host.label,
-                        homeUi = homeUi,
-                        onSelect = { selectedId.value = it.id },
-                        onConfirm = ::connectSession,
-                        onRefresh = { refreshDevices() },
-                        onAccount = ::openAccount,
-                        onOpenSettings = { openSettings() },
-                        onOpenPreferences = ::openPreferences,
-                        onManageDevices = ::openDeviceManage,
-                        onBack = ::handleBack,
-                        preferenceSummary = preferenceSummary(),
-                        sessionStatus = homeStatus(),
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    else -> DevicesShellContent()
                 }
             }
 
@@ -1277,7 +1354,10 @@ class MainActivity : ComponentActivity() {
         showHelp = false
         streamingUi.resetForNewSession()
         controlCenter.close()
-        sessionController?.connect(device.id, duoSettings.toConnectOptions())
+        sessionController?.connect(
+            device.id,
+            memberState.effective(duoSettings).toConnectOptions(),
+        )
     }
 
     private fun disconnectSession() {
@@ -1296,12 +1376,19 @@ class MainActivity : ComponentActivity() {
 
     private fun reconnectSession() {
         val id = activeDeviceId ?: return
-        sessionController?.connect(id, duoSettings.toConnectOptions())
+        sessionController?.connect(
+            id,
+            memberState.effective(duoSettings).toConnectOptions(),
+        )
     }
 
     private fun openSettings(initial: SettingsCategory = settingsUi.category) {
         streamingUi.localMenu = false
-        settingsReturnRoute = if (route == AppRoute.ControlCenter) AppRoute.ControlCenter else AppRoute.Home
+        settingsReturnRoute = when (route) {
+            AppRoute.ControlCenter -> AppRoute.ControlCenter
+            AppRoute.Account -> AppRoute.Account
+            else -> AppRoute.Home
+        }
         settingsUi.open(initial)
         route = AppRoute.Settings
     }
@@ -1375,14 +1462,29 @@ class MainActivity : ComponentActivity() {
                 else -> false
             }
         }
+        if (deviceManage.searching) {
+            return when (code) {
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BACK -> {
+                    deviceManage.stopSearch()
+                    true
+                }
+
+                else -> false
+            }
+        }
         return when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> {
-                deviceManage.moveIndex(-1, devices.size)
+                deviceManage.moveIndex(-1, deviceManage.filtered(devices).size)
                 true
             }
 
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                deviceManage.moveIndex(1, devices.size)
+                deviceManage.moveIndex(1, deviceManage.filtered(devices).size)
+                true
+            }
+
+            KeyEvent.KEYCODE_BUTTON_L2 -> {
+                deviceManage.startSearch()
                 true
             }
 
@@ -1419,7 +1521,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginDeviceAction(action: DeviceManageAction) {
-        val device = devices.getOrNull(deviceManage.index)
+        val device = deviceManage.selectedDevice(devices)
         if (device == null) {
             deviceManage.error = "请选择一个设备"
             return
@@ -1439,7 +1541,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmDeviceAction() {
-        val device = devices.getOrNull(deviceManage.index) ?: return
+        val device = deviceManage.selectedDevice(devices) ?: return
         val action = deviceManage.action ?: return
         if (deviceManage.busy) return
         when (action) {
@@ -1490,6 +1592,200 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun currentDestination(): DuoDestination = when (route) {
+        AppRoute.Settings -> DuoDestination.SETTINGS
+        AppRoute.Account -> DuoDestination.ACCOUNT
+        AppRoute.Files -> DuoDestination.FILES
+        else -> DuoDestination.DEVICES
+    }
+
+    private fun selectDestination(destination: DuoDestination) {
+        shellNotice = null
+        when (destination) {
+            DuoDestination.DEVICES -> {
+                if (route == AppRoute.Files) {
+                    closeFiles()
+                } else if (route == AppRoute.ControlCenter) {
+                    closeControlCenter()
+                } else if (route != AppRoute.Home) {
+                    route = AppRoute.Home
+                }
+            }
+
+            DuoDestination.FILES -> {
+                if (sessionController?.videoTrack == null) {
+                    shellNotice = "连接设备后才能传输文件"
+                } else {
+                    openFiles()
+                }
+            }
+
+            DuoDestination.SETTINGS -> openSettings()
+
+            DuoDestination.ACCOUNT -> openAccount()
+        }
+    }
+
+    @Composable
+    private fun BrowseShell(
+        destination: DuoDestination,
+        title: String,
+        subtitle: String?,
+        actions: List<DuoAction>,
+        modeHint: String?,
+        confirmLabel: String = "选择",
+        backLabel: String = "返回",
+        content: @Composable () -> Unit,
+    ) {
+        val context = LocalContext.current
+        val keyLabels = remember(context) { DuoKeys.labels(context) }
+        LaunchedEffect(shellNotice) {
+            val message = shellNotice ?: return@LaunchedEffect
+            kotlinx.coroutines.delay(2_200)
+            if (shellNotice == message) shellNotice = null
+        }
+        Box(Modifier.fillMaxSize()) {
+            LumaDuoShell(
+                destination = destination,
+                onDestinationChange = ::selectDestination,
+                title = title,
+                subtitle = subtitle,
+                memberLabel = memberState.badgeLabel,
+                memberTone = if (memberState.isVip) LumaColors.Vip else LumaColors.Accent,
+                actions = actions,
+                modeHint = shellNotice ?: modeHint,
+                modeTone = when {
+                    shellNotice != null -> DuoModeTone.MENU
+                    else -> DuoModeTone.LOCAL
+                },
+                keyHints = listOf(
+                    DuoKeyHint(keyLabels.confirm, confirmLabel),
+                    DuoKeyHint(keyLabels.back, backLabel),
+                ),
+                content = content,
+            )
+            if (vipRecovered) {
+                val confirmFocus = rememberOverlayInitialFocus()
+                DuoOverlay(onDismiss = { vipRecovered = false }) {
+                    Column(
+                        Modifier.onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonB) {
+                                vipRecovered = false
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    ) {
+                        DuoConfirmPanel(
+                            title = "VIP 已生效",
+                            body = if (activeDeviceId != null) {
+                                "已恢复 VIP 配置。立即用保存的 144 帧 / 原画设置重连？"
+                            } else {
+                                "会员权益已生效；下次连接将使用保存的 VIP 画质与帧率。"
+                            },
+                            confirmLabel = if (activeDeviceId != null) "立即恢复" else "知道了",
+                            cancelFocus = confirmFocus,
+                            onCancel = { vipRecovered = false },
+                            onConfirm = {
+                                vipRecovered = false
+                                if (activeDeviceId != null) reconnectSession()
+                            },
+                            danger = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DevicesShellContent() {
+        BrowseShell(
+            destination = DuoDestination.DEVICES,
+            title = "设备",
+            subtitle = "${devices.count { it.online }} / ${devices.size} 在线 · UU 远程",
+            actions = listOf(
+                DuoAction(Icons.Outlined.Refresh, "刷新设备", ::refreshDevices),
+            ),
+            modeHint = "选择设备 · → 详情 · 刷新在设置",
+            confirmLabel = "选择",
+            backLabel = "退出",
+        ) {
+            DuoDevicesPage(
+                devices = devices,
+                selectedId = selectedId.value,
+                member = memberState,
+                preferenceSummary = preferenceSummary(),
+                sessionStatus = homeStatus(),
+                loading = devicesLoading,
+                error = deviceError,
+                onSelect = { selectedId.value = it.id },
+                onConnect = ::connectSession,
+                onManage = { device ->
+                    selectedId.value = device.id
+                    openDeviceManage()
+                },
+                onPreferences = ::openPreferences,
+                onRefresh = ::refreshDevices,
+                onAccount = ::openAccount,
+                onBack = ::handleBack,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
+    @Composable
+    private fun SettingsShellContent() {
+        BrowseShell(
+            destination = DuoDestination.SETTINGS,
+            title = "设置",
+            subtitle = "${settingsTop.label} · 即时保存",
+            actions = emptyList(),
+            modeHint = "分类 → 选项 → 左右调整",
+            confirmLabel = "打开 / 调整",
+            backLabel = "返回",
+        ) {
+            DuoSettingsPage(
+                settings = duoSettings,
+                member = memberState,
+                onSettingsChange = ::updateSettings,
+                onRestoreDefaults = { updateSettings(DuoSettings()) },
+                onBack = ::closeSettings,
+                onTopChanged = { settingsTop = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
+    @Composable
+    private fun AccountShellContent() {
+        BrowseShell(
+            destination = DuoDestination.ACCOUNT,
+            title = "账号",
+            subtitle = if (memberState.known) memberState.label else "会员状态读取中",
+            actions = listOf(
+                DuoAction(Icons.Outlined.Refresh, "刷新账号", ::accountRefresh),
+            ),
+            modeHint = "刷新 / 退出 / 会员权益",
+            confirmLabel = "选择",
+            backLabel = "返回",
+        ) {
+            DuoAccountPage(
+                accountName = accountName,
+                member = memberState,
+                deviceCount = devices.size,
+                onlineCount = devices.count { it.online },
+                version = "v${BuildConfig.VERSION_NAME}",
+                status = homeStatus(),
+                onRefresh = ::accountRefresh,
+                onLogout = ::logoutAccount,
+                onBack = ::closeAccount,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
     private fun openAccount() {
         route = AppRoute.Account
         accountIndex = 0
@@ -1504,14 +1800,22 @@ class MainActivity : ComponentActivity() {
     private fun openControlCenter() {
         if (sessionController?.videoTrack == null) return
         streamingUi.localMenu = false
+        controlCenterPaywall = false
         controlCenter.open(duoSettings)
         route = AppRoute.ControlCenter
     }
 
     private fun closeControlCenter() {
+        controlCenterPaywall = false
         controlCenter.cancel(duoSettings)
         controlCenter.close()
         route = AppRoute.Home
+    }
+
+    private fun openMembershipPage() {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://uuyc.163.com/membership/")))
+        }
     }
 
     private fun openFiles() {
@@ -1543,7 +1847,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun adjustControlCenter(field: ControlField, delta: Int) {
-        val result = controlCenter.adjust(field, delta, duoSettings)
+        val result = controlCenter.adjust(field, delta, duoSettings, memberState)
+        if (result.locked) {
+            controlCenterPaywall = true
+            return
+        }
         result.draft?.let(controlCenter::updateDraft)
         result.settings?.let(::updateSettings)
         if (result.openHelp) showHelp = true
@@ -1567,6 +1875,9 @@ class MainActivity : ComponentActivity() {
         accountIndex = 0
         accountConfirmLogout = false
         refreshDevices()
+        api?.let { client ->
+            lifecycleScope.launch { loadAccountInfo(client) }
+        }
     }
 
     private fun accountLogout() {
@@ -1594,6 +1905,10 @@ class MainActivity : ComponentActivity() {
         deviceError = null
         devicesLoading = false
         accountName = "本机账号"
+        memberState = MemberState()
+        settingsTop = DuoSettingsTop("画面", "画质、帧率与缩放", emptyList())
+        shellNotice = null
+        vipRecovered = false
         homeInitialFocusApplied = false
         accountConfirmLogout = false
         loginController?.dispose()
@@ -1677,18 +1992,20 @@ class MainActivity : ComponentActivity() {
             ?: if (devicesLoading) "正在加载设备…" else null
 
     private fun preferenceSummary(): String {
-        val resolution = when (duoSettings.resolution) {
+        val effective = memberState.effective(duoSettings)
+        val resolution = when (effective.resolution) {
             "1280x720" -> "720p"
             "window" -> "跟随窗口"
             else -> "1080p"
         }
-        val quality = when (duoSettings.quality) {
+        val quality = when (effective.quality) {
             "smooth" -> "流畅"
-            "standard" -> "标准"
+            "standard" -> "清晰"
+            "bluray" -> "原画"
             else -> "高清"
         }
-        val bitrate = if (duoSettings.bitrateMbps <= 0) "自动码率" else "${duoSettings.bitrateMbps} Mbps"
-        return "$resolution · ${duoSettings.fps} FPS · $quality · $bitrate"
+        val bitrate = if (effective.bitrateMbps <= 0) "自动码率" else "${effective.bitrateMbps} Mbps"
+        return "$resolution · ${effective.fps} FPS · $quality · $bitrate"
     }
 
     private suspend fun loadDevices() {
@@ -1709,14 +2026,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun loadAccountName(client: UuApiClient) {
+    private suspend fun loadAccountInfo(client: UuApiClient) {
         runCatching {
             val info = withContext(Dispatchers.IO) { client.getUserInfo() }
             val user = info.get("user")?.takeIf { it.isJsonObject }?.asJsonObject ?: info
-            user.get("nickname")?.takeIf { !it.isJsonNull }?.asString
+            val name = user.get("nickname")?.takeIf { !it.isJsonNull }?.asString
                 ?: user.get("user_name")?.takeIf { !it.isJsonNull }?.asString
                 ?: user.get("mobile")?.takeIf { !it.isJsonNull }?.asString
-        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { accountName = it }
+            name to MemberState.parse(user)
+        }.onSuccess { (name, member) ->
+            if (!name.isNullOrBlank()) accountName = name
+            val previous = memberState
+            if (previous.known && member.known && member.tier.ordinal > previous.tier.ordinal) {
+                vipRecovered = true
+            }
+            memberState = member
+        }
     }
 
     private fun UuApiClient.Device.toUi(): DemoDevice = DemoDevice(
@@ -1757,6 +2082,7 @@ class MainActivity : ComponentActivity() {
         val qualityValue = when (quality) {
             "smooth" -> 1
             "standard" -> 2
+            "bluray" -> 4
             else -> 3
         }
         return ConnectOptions.encode(
@@ -1885,6 +2211,8 @@ class MainActivity : ComponentActivity() {
             onKeyEvent = { event ->
                 if (handleGlobalKey(event)) {
                     true
+                } else if (shellOwnsInput()) {
+                    false
                 } else {
                     when (stage) {
                         Stage.LOGIN -> handleLoginKey(stage, event)
@@ -1967,6 +2295,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * The new browse shell owns DPAD/A/B through Compose focus. Streaming, file
+     * transfer and device management still use the legacy index handlers.
+     */
+    private fun shellOwnsInput(): Boolean = when (route) {
+        AppRoute.Home -> sessionController?.videoTrack == null
+        AppRoute.Settings, AppRoute.Account -> true
+        else -> false
+    }
+
+    /**
      * Gamepad keys may be routed to the Activity window rather than the Presentation.
      * Handle login shortcuts here as well so Y/X/A work regardless of which screen owns focus.
      * Home, settings, account and the control center share the same state objects on both hosts.
@@ -1977,7 +2315,7 @@ class MainActivity : ComponentActivity() {
         val event = normalizeEvent(raw)
         if (hasKey && hasToken && handleGlobalKey(event)) return true
         if (hasKey && !hasToken && handleLoginKey(Stage.LOGIN, event)) return true
-        if (hasKey && hasToken) {
+        if (hasKey && hasToken && !shellOwnsInput()) {
             val handled = when (route) {
                 AppRoute.Settings -> handleSettingsKey(event)
                 AppRoute.Account -> handleAccountKey(event)
@@ -2387,12 +2725,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleControlCenterKey(event: KeyEvent): Boolean {
+        if (controlCenterPaywall) {
+            if (event.action == KeyEvent.ACTION_UP && event.keyCode in setOf(
+                    KeyEvent.KEYCODE_BUTTON_A,
+                    KeyEvent.KEYCODE_BUTTON_B,
+                    KeyEvent.KEYCODE_BACK,
+                    KeyEvent.KEYCODE_ESCAPE,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                )
+            ) {
+                controlCenterPaywall = false
+                return true
+            }
+            return isPadKey(event.keyCode) ||
+                event.keyCode == KeyEvent.KEYCODE_BACK ||
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE
+        }
         if (event.action != KeyEvent.ACTION_UP) return false
         val rows = controlRows(
             controlCenter.group,
             controlCenter.subTab,
             controlCenter.draft,
             duoSettings,
+            memberState,
         )
         val pending = controlCenter.pendingCount(duoSettings)
         return when (event.keyCode) {
@@ -2804,6 +3160,11 @@ class MainActivity : ComponentActivity() {
                 route != AppRoute.Home ||
                 showHelp,
         )
+        if (hasToken) {
+            api?.let { client ->
+                lifecycleScope.launch { loadAccountInfo(client) }
+            }
+        }
     }
 
     override fun onStop() {

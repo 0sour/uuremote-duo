@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.sour.duoremote.ui.home.DemoDevice
 
 class DeviceManageUiStateTest {
 
@@ -35,6 +36,22 @@ class DeviceManageUiStateTest {
         assertNull(state.action)
         assertEquals("已重命名", state.notice)
         assertTrue(!state.busy)
+    }
+
+    @Test
+    fun searchFiltersByNameAndOs() {
+        val state = DeviceManageUiState()
+        val devices = listOf(
+            DemoDevice("a", "客厅台式机", "Windows 11", true, "—", "—"),
+            DemoDevice("b", "MacBook", "macOS 15", true, "—", "—"),
+        )
+        state.startSearch()
+        state.updateQuery("mac")
+        assertEquals(listOf("b"), state.filtered(devices).map { it.id })
+        state.updateQuery("windows")
+        assertEquals(listOf("a"), state.filtered(devices).map { it.id })
+        state.stopSearch()
+        assertEquals(2, state.filtered(devices).size)
     }
 
     @Test

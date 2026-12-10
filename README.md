@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Status: development</b> · v0.3.0-dev · Android 8.0+ · GPL-3.0
+  <b>Status: development</b> · v0.4.0-dev · Android 8.0+ · GPL-3.0
 </p>
 
 > **开发中，暂不发布 Release，也不在仓库提供 APK。** 当前版本已在 Retroid Pocket Duo 上完成串流、控制中心、单屏模式和手柄焦点验收，但仍有部分边界功能未实现或未做故障注入测试。
@@ -49,13 +49,14 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `0.3.0`（development，versionCode 3） |
+| 版本 | `0.4.0`（development，versionCode 4） |
 | 主要验证设备 | Retroid Pocket Duo（双屏 1920×1080 + 1280×960，Android 掌机） |
-| 单屏模式 | 上屏 Activity / 下屏 Presentation 均可作为唯一屏 |
+| 开发范围 | **当前聚焦双屏**（上屏只读 + 下屏操作）；单屏布局保留代码，暂不作为近期验收目标，等双屏大致完整后再补（与 Bili-Duo 的节奏一致） |
 | 自动测试 | 109 个 JVM 单测通过 |
 | 构建 | debug / R8 release（默认未签名）通过；lint 通过 |
 | 发布 | **没有 GitHub Release，没有随仓库分发的 APK** |
 | 网络验收 | 1080p60 / 720p30、控制中心重连、仅观看、fit/fill 缩放、文件传输与文件夹上下传已真机验证 |
+| 会员适配 | 已按 UU 4.50.1 的 `member_type` / 试用 / 到期字段展示免费、VIP、SVIP；VIP 与免费账号均已在 Duo 真机确认，免费档连接时收敛到 30 帧 / 高清 / 自动码率，设置与控制中心会提示升级 |
 | 尚未复测 | 断网自动重连、剪贴板双向、手柄震动、双屏热插拔、码率逐档 |
 
 ## 功能与边界
@@ -65,15 +66,17 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 模块 | 内容 |
 | --- | --- |
 | 登录 | 扫码登录、短信登录、token 持久化；登录页支持单屏二维码 |
+| 界面 | 参考 LumaDuo 前端重做的左侧导航 + 顶栏 + 模式栏壳层；设备页为左列表右详情，账号页展示会员权益，设置页保留 7 类并统一手柄焦点环 |
 | 设备 | 设备列表、在线状态、手动刷新、连接偏好摘要；设备管理页支持重命名、重启、从账号移除（带确认）；支持在线优先/按名称/最近连接排序 |
-| 串流 | 加入房间、信令、control、WebRTC H.264/Opus；1080p60 / 720p30 |
+| 串流 | 加入房间、信令、control、WebRTC H.264/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps |
+| 会员 | 读取昵称、`member_type`、试用状态与到期时间；免费版连接时按 30 帧 / 高清 / 自动码率收敛，VIP / SVIP 保留保存值；控制中心与设置对超出免费档的操作给出升级提示并链接官方会员页；不做任何客户端解锁或校验绕过 |
 | 双屏 | 上屏 Activity 只读视频/摘要；下屏 Presentation 承载完整 UI |
 | 单屏 | 上屏或下屏作为唯一宿主；设置、账号、控制中心、本地菜单均有单屏布局 |
 | 手柄 | XInput 位掩码直通、16ms `gpd_update`、零值释放、`gpd_disconnect`、震动消息 |
 | 手柄映射 | 桌面 / FPS / 模拟器三套模板，实体手柄转键鼠；关闭时仍直通电脑；设置与控制中心均可切换 |
-| 焦点 | 方向键/左摇杆移动、B 确认、A 返回、L1/R1 分类、L2/R2 子页、START 帮助 |
-| 控制中心 | 画面/显示、外设、安全、更多；画面改动待应用，X 应用并重连 / Y 取消 |
-| 设置 | 画面、屏幕、外设、安全、网络、外观、关于 7 类；DataStore 持久化；双屏亮度联动、设备排序 |
+| 焦点 | 方向键/左摇杆移动、B 确认、A 返回、L1/R1 分类、L2/R2 子页、START 帮助；壳层页面进入时焦点落在当前导航或安全操作上 |
+| 控制中心 | 画面/显示、外设、安全、更多；画面改动待应用，X 应用并重连 / Y 取消；免费档超出 30 帧 / 高清 / 自动码率时弹出会员提示 |
+| 设置 | 画面、屏幕、外设、安全、网络、外观、关于 7 类；DataStore 持久化；双屏亮度联动、设备排序；免费档显示上限标记并在越级调整时提示升级 |
 | 观看模式 | 仅观看：客户端侧释放并拦截手柄/键鼠/触摸/文字，暂停剪贴板；非被控端强制 |
 | 画面缩放 | `fit` / `fill` / `original`；触屏坐标映射同步；本地即时生效，不重连 |
 | 输入 | 触摸板、直接触摸视频、内置拼音、系统 IME、快捷键、文字剪贴板（默认关） |
@@ -90,7 +93,8 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 手柄震动 | `gpd_vibration` 协议已接，未逐游戏/逐强度验证 |
 | SendToRom 兜底 | `text_input` 失败回退 TEXT 通道，未做真机故障注入 |
 | 双屏热插拔 | Presentation 随 display 增减重建，未做完整拔插压力测试 |
-| 码率逐档 | 自动 / 20 / 50 / 100 Mbps 选项存在，未逐档长期观察 |
+| 码率逐档 | 自动 / 20 / 50 / 100 / 200 / 500 Mbps 选项存在，未逐档长期观察 |
+| 会员字段 | 解析按 UU 4.50.1 的 `member_type` / `member_trial_status` / `member_expired_at` 实现；旧版 3.5.0 头若返回缺少 `member_type`，会视为未知并保留 VIP 画质，需真机确认当前接口返回 |
 
 ### 明确不做（v1 边界）
 
@@ -253,6 +257,7 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 - 图标定稿：[docs/ui/icon.md](docs/ui/icon.md)
 - 图标方向与位置对比：[docs/ui/icon-concepts.html](docs/ui/icon-concepts.html)、[docs/ui/icon-a-positions.html](docs/ui/icon-a-positions.html)
 - 页面设计稿：[docs/ui/](docs/ui/)
+- 壳层前端参考 LumaDuo（GPL-3.0）：沿用其侧栏/顶栏/模式栏结构、焦点环与 `LumaTheme` 令牌，按 UUYC 的青色品牌色重绘；版权与来源见 [NOTICE](NOTICE)。
 - 最终图标：A1「双屏手柄」，与 Bili-Duo 同一套扁平双屏语言；黑底、白描上屏、青描下屏。
 - **不采用单色/主题图标**：单色会让上下屏与手柄细节糊在一起；adaptive icon 只有 background + foreground。
 
@@ -260,8 +265,9 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 
 | 阶段 | 内容 |
 | --- | --- |
-| 当前 | 文件传输：远端目录浏览、单文件/多文件上传下载、文件夹（含子目录）上传与下载；应用内本机浏览 + 一次性文件夹授权已真机验收 |
-| 下一步 | 拖放、剪贴板文件；多显示器/超级屏（依赖电脑端能力） |
+| 当前 | 双屏 UI 与会员适配：LumaDuo 壳层（设备/设置/账号/控制中心/本地菜单）、免费/VIP/SVIP 识别与连接收敛；已在 Duo 的 VIP 账号验收 |
+| 下一步 | 双屏串流底栏与工具箱继续对齐壳层；拖放、剪贴板文件；多显示器/超级屏（依赖电脑端能力） |
+| 暂缓 | 单屏模式完善与验收：保留现有布局，不单独设计，等双屏大致完成后再做 |
 | 后续 | HDR/4K/H.265、远开/关机、终端/端口映射 |
 | P2 | 自定义手柄映射模板（不做虚拟按键/宏/轮盘） |
 

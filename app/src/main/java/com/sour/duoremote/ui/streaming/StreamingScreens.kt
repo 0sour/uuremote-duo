@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.protocol.rtc.RtcRuntime
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.StreamStats
@@ -277,13 +278,15 @@ private fun scalingType(scale: String): RendererCommon.ScalingType = when (scale
     else -> RendererCommon.ScalingType.SCALE_ASPECT_FIT
 }
 
-private fun streamChip(settings: DuoSettings): String {
-    val resolution = when (settings.resolution) {
+private fun streamChip(settings: DuoSettings, member: MemberState): String {
+    val effective = member.effective(settings)
+    val resolution = when (effective.resolution) {
         "1280x720" -> "720p"
         "window" -> "窗口"
         else -> "1080p"
     }
-    return "$resolution · ${settings.fps}"
+    val capped = if (member.known && effective != settings) " · 免费" else ""
+    return "$resolution · ${effective.fps}$capped"
 }
 
 @Composable
@@ -376,6 +379,7 @@ fun DualStreamingBottom(
     stats: StreamStats,
     ui: StreamingUiState,
     settings: DuoSettings,
+    member: MemberState = MemberState(),
     session: SessionController,
     gamepadPassthrough: Boolean,
     onToggleGamepad: () -> Unit,
@@ -443,7 +447,7 @@ fun DualStreamingBottom(
                 onDisconnect = onDisconnect,
                 compact = false,
                 diagnostics = settings.diagnostics,
-                streamChip = streamChip(settings),
+                streamChip = streamChip(settings, member),
                 viewOnly = settings.viewOnly,
                 onOpenControlCenter = onOpenControlCenter,
             )
@@ -508,6 +512,7 @@ fun SingleStreamingScreen(
     stats: StreamStats,
     ui: StreamingUiState,
     settings: DuoSettings,
+    member: MemberState = MemberState(),
     session: SessionController,
     gamepadPassthrough: Boolean,
     onToggleGamepad: () -> Unit,
@@ -614,7 +619,7 @@ fun SingleStreamingScreen(
                     onDisconnect = onDisconnect,
                     onCollapse = { ui.drawerExpanded = false },
                     diagnostics = settings.diagnostics,
-                    streamChip = streamChip(settings),
+                    streamChip = streamChip(settings, member),
                     viewOnly = settings.viewOnly,
                     onOpenControlCenter = onOpenControlCenter,
                 )

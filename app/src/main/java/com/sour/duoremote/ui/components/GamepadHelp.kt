@@ -26,8 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sour.duoremote.ui.theme.DuoRadius
-import com.sour.duoremote.ui.theme.LocalDuoColors
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaType
 
 /**
  * Global pad reference. Rendered in both host windows; the Activity consumes A/B/START while it
@@ -35,51 +36,50 @@ import com.sour.duoremote.ui.theme.LocalDuoColors
  */
 @Composable
 fun GamepadHelpOverlay(onClose: () -> Unit) {
-    val colors = LocalDuoColors.current
     BackHandler(onBack = onClose)
     Box(
         Modifier
             .fillMaxSize()
-            .background(colors.scrim)
+            .background(Color.Black.copy(alpha = 0.68f))
             .clickable(onClick = onClose),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .widthIn(max = 620.dp)
+                .widthIn(max = 640.dp)
                 .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(DuoRadius.xl))
-                .background(colors.surface1)
-                .border(1.dp, colors.outlineStrong, RoundedCornerShape(DuoRadius.xl))
+                .clip(LumaShapes.sheet)
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, LumaShapes.sheet)
                 .clickable { }
-                .padding(18.dp),
+                .padding(20.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         "手柄说明",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
+                        style = LumaType.titleM,
+                        color = LumaColors.Text,
                     )
                     Text(
                         "上屏只读；焦点只在下屏或单屏。实体丝印：B 确认、A 返回。",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = colors.textTertiary,
+                        style = LumaType.caption,
+                        color = LumaColors.Tertiary,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
                 Text(
                     "START / A 关闭",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = colors.textSecondary,
+                    style = LumaType.micro,
+                    color = LumaColors.Secondary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(DuoRadius.pill))
-                        .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.pill))
+                        .clip(RoundedCornerShape(50))
+                        .border(1.dp, LumaColors.Outline, RoundedCornerShape(50))
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 HelpColumn(
                     Modifier.weight(1f),
                     listOf(
@@ -102,8 +102,8 @@ fun GamepadHelpOverlay(onClose: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(
                 "串流直通电脑时，START 属于远端手柄；按 SELECT 仍可打开本地菜单。退出直通后 START 打开本说明。",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 13.sp),
-                color = colors.textTertiary,
+                style = LumaType.caption,
+                color = LumaColors.Tertiary,
             )
         }
     }
@@ -111,29 +111,25 @@ fun GamepadHelpOverlay(onClose: () -> Unit) {
 
 @Composable
 private fun HelpColumn(modifier: Modifier, rows: List<Pair<String, String>>) {
-    val colors = LocalDuoColors.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(9.dp)) {
         rows.forEach { (key, action) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     key,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = colors.accent,
+                    style = LumaType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumaColors.Accent,
                     modifier = Modifier
-                        .width(112.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(colors.accentSoft)
+                        .width(120.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(LumaColors.AccentSoft)
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     maxLines = 1,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     action,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = colors.textSecondary,
+                    style = LumaType.bodyM,
+                    color = LumaColors.Secondary,
                     maxLines = 1,
                 )
             }

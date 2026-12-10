@@ -35,11 +35,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -54,6 +55,9 @@ import com.sour.duoremote.ui.components.DuoActionBar
 import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.home.DemoDevice
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
@@ -75,15 +79,17 @@ fun DeviceManageScreen(
 ) {
     val colors = LocalDuoColors.current
     val listState = rememberLazyListState()
-    val selected = devices.getOrNull(ui.index)
+    val visible = ui.filtered(devices)
+    val selected = ui.selectedDevice(devices)
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = FocusRequester()
+    val searchFocus = FocusRequester()
 
     BackHandler(onBack = onBack)
-    LaunchedEffect(devices.size) { ui.clamp(devices.size) }
-    LaunchedEffect(ui.index, devices.size) {
-        if (devices.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(ui.index.coerceIn(0, devices.lastIndex)) }
+    LaunchedEffect(visible.size) { ui.clamp(visible.size) }
+    LaunchedEffect(ui.index, visible.size) {
+        if (visible.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(ui.index.coerceIn(0, visible.lastIndex)) }
         }
     }
     LaunchedEffect(ui.action) {
@@ -91,8 +97,15 @@ fun DeviceManageScreen(
             delay(120)
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
-        } else {
+        } else if (!ui.searching) {
             keyboard?.hide()
+        }
+    }
+    LaunchedEffect(ui.searching) {
+        if (ui.searching) {
+            delay(120)
+            runCatching { searchFocus.requestFocus() }
+            keyboard?.show()
         }
     }
 
@@ -106,6 +119,39 @@ fun DeviceManageScreen(
                 trailing = "${devices.count { it.online }} 台在线",
                 compact = !wide,
             )
+            if (ui.searching) {
+                OutlinedTextField(
+                    value = ui.query,
+                    onValueChange = ui::updateQuery,
+                    singleLine = true,
+                    label = { Text("搜索设备名称或系统") },
+                    textStyle = LumaType.bodyL,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = fieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .focusRequester(searchFocus),
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Box(
+                        Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LumaColors.Surface1)
+                            .border(1.dp, LumaColors.Outline, RoundedCornerShape(8.dp))
+                            .clickable(onClick = ui::startSearch)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("搜索", style = LumaType.bodyM, color = LumaColors.Accent)
+                    }
+                }
+            }
             val message = ui.error ?: ui.notice
             if (message != null) {
                 DuoBanner(
@@ -114,12 +160,13 @@ fun DeviceManageScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
-            if (devices.isEmpty()) {
+            if (visible.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
-                        "还没有设备，回到主页按 Y 刷新",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textTertiary,
+                        if (ui.searching && ui.query.isNotBlank()) "没有匹配的设备"
+                        else "还没有设备，回到主页按 Y 刷新",
+                        style = LumaType.bodyM,
+                        color = LumaColors.Tertiary,
                     )
                 }
             } else {
@@ -128,7 +175,7 @@ fun DeviceManageScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(devices, key = { _, device -> device.id }) { index, device ->
+                    itemsIndexed(visible, key = { _, device -> device.id }) { index, device ->
                         DeviceRow(
                             device = device,
                             selected = index == ui.index,
@@ -165,14 +212,14 @@ fun DeviceManageScreen(
                         else -> onBack()
                     }
                 },
-                height = 38,
+                height = 44,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             )
             Text(
-                "X 重命名 · Y 重启 · SELECT 移除 · A 返回",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                color = colors.textTertiary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                "X 重命名 · Y 重启 · SELECT 移除 · L2 搜索 · A 返回",
+                style = LumaType.micro,
+                color = LumaColors.Tertiary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             )
         }
 
@@ -208,7 +255,7 @@ fun DeviceManageTopPreview(
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 selected?.name ?: "还没有设备",
@@ -240,63 +287,75 @@ private fun DeviceRow(
     current: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = LocalDuoColors.current
     Row(
         Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .gamepadFocusRing(selected, DuoRadius.sm)
-            .clip(RoundedCornerShape(DuoRadius.sm))
-            .background(if (selected) colors.accentSoft else colors.surface1)
+            .height(60.dp)
+            .gamepadFocusRing(selected, 10.dp)
+            .clip(LumaShapes.card)
+            .background(
+                if (selected) {
+                    Brush.horizontalGradient(
+                        listOf(LumaColors.Accent.copy(alpha = 0.13f), LumaColors.Surface1),
+                    )
+                } else {
+                    Brush.horizontalGradient(listOf(LumaColors.Surface1, LumaColors.Surface1))
+                },
+            )
             .border(
                 1.dp,
-                if (selected) colors.accent.copy(alpha = 0.45f) else colors.outline,
-                RoundedCornerShape(DuoRadius.sm),
+                if (selected) LumaColors.Accent.copy(alpha = 0.38f) else LumaColors.Outline.copy(alpha = 0.55f),
+                LumaShapes.card,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
             if (device.os.startsWith("mac", ignoreCase = true)) Icons.Outlined.Laptop else Icons.Outlined.Monitor,
             contentDescription = null,
-            tint = if (device.online) colors.accent else colors.textTertiary,
-            modifier = Modifier.size(18.dp),
+            tint = if (device.online) LumaColors.Accent else LumaColors.Disabled,
+            modifier = Modifier.size(22.dp),
         )
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     device.name,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = colors.textPrimary,
+                    style = LumaType.bodyL.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumaColors.Text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (current) {
                     Spacer(Modifier.width(6.dp))
-                    Text("当前", fontSize = 8.sp, color = colors.accent)
+                    Text(
+                        "当前",
+                        style = LumaType.micro,
+                        color = LumaColors.Accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(LumaColors.AccentSoft)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
                 }
                 if (device.shared) {
                     Spacer(Modifier.width(6.dp))
-                    Text("共享", fontSize = 8.sp, color = colors.textTertiary)
+                    Text("共享", style = LumaType.micro, color = LumaColors.Tertiary)
                 }
             }
             Text(
                 "${if (device.online) "在线" else "离线"} · ${device.os}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = colors.textTertiary,
+                style = LumaType.caption,
+                color = LumaColors.Tertiary,
                 maxLines = 1,
             )
         }
         Text(
             device.lastSeen,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.textTertiary,
+            style = LumaType.caption,
+            color = LumaColors.Tertiary,
             maxLines = 1,
         )
     }
@@ -322,15 +381,15 @@ private fun DeviceActionOverlay(
     ) {
         Column(
             Modifier
-                .padding(top = 18.dp)
+                .padding(top = 8.dp)
                 .width(560.dp)
-                .heightIn(max = 320.dp)
-                .clip(RoundedCornerShape(DuoRadius.lg))
-                .background(colors.surface1)
-                .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
+                .heightIn(max = 280.dp)
+                .clip(LumaShapes.sheet)
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, LumaShapes.sheet)
                 .verticalScroll(rememberScrollState())
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 when (action) {
@@ -338,13 +397,13 @@ private fun DeviceActionOverlay(
                     DeviceManageAction.REBOOT -> "重启电脑"
                     DeviceManageAction.REMOVE -> "从账号移除"
                 },
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
+                style = LumaType.titleM,
+                color = LumaColors.Text,
             )
             Text(
                 device?.name.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
+                style = LumaType.caption,
+                color = LumaColors.Secondary,
             )
             when (action) {
                 DeviceManageAction.RENAME -> OutlinedTextField(
@@ -352,13 +411,16 @@ private fun DeviceActionOverlay(
                     onValueChange = ui::updateDraftName,
                     singleLine = true,
                     label = { Text("设备名称（1–40 字）") },
+                    textStyle = LumaType.bodyL,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 )
 
                 DeviceManageAction.REBOOT -> Text(
                     "将向这台在线设备发送重启请求。未保存的工作可能丢失。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.warning,
+                    style = LumaType.caption,
+                    color = LumaColors.Warning,
                 )
 
                 DeviceManageAction.REMOVE -> Text(
@@ -367,8 +429,8 @@ private fun DeviceActionOverlay(
                     } else {
                         "将解除该设备与当前账号的绑定。设备离线时才可移除。"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.warning,
+                    style = LumaType.caption,
+                    color = LumaColors.Warning,
                 )
             }
             if (ui.error != null) {
@@ -387,27 +449,86 @@ private fun DeviceActionOverlay(
                     )
                     Spacer(Modifier.weight(1f))
                 }
-                TextButton(onClick = onCancel, enabled = !ui.busy) {
-                    Text(
-                        "取消",
-                        color = colors.textSecondary,
-                        modifier = Modifier.gamepadFocusRing(ui.confirmIndex == 1, DuoRadius.sm),
-                    )
-                }
-                TextButton(
-                    onClick = onConfirm,
+                OverlayButton(
+                    label = "取消",
+                    primary = false,
+                    selected = ui.confirmIndex == 1,
+                    enabled = !ui.busy,
+                    onClick = onCancel,
+                )
+                OverlayButton(
+                    label = if (action == DeviceManageAction.REMOVE) "确认移除" else "确认",
+                    primary = true,
+                    selected = ui.confirmIndex == 0,
                     enabled = !ui.busy && when (action) {
-                        DeviceManageAction.RENAME -> ui.draftName.trim().isNotEmpty() && ui.draftName.length <= 40
+                        DeviceManageAction.RENAME ->
+                            ui.draftName.trim().isNotEmpty() && ui.draftName.length <= 40
                         else -> device != null
                     },
-                ) {
-                    Text(
-                        if (action == DeviceManageAction.REMOVE) "确认移除" else "确认",
-                        color = colors.accent,
-                        modifier = Modifier.gamepadFocusRing(ui.confirmIndex == 0, DuoRadius.sm),
-                    )
-                }
+                    onClick = onConfirm,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = LumaColors.Text,
+    unfocusedTextColor = LumaColors.Text,
+    focusedContainerColor = LumaColors.Surface1,
+    unfocusedContainerColor = LumaColors.Surface1,
+    cursorColor = LumaColors.Accent,
+    focusedBorderColor = LumaColors.Accent,
+    unfocusedBorderColor = LumaColors.Outline,
+    focusedLabelColor = LumaColors.Accent,
+    unfocusedLabelColor = LumaColors.Tertiary,
+)
+
+@Composable
+private fun OverlayButton(
+    label: String,
+    primary: Boolean,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(9.dp)
+    Box(
+        Modifier
+            .height(40.dp)
+            .gamepadFocusRing(selected, 9.dp)
+            .clip(shape)
+            .background(
+                when {
+                    !enabled -> LumaColors.Surface1
+                    primary -> LumaColors.Accent
+                    selected -> LumaColors.Surface3
+                    else -> LumaColors.Surface1
+                },
+            )
+            .border(
+                1.dp,
+                when {
+                    !enabled -> LumaColors.Outline.copy(alpha = 0.5f)
+                    primary -> LumaColors.Accent
+                    selected -> LumaColors.FocusRing.copy(alpha = 0.5f)
+                    else -> LumaColors.Outline
+                },
+                shape,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
+            color = when {
+                !enabled -> LumaColors.Disabled
+                primary -> LumaColors.OnAccent
+                else -> LumaColors.Text
+            },
+        )
     }
 }

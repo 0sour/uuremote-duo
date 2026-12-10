@@ -30,18 +30,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.ui.components.BannerTone
 import com.sour.duoremote.ui.components.DuoAction
 import com.sour.duoremote.ui.components.DuoActionButton
 import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
-import com.sour.duoremote.ui.components.DuoSettingRow
 import com.sour.duoremote.ui.components.DuoTabBar
+import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.shell.DuoConfirmPanel
+import com.sour.duoremote.ui.shell.DuoOverlay
+import com.sour.duoremote.ui.shell.rememberOverlayInitialFocus
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
 
@@ -53,18 +61,26 @@ import com.sour.duoremote.ui.theme.LocalDuoColors
 fun ControlCenterScreen(
     state: ControlCenterState,
     settings: DuoSettings,
+    member: MemberState,
+    paywallOpen: Boolean,
     onAdjust: (ControlField, Int) -> Unit,
     onApply: () -> Unit,
     onCancel: () -> Unit,
     onClose: () -> Unit,
     onOpenHelp: () -> Unit,
+    onDismissPaywall: () -> Unit,
+    onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalDuoColors.current
-    val rows = state.rows(settings)
+    val rows = state.rows(settings, member)
     val pending = state.pendingCount(settings)
     val listState = rememberLazyListState()
     val subTabs = state.subTabCount()
+    val freeNotice = state.group == ControlGroup.PICTURE &&
+        state.subTab == 0 &&
+        member.known &&
+        !member.isVip
     BackHandler(onBack = onClose)
     LaunchedEffect(state.group, state.subTab, state.rowIndex) {
         runCatching { listState.animateScrollToItem(state.rowIndex.coerceAtLeast(0)) }
@@ -78,6 +94,7 @@ fun ControlCenterScreen(
                 subtitle = "${state.group.label} · ${state.group.hint}",
                 onBack = onClose,
                 trailing = if (pending > 0) "$pending 项待应用" else "改动即时保存",
+                badge = { if (member.known) MemberBadge(member) },
                 compact = !wide,
             )
             if (wide) {
@@ -96,6 +113,13 @@ fun ControlCenterScreen(
                     )
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         ContentHeader(state.group, state.subTab, pending)
+                        if (freeNotice) {
+                            DuoBanner(
+                                "免费版连接时按 30 帧 / 高清 / 自动码率；升级后恢复保存值",
+                                tone = BannerTone.Warning,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
                         ControlList(
                             rows = rows,
                             selectedIndex = state.rowIndex,
@@ -122,6 +146,13 @@ fun ControlCenterScreen(
                         compact = true,
                     )
                 }
+                if (freeNotice) {
+                    DuoBanner(
+                        "免费版连接时按 30 帧 / 高清 / 自动码率；升级后恢复保存值",
+                        tone = BannerTone.Warning,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
                 ControlList(
                     rows = rows,
                     selectedIndex = state.rowIndex,
@@ -142,6 +173,35 @@ fun ControlCenterScreen(
                 wide = wide,
             )
             FooterHint(pending)
+        }
+        if (paywallOpen) {
+            val cancelFocus = rememberOverlayInitialFocus()
+            DuoOverlay(
+                onDismiss = onDismissPaywall,
+                onPanelKey = { event ->
+                    if (event.key == Key.ButtonA ||
+                        event.key == Key.ButtonB ||
+                        event.key == Key.Back
+                    ) {
+                        onDismissPaywall()
+                        true
+                    } else {
+                        false
+                    }
+                },
+            ) {
+                DuoConfirmPanel(
+                    title = "会员专属画质",
+                    body = "免费版按 30 帧 / 高清 / 自动码率连接。VIP 解锁 144 帧、原画与最高 500Mbps；SVIP 另含全球节点。",
+                    confirmLabel = "查看会员权益",
+                    cancelLabel = "暂不",
+                    danger = false,
+                    accent = true,
+                    cancelFocus = cancelFocus,
+                    onCancel = onDismissPaywall,
+                    onConfirm = onOpenMembership,
+                )
+            }
         }
     }
 }
@@ -279,25 +339,125 @@ private fun ControlList(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(rows) { index, row ->
-            DuoSettingRow(
-                title = row.title,
-                description = row.description,
-                value = row.value,
+            ControlRowView(
+                row = row,
                 selected = index == selectedIndex,
-                enabled = row.enabled,
-                pending = row.pending,
-                danger = row.danger,
-                tag = row.tag,
-                height = 52,
                 onClick = {
                     onSelect(index)
-                    val field = row.field ?: return@DuoSettingRow
-                    if (!row.enabled) return@DuoSettingRow
+                    val field = row.field ?: return@ControlRowView
+                    if (!row.enabled) return@ControlRowView
                     if (field == ControlField.GUIDE) onOpenHelp() else onAdjust(field, 1)
                 },
             )
         }
     }
+}
+
+@Composable
+private fun MemberBadge(member: MemberState) {
+    val tone = if (member.isVip) LumaColors.Vip else LumaColors.Accent
+    Text(
+        member.label,
+        style = LumaType.micro,
+        color = tone,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(tone.copy(alpha = 0.10f))
+            .border(1.dp, tone.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun ControlRowView(
+    row: ControlRow,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .gamepadFocusRing(selected, 10.dp)
+            .clip(shape)
+            .background(
+                when {
+                    !row.enabled -> LumaColors.Surface1.copy(alpha = 0.55f)
+                    selected -> LumaColors.Surface3
+                    else -> LumaColors.Surface1
+                },
+            )
+            .border(
+                1.dp,
+                when {
+                    row.danger -> LumaColors.Error.copy(alpha = 0.45f)
+                    selected -> LumaColors.FocusRing.copy(alpha = 0.5f)
+                    else -> LumaColors.Outline
+                },
+                shape,
+            )
+            .clickable(enabled = row.enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.title,
+                    style = LumaType.bodyL.copy(fontWeight = FontWeight.SemiBold),
+                    color = when {
+                        row.danger -> LumaColors.Error
+                        !row.enabled -> LumaColors.Tertiary
+                        else -> LumaColors.Text
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (row.pending) {
+                    RowTag("待应用", LumaColors.Warning)
+                }
+                if (row.tag != null) {
+                    RowTag(row.tag, LumaColors.Tertiary)
+                }
+            }
+            Text(
+                row.description,
+                style = LumaType.caption,
+                color = LumaColors.Tertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            row.value,
+            style = LumaType.bodyL.copy(fontWeight = FontWeight.Medium),
+            color = when {
+                row.danger -> LumaColors.Error
+                !row.enabled -> LumaColors.Tertiary
+                else -> LumaColors.Accent
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun RowTag(text: String, tone: Color) {
+    Text(
+        text,
+        style = LumaType.micro,
+        color = tone,
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(tone.copy(alpha = 0.10f))
+            .border(1.dp, tone.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

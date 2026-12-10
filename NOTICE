@@ -1,0 +1,42 @@
+DuoRemote / UUYC-Duo
+Copyright (C) 2026 DuoRemote contributors
+
+This project is licensed under the GNU General Public License, version 3.
+See LICENSE for the full text.
+
+Upstream and reference projects
+===============================
+
+1. LumaDuo / 流明双屏
+   License: GPL-3.0
+   The bottom-screen shell, theme tokens, gamepad focus surface, settings
+   category layout and read-only top-screen grammar were adapted from
+   LumaDuo's Compose frontend.
+   https://github.com/0sour/LumaDuo
+
+2. bili-duo
+   License: MIT
+   Copyright (c) 2026 yearzen1
+   LumaDuo's shell/rail/mode-bar patterns derive from bili-duo; this project
+   retains that design lineage. If MIT-covered source files are copied
+   verbatim, their copyright notice must be retained.
+
+3. NetEase UU Remote
+   UU Remote is a product of NetEase. This is an unofficial client and is not
+   affiliated with or endorsed by NetEase. UU protocol names, account data and
+   service behaviour remain the property of their respective owners.
+
+4. AndroidX / Jetpack Compose
+   License: Apache-2.0
+   Used for the Android UI, lifecycle and persistence layers.
+
+5. OkHttp / Gson / ZXing / WebRTC Android SDK
+   Used under their respective open-source licenses. See the dependency
+   metadata for details.
+
+Trademarks and assets
+=====================
+
+The DuoRemote name, A1 dual-screen icon and in-app brand mark are original
+project assets. Retroid Pocket Duo, AYN Thor, UU Remote, NetEase, Android,
+NVIDIA and Moonlight are trademarks of their respective owners.

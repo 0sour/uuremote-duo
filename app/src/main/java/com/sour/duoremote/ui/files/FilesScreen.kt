@@ -1,6 +1,8 @@
 package com.sour.duoremote.ui.files
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -38,10 +41,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sour.duoremote.R
 import com.sour.duoremote.protocol.file.FileEntry
 import com.sour.duoremote.session.ActiveTransfer
 import com.sour.duoremote.session.FileTransferState
@@ -54,6 +61,9 @@ import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.DuoTabBar
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
 import java.text.SimpleDateFormat
@@ -162,7 +172,7 @@ fun FilesScreen(
                                 }
                             }
                         },
-                        height = 34,
+                        height = 44,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                     )
                     FileList(
@@ -216,8 +226,8 @@ private fun FileList(
         entries.isEmpty() -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 if (state.loading) "正在读取…" else "此文件夹为空",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = colors.textTertiary,
+                style = LumaType.bodyM,
+                color = LumaColors.Tertiary,
             )
         }
 
@@ -234,14 +244,25 @@ private fun FileList(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
-                        .gamepadFocusRing(selected, DuoRadius.sm)
-                        .clip(RoundedCornerShape(DuoRadius.sm))
-                        .background(if (selected) colors.accentSoft else colors.surface1)
+                        .height(56.dp)
+                        .gamepadFocusRing(selected, 10.dp)
+                        .clip(LumaShapes.card)
+                        .background(
+                            if (selected) {
+                                Brush.horizontalGradient(
+                                    listOf(LumaColors.Accent.copy(alpha = 0.13f), LumaColors.Surface1),
+                                )
+                            } else {
+                                Brush.horizontalGradient(
+                                    listOf(LumaColors.Surface1, LumaColors.Surface1),
+                                )
+                            },
+                        )
                         .border(
                             1.dp,
-                            if (selected) colors.accent.copy(alpha = 0.45f) else colors.outline,
-                            RoundedCornerShape(DuoRadius.sm),
+                            if (selected) LumaColors.Accent.copy(alpha = 0.38f)
+                            else LumaColors.Outline.copy(alpha = 0.55f),
+                            LumaShapes.card,
                         )
                         .clickable {
                             onSelect(index)
@@ -259,39 +280,38 @@ private fun FileList(
                     Icon(
                         if (entry.isDirectory) Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile,
                         contentDescription = null,
-                        tint = if (entry.isDirectory) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(17.dp),
+                        tint = if (entry.isDirectory) LumaColors.Accent else LumaColors.Secondary,
+                        modifier = Modifier.size(22.dp),
                     )
                     Spacer(Modifier.width(9.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             entry.name,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = if (entry.isDirectory) FontWeight.Medium else FontWeight.Normal,
+                            style = LumaType.bodyL.copy(
+                                fontWeight = if (entry.isDirectory) FontWeight.SemiBold else FontWeight.Normal,
                             ),
-                            color = colors.textPrimary,
+                            color = LumaColors.Text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             if (entry.isDirectory) "文件夹" else formatSize(entry.size),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = colors.textTertiary,
+                            style = LumaType.caption,
+                            color = LumaColors.Tertiary,
                             maxLines = 1,
                         )
                     }
                     Text(
                         formatTime(entry.modifiedTime),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = colors.textTertiary,
+                        style = LumaType.caption,
+                        color = LumaColors.Tertiary,
                         maxLines = 1,
                     )
                     if (entry.isDirectory) {
                         Spacer(Modifier.width(6.dp))
                         Box(
                             Modifier
-                                .size(26.dp)
+                                .size(30.dp)
                                 .clickable {
                                     onSelect(index)
                                     onDownloadFolder(entry)
@@ -301,8 +321,8 @@ private fun FileList(
                             Icon(
                                 Icons.Outlined.Download,
                                 contentDescription = "下载此文件夹",
-                                tint = colors.textTertiary,
-                                modifier = Modifier.size(17.dp),
+                                tint = LumaColors.Tertiary,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     } else {
@@ -310,15 +330,15 @@ private fun FileList(
                         val marked = isMarked(entry)
                         Box(
                             Modifier
-                                .size(26.dp)
+                                .size(30.dp)
                                 .clickable { onToggleMark(entry) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 if (marked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
                                 contentDescription = if (marked) "取消选择" else "加入下载列表",
-                                tint = if (marked) colors.accent else colors.textTertiary,
-                                modifier = Modifier.size(17.dp),
+                                tint = if (marked) LumaColors.Accent else LumaColors.Tertiary,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -360,61 +380,62 @@ private fun TransferQueue(
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(DuoRadius.md))
-                .background(colors.surface1)
-                .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.md))
-                .padding(12.dp),
+                .clip(LumaShapes.card)
+                .background(LumaColors.Surface1)
+                .border(1.dp, LumaColors.Outline, LumaShapes.card)
+                .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (transfer.kind == TransferKind.UPLOAD) Icons.Outlined.Upload else Icons.Outlined.Download,
                     contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
+                    tint = LumaColors.Accent,
+                    modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         transfer.name,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
+                        style = LumaType.bodyL.copy(fontWeight = FontWeight.SemiBold),
+                        color = LumaColors.Text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         statusLabel(transfer),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        style = LumaType.caption,
                         color = when (transfer.status) {
-                            TransferStatus.FAILED -> colors.error
-                            TransferStatus.COMPLETED -> colors.online
-                            else -> colors.textTertiary
+                            TransferStatus.FAILED -> LumaColors.Error
+                            TransferStatus.COMPLETED -> LumaColors.Success
+                            else -> LumaColors.Tertiary
                         },
                         maxLines = 1,
                     )
                 }
                 Text(
                     "${(transfer.progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                    color = colors.accent,
+                    style = LumaType.bodyL.copy(fontWeight = FontWeight.Medium),
+                    color = LumaColors.Accent,
                 )
             }
             Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(
                 progress = { transfer.progress },
-                modifier = Modifier.fillMaxWidth().height(4.dp),
-                color = colors.accent,
+                modifier = Modifier.fillMaxWidth().height(5.dp),
+                color = LumaColors.Accent,
+                trackColor = LumaColors.Outline,
             )
             Spacer(Modifier.height(7.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${formatSize(transfer.done)} / ${formatSize(transfer.total)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = colors.textTertiary,
+                    style = LumaType.caption,
+                    color = LumaColors.Tertiary,
                 )
                 Spacer(Modifier.weight(1f))
                 if (transfer.status in ACTIVE_STATUSES) {
                     TextButton(onClick = onCancel) {
-                        Text("取消", fontSize = 10.sp, color = colors.error)
+                        Text("取消", style = LumaType.bodyM, color = LumaColors.Error)
                     }
                 }
             }
@@ -422,8 +443,8 @@ private fun TransferQueue(
         Spacer(Modifier.height(8.dp))
         Text(
             "同一时间只支持一个传输任务；断开连接会中止当前任务。",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.textTertiary,
+            style = LumaType.caption,
+            color = LumaColors.Tertiary,
         )
     }
 }
@@ -433,128 +454,190 @@ fun FilesTopPreview(
     state: FileTransferState,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalDuoColors.current
     val transfer = state.transfer
-    Column(
+    Box(
         modifier
             .fillMaxSize()
-            .background(colors.bg)
-            .padding(26.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .background(LumaColors.StageBg),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Outlined.Folder,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(30.dp),
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(LumaColors.Accent.copy(alpha = 0.13f), androidx.compose.ui.graphics.Color.Transparent),
+                    center = Offset(size.width * 0.83f, size.height * 0.5f),
+                    radius = size.minDimension * 0.55f,
+                ),
+                radius = size.minDimension * 0.55f,
+                center = Offset(size.width * 0.83f, size.height * 0.5f),
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    "文件传输",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary,
-                )
-                Text(
-                    "上屏只读 · 操作全部在下屏",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = colors.textTertiary,
-                )
-            }
         }
         Column(
             Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(DuoRadius.lg))
-                .background(colors.surface1)
-                .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
-                .padding(16.dp),
+                .fillMaxSize()
+                .padding(horizontal = 30.dp, vertical = 24.dp),
         ) {
-            Text(
-                "当前目录",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = colors.textTertiary,
-            )
-            Text(
-                state.path,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                "${state.entries.size} 个项目" + if (state.loading) " · 正在读取" else "",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = colors.textTertiary,
-            )
-        }
-        if (transfer != null) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(DuoRadius.lg))
-                    .background(colors.surface1)
-                    .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
-                    .padding(16.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        if (transfer.kind == TransferKind.UPLOAD) Icons.Outlined.Upload else Icons.Outlined.Download,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            transfer.name,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            statusLabel(transfer),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = colors.textTertiary,
-                        )
-                    }
-                    Text(
-                        "${(transfer.progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.accent,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { transfer.progress },
-                    modifier = Modifier.fillMaxWidth().height(5.dp),
-                    color = colors.accent,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.ic_brand_mark),
+                    contentDescription = "DuoRemote",
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp)),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    "${formatSize(transfer.done)} / ${formatSize(transfer.total)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = colors.textTertiary,
+                    "DuoRemote",
+                    style = LumaType.label.copy(fontWeight = FontWeight.Bold),
+                    color = LumaColors.Text,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("· 文件", style = LumaType.micro, color = LumaColors.Tertiary)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "READ ONLY",
+                    style = LumaType.micro.copy(letterSpacing = 3.sp, fontWeight = FontWeight.SemiBold),
+                    color = LumaColors.Tertiary,
                 )
             }
-        } else {
+            Spacer(Modifier.weight(1f))
             Text(
-                "在下屏浏览远端目录，选择文件上传或下载。",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = colors.textSecondary,
+                "文件传输",
+                style = LumaType.caption.copy(letterSpacing = 2.sp),
+                color = LumaColors.Accent,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "远程文件",
+                fontSize = 34.sp,
+                lineHeight = 42.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = LumaColors.Text,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "上屏只读 · 操作全部在下屏",
+                style = LumaType.bodyL,
+                color = LumaColors.Secondary,
+            )
+            Spacer(Modifier.height(20.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth(0.72f)
+                    .clip(LumaShapes.card)
+                    .background(LumaColors.Surface1)
+                    .border(1.dp, LumaColors.Outline, LumaShapes.card)
+                    .padding(16.dp),
+            ) {
+                Text(
+                    "当前目录",
+                    style = LumaType.micro,
+                    color = LumaColors.Tertiary,
+                )
+                Text(
+                    state.path,
+                    style = LumaType.titleM.copy(fontWeight = FontWeight.SemiBold),
+                    color = LumaColors.Text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${state.entries.size} 个项目" + if (state.loading) " · 正在读取" else "",
+                    style = LumaType.caption,
+                    color = LumaColors.Tertiary,
+                )
+            }
+            if (transfer != null) {
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.72f)
+                        .clip(LumaShapes.card)
+                        .background(LumaColors.Surface1)
+                        .border(1.dp, LumaColors.Outline, LumaShapes.card)
+                        .padding(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (transfer.kind == TransferKind.UPLOAD) Icons.Outlined.Upload else Icons.Outlined.Download,
+                            contentDescription = null,
+                            tint = LumaColors.Accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                transfer.name,
+                                style = LumaType.bodyL.copy(fontWeight = FontWeight.SemiBold),
+                                color = LumaColors.Text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                statusLabel(transfer),
+                                style = LumaType.caption,
+                                color = LumaColors.Tertiary,
+                            )
+                        }
+                        Text(
+                            "${(transfer.progress * 100).toInt()}%",
+                            style = LumaType.bodyL.copy(fontWeight = FontWeight.SemiBold),
+                            color = LumaColors.Accent,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { transfer.progress },
+                        modifier = Modifier.fillMaxWidth().height(5.dp),
+                        color = LumaColors.Accent,
+                        trackColor = LumaColors.Outline,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${formatSize(transfer.done)} / ${formatSize(transfer.total)}",
+                        style = LumaType.caption,
+                        color = LumaColors.Tertiary,
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "在下屏浏览远端目录，选择文件上传或下载。",
+                    style = LumaType.bodyM,
+                    color = LumaColors.Secondary,
+                )
+            }
+            val message = state.error ?: state.notice
+            if (message != null) {
+                Spacer(Modifier.height(10.dp))
+                DuoBanner(
+                    text = message,
+                    tone = if (state.error != null) BannerTone.Error else BannerTone.Info,
+                    modifier = Modifier.fillMaxWidth(0.6f),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "上屏只读 · 下屏操作",
+                style = LumaType.caption,
+                color = LumaColors.Tertiary,
             )
         }
-        val message = state.error ?: state.notice
-        if (message != null) {
-            DuoBanner(
-                text = message,
-                tone = if (state.error != null) BannerTone.Error else BannerTone.Info,
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 48.dp)
+                .size(190.dp)
+                .clip(CircleShape)
+                .background(LumaColors.Accent.copy(alpha = 0.06f))
+                .border(1.dp, LumaColors.Accent.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Folder,
+                contentDescription = null,
+                tint = LumaColors.Accent,
+                modifier = Modifier.size(76.dp),
             )
         }
     }
@@ -576,8 +659,8 @@ private fun FooterHint(tab: FilesTab) {
             } else {
                 "X 取消 · L1/R1 切换 · A 返回"
             },
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-            color = colors.textTertiary,
+            style = LumaType.micro,
+            color = LumaColors.Tertiary,
             maxLines = 1,
         )
     }

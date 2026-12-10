@@ -55,6 +55,7 @@ import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoColors
 import com.sour.duoremote.ui.theme.DuoMonoStyle
 import com.sour.duoremote.ui.theme.DuoRadius
@@ -87,7 +88,7 @@ fun ToolkitToolbar(
         Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 12.dp)
             .drawBehind {
                 drawLine(
                     colors.outline.copy(alpha = 0.55f),
@@ -97,39 +98,29 @@ fun ToolkitToolbar(
                 )
             },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(7.dp).background(if (status != null) colors.online else colors.warning, CircleShape))
+        Box(Modifier.size(8.dp).background(if (status != null) colors.online else colors.warning, CircleShape))
         Text(
             title,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+            style = LumaType.titleM.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Text(
-            if (status != null) "已连接" else "连接中",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.textSecondary,
-            modifier = Modifier
-                .height(20.dp)
-                .clip(RoundedCornerShape(DuoRadius.pill))
-                .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.pill))
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-        )
         Row(
             Modifier
-                .height(20.dp)
-                .clip(RoundedCornerShape(DuoRadius.pill))
-                .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.pill))
+                .height(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .border(1.dp, colors.outline, RoundedCornerShape(6.dp))
                 .clickable(onClick = onOpenControlCenter)
-                .padding(horizontal = 7.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 streamChip,
-                style = DuoMonoStyle.copy(fontSize = 9.sp),
+                style = DuoMonoStyle.copy(fontSize = 10.sp),
                 color = colors.textSecondary,
                 maxLines = 1,
             )
@@ -138,9 +129,9 @@ fun ToolkitToolbar(
             Row(
                 Modifier
                     .height(22.dp)
-                    .clip(RoundedCornerShape(DuoRadius.pill))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(colors.warning.copy(alpha = 0.10f))
-                    .border(1.dp, colors.warning.copy(alpha = 0.32f), RoundedCornerShape(DuoRadius.pill))
+                    .border(1.dp, colors.warning.copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                     .clickable(onClick = onOpenControlCenter)
                     .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +139,7 @@ fun ToolkitToolbar(
             ) {
                 Text(
                     "仅观看",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = LumaType.caption,
                     color = colors.warning,
                     maxLines = 1,
                 )
@@ -157,12 +148,12 @@ fun ToolkitToolbar(
             Row(
                 Modifier
                     .height(22.dp)
-                    .clip(RoundedCornerShape(DuoRadius.pill))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (gamepadPassthrough) colors.accentSoft else colors.warning.copy(alpha = 0.10f))
                     .border(
                         1.dp,
                         if (gamepadPassthrough) colors.accent.copy(alpha = 0.28f) else colors.warning.copy(alpha = 0.32f),
-                        RoundedCornerShape(DuoRadius.pill),
+                        RoundedCornerShape(6.dp),
                     )
                     .clickable(onClick = onToggleGamepad)
                     .padding(horizontal = 9.dp),
@@ -173,23 +164,15 @@ fun ToolkitToolbar(
                     Icons.Outlined.SportsEsports,
                     contentDescription = null,
                     tint = if (gamepadPassthrough) colors.accent else colors.warning,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    if (gamepadPassthrough) "手柄 直通电脑" else "手柄 本地操作",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    if (gamepadPassthrough) "直通电脑" else "本地操作",
+                    style = LumaType.caption,
                     color = if (gamepadPassthrough) colors.accent else colors.warning,
                     maxLines = 1,
                 )
             }
-        }
-        if (!compact && diagnostics) {
-            Text(
-                String.format(Locale.US, "%.0f ms · %.0f FPS", stats.rttMs, stats.fps),
-                style = DuoMonoStyle.copy(fontSize = 10.sp),
-                color = colors.textTertiary,
-                maxLines = 1,
-            )
         }
         Spacer(Modifier.weight(1f))
         ToolbarIcon(Icons.Outlined.Menu, "本地菜单", onMenu)
@@ -214,8 +197,8 @@ private fun ToolbarIcon(
     val feedback = feedbackAction(onClick)
     Box(
         Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(36.dp)
+            .clip(RoundedCornerShape(9.dp))
             .clickable(onClick = feedback),
         contentAlignment = Alignment.Center,
     ) {
@@ -223,7 +206,7 @@ private fun ToolbarIcon(
             icon,
             contentDescription = description,
             tint = if (danger) colors.error else colors.textSecondary,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(19.dp),
         )
     }
 }
@@ -268,7 +251,7 @@ fun ToolkitTabs(
                 ) {
                     Text(
                         item.label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
                         color = if (selected) colors.accent else colors.textSecondary,
                     )
                 }
@@ -276,7 +259,7 @@ fun ToolkitTabs(
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
-                            .width(18.dp)
+                            .width(20.dp)
                             .height(2.dp)
                             .background(colors.accent, RoundedCornerShape(1.dp)),
                     )
@@ -298,11 +281,11 @@ fun ToolkitTabs(
                 Icons.Outlined.Keyboard,
                 contentDescription = null,
                 tint = colors.accent,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(15.dp),
             )
             Text(
                 "系统输入法",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = LumaType.caption,
                 color = colors.accent,
             )
         }

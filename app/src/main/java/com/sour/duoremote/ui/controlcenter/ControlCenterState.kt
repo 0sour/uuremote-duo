@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.ui.input.GamepadEmulationMode
 import com.sour.duoremote.ui.input.GamepadStyle
 import java.util.Locale
@@ -85,9 +86,11 @@ data class ControlAdjustment(
     val settings: DuoSettings? = null,
     val openHelp: Boolean = false,
     val openFiles: Boolean = false,
+    /** The next value is a VIP-only step; show the upgrade panel instead of moving. */
+    val locked: Boolean = false,
 ) {
     val handled: Boolean
-        get() = draft != null || settings != null || openHelp || openFiles
+        get() = draft != null || settings != null || openHelp || openFiles || locked
 }
 
 /**
@@ -140,7 +143,8 @@ class ControlCenterState {
 
     fun applyTo(settings: DuoSettings): DuoSettings = draft.applyTo(settings)
 
-    fun rows(settings: DuoSettings): List<ControlRow> = controlRows(group, subTab, draft, settings)
+    fun rows(settings: DuoSettings, member: MemberState = MemberState()): List<ControlRow> =
+        controlRows(group, subTab, draft, settings, member)
 
     fun subTabCount(): Int = when (group) {
         ControlGroup.PICTURE -> 2
@@ -171,8 +175,14 @@ class ControlCenterState {
         if (index >= 0) rowIndex = index
     }
 
-    fun adjust(field: ControlField, delta: Int, settings: DuoSettings): ControlAdjustment {
+    fun adjust(
+        field: ControlField,
+        delta: Int,
+        settings: DuoSettings,
+        member: MemberState = MemberState(),
+    ): ControlAdjustment {
         val step = if (delta == 0) 1 else delta
+        val free = member.known && !member.isVip
         fun next(value: String, values: List<String>): String {
             val index = values.indexOf(value).let { if (it < 0) 0 else it }
             return values[(index + step + values.size) % values.size]
@@ -181,22 +191,56 @@ class ControlCenterState {
             val index = values.indexOf(value).let { if (it < 0) 0 else it }
             return values[(index + step + values.size) % values.size]
         }
+
+        /**
+         * Upward steps stop on the first VIP-only value so the UI can offer an upgrade;
+         * downward steps skip locked values, letting a free account fall back to 30 fps,
+         * HD and auto bitrate in one press.
+         */
+        fun <T> cycle(value: T, values: List<T>, allowed: (T) -> Boolean): Pair<T?, Boolean> {
+            val result = cyclePlaybackValue(value, values, step, free, allowed)
+            return result.value to result.locked
+        }
+
         return when (field) {
             ControlField.RESOLUTION -> ControlAdjustment(
                 draft = draft.copy(resolution = next(draft.resolution, listOf("1920x1080", "1280x720", "window"))),
             )
 
-            ControlField.FPS -> ControlAdjustment(
-                draft = draft.copy(fps = next(draft.fps, listOf(30, 60))),
-            )
+            ControlField.FPS -> {
+                val (target, locked) = cycle(draft.fps, listOf(30, 60, 90, 144)) {
+                    member.allowsFps(it)
+                }
+                if (locked) {
+                    ControlAdjustment(locked = true)
+                } else {
+                    ControlAdjustment(draft = draft.copy(fps = target ?: draft.fps))
+                }
+            }
 
-            ControlField.QUALITY -> ControlAdjustment(
-                draft = draft.copy(quality = next(draft.quality, listOf("smooth", "standard", "hd"))),
-            )
+            ControlField.QUALITY -> {
+                val (target, locked) = cycle(
+                    draft.quality,
+                    listOf("smooth", "standard", "hd", "bluray"),
+                ) { member.allowsQuality(it) }
+                if (locked) {
+                    ControlAdjustment(locked = true)
+                } else {
+                    ControlAdjustment(draft = draft.copy(quality = target ?: draft.quality))
+                }
+            }
 
-            ControlField.BITRATE -> ControlAdjustment(
-                draft = draft.copy(bitrateMbps = next(draft.bitrateMbps, listOf(0, 20, 50, 100))),
-            )
+            ControlField.BITRATE -> {
+                val (target, locked) = cycle(
+                    draft.bitrateMbps,
+                    listOf(0, 20, 50, 100, 200, 500),
+                ) { member.allowsBitrate(it) }
+                if (locked) {
+                    ControlAdjustment(locked = true)
+                } else {
+                    ControlAdjustment(draft = draft.copy(bitrateMbps = target ?: draft.bitrateMbps))
+                }
+            }
 
             // Local rendering only: no video renegotiation, so apply it immediately.
             ControlField.VIDEO_SCALE -> ControlAdjustment(
@@ -307,13 +351,50 @@ class ControlCenterState {
     }
 }
 
+data class PlaybackStep<T>(val value: T?, val locked: Boolean)
+
+/**
+ * Cycles [current] through [values]. When [restricted], an upward step stops on the first
+ * value that is not [allowed] (caller shows the upgrade panel), while a downward step skips
+ * restricted values so a free account can fall back in one press.
+ *
+ * Pure on purpose: the Compose state wrapper stays untested in environments without a
+ * Looper, so this is where the entitlement cycling rules are covered.
+ */
+fun <T> cyclePlaybackValue(
+    current: T,
+    values: List<T>,
+    step: Int,
+    restricted: Boolean,
+    allowed: (T) -> Boolean,
+): PlaybackStep<T> {
+    if (values.isEmpty()) return PlaybackStep(null, false)
+    val direction = if (step == 0) 1 else step
+    val index = values.indexOf(current).let { if (it < 0) 0 else it }
+    if (direction > 0) {
+        val candidate = values[(index + 1) % values.size]
+        return if (restricted && !allowed(candidate)) {
+            PlaybackStep(null, true)
+        } else {
+            PlaybackStep(candidate, false)
+        }
+    }
+    var cursor = index
+    repeat(values.size) {
+        cursor = (cursor - 1 + values.size) % values.size
+        val candidate = values[cursor]
+        if (!restricted || allowed(candidate)) return PlaybackStep(candidate, false)
+    }
+    return PlaybackStep(null, true)
+}
+
 fun controlRows(
     group: ControlGroup,
     subTab: Int,
     draft: PlaybackDraft,
     settings: DuoSettings,
-): List<ControlRow> = when (group) {
-    ControlGroup.PICTURE -> if (subTab == 0) {
+    member: MemberState = MemberState(),
+): List<ControlRow> = when (group) {    ControlGroup.PICTURE -> if (subTab == 0) {
         listOf(
             ControlRow(
                 ControlField.RESOLUTION,
@@ -325,23 +406,26 @@ fun controlRows(
             ControlRow(
                 ControlField.FPS,
                 "帧率上限",
-                "30 / 60 FPS",
+                "30 / 60 / 90 / 144 FPS；高帧率需主机支持",
                 "${draft.fps} FPS",
                 pending = draft.fps != settings.fps,
+                tag = if (member.known && !member.isVip) "免费 30" else null,
             ),
             ControlRow(
                 ControlField.QUALITY,
                 "画质",
-                "流畅 / 标准 / 高清",
+                "流畅 / 清晰 / 高清 / 原画",
                 qualityLabel(draft.quality),
                 pending = draft.quality != settings.quality,
+                tag = if (member.known && !member.isVip) "免费 高清" else null,
             ),
             ControlRow(
                 ControlField.BITRATE,
                 "码率上限",
-                "自动或手动上限",
+                "自动或 20–500 Mbps",
                 bitrateLabel(draft.bitrateMbps),
                 pending = draft.bitrateMbps != settings.bitrateMbps,
+                tag = if (member.known && !member.isVip) "免费 自动" else null,
             ),
         )
     } else {
@@ -545,7 +629,8 @@ fun resolutionLabel(value: String): String = when (value) {
 
 fun qualityLabel(value: String): String = when (value) {
     "smooth" -> "流畅"
-    "standard" -> "标准"
+    "standard" -> "清晰"
+    "bluray" -> "原画"
     else -> "高清"
 }
 

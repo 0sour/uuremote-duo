@@ -25,7 +25,7 @@ object ConnectOptions {
         require(width in 16..7680 && height in 16..4320) { "Invalid resolution" }
         require(fps in 1..240) { "Invalid fps" }
         require(quality in 0..10) { "Invalid quality" }
-        require(maxBitrateMbps in 0..100) { "Invalid bitrate" }
+        require(maxBitrateMbps in 0..500) { "Invalid bitrate" }
 
         val resolution = ProtoWriter().apply {
             integer(1, width.toLong())

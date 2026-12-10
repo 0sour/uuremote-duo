@@ -1,8 +1,11 @@
 package com.sour.duoremote.ui.controlcenter
 
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
+import com.sour.duoremote.data.MemberTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,14 +33,14 @@ class ControlCenterStateTest {
         state.adjust(ControlField.RESOLUTION, 1, base).draft?.let(state::updateDraft)
         state.adjust(ControlField.FPS, 1, base).draft?.let(state::updateDraft)
         assertEquals("1280x720", state.draft.resolution)
-        assertEquals(30, state.draft.fps)
+        assertEquals(90, state.draft.fps)
         assertEquals(2, state.pendingCount(base))
         assertEquals("1920x1080", base.resolution)
         assertEquals(60, base.fps)
 
         val applied = state.applyTo(base)
         assertEquals("1280x720", applied.resolution)
-        assertEquals(30, applied.fps)
+        assertEquals(90, applied.fps)
     }
 
     @Test
@@ -130,5 +133,68 @@ class ControlCenterStateTest {
         assertEquals("打开", more.first { it.field == ControlField.FILES }.value)
         assertTrue(more.first { it.field == ControlField.DISPLAYS }.tag == "后续")
         assertFalse(more.first { it.field == ControlField.DISPLAYS }.enabled)
+    }
+
+    @Test
+    fun freeTierStopsOnVipUpgradeSteps() {
+        val free = MemberState(tier = MemberTier.FREE, known = true)
+        val state = ControlCenterState()
+        state.open(base.copy(fps = 30, quality = "hd", bitrateMbps = 0))
+
+        val fps = state.adjust(ControlField.FPS, 1, base, free)
+        assertTrue(fps.locked)
+        assertTrue(fps.handled)
+        assertNull(fps.draft)
+
+        val quality = state.adjust(ControlField.QUALITY, 1, base, free)
+        assertEquals("hd", state.draft.quality)
+        assertTrue(quality.locked)
+
+        val bitrate = state.adjust(ControlField.BITRATE, 1, base, free)
+        assertEquals(0, state.draft.bitrateMbps)
+        assertTrue(bitrate.locked)
+    }
+
+    @Test
+    fun freeTierFallsBackToFreeValuesInOnePress() {
+        val free = MemberState(tier = MemberTier.FREE, known = true)
+        val state = ControlCenterState()
+        state.open(base.copy(fps = 144, quality = "bluray", bitrateMbps = 500))
+
+        assertEquals(30, state.adjust(ControlField.FPS, -1, base, free).draft?.fps)
+        assertEquals("hd", state.adjust(ControlField.QUALITY, -1, base, free).draft?.quality)
+        assertEquals(0, state.adjust(ControlField.BITRATE, -1, base, free).draft?.bitrateMbps)
+    }
+
+    @Test
+    fun vipAndUnknownTierKeepHighQualitySteps() {
+        val vip = MemberState(tier = MemberTier.VIP, known = true)
+        val state = ControlCenterState()
+        state.open(base.copy(fps = 30, quality = "hd", bitrateMbps = 0))
+
+        assertEquals(60, state.adjust(ControlField.FPS, 1, base, vip).draft?.fps)
+        assertEquals("bluray", state.adjust(ControlField.QUALITY, 1, base, vip).draft?.quality)
+        assertEquals(20, state.adjust(ControlField.BITRATE, 1, base, vip).draft?.bitrateMbps)
+
+        // A legacy user-info payload has known=false and must never lock controls.
+        val unknown = MemberState()
+        assertEquals(60, state.adjust(ControlField.FPS, 1, base, unknown).draft?.fps)
+    }
+
+    @Test
+    fun freeTierRowsAdvertiseLimits() {
+        val free = MemberState(tier = MemberTier.FREE, known = true)
+        val vip = MemberState(tier = MemberTier.VIP, known = true)
+        val state = ControlCenterState()
+        state.open(base)
+
+        val freeRows = state.rows(base, free)
+        assertEquals("免费 30", freeRows.first { it.field == ControlField.FPS }.tag)
+        assertEquals("免费 高清", freeRows.first { it.field == ControlField.QUALITY }.tag)
+        assertEquals("免费 自动", freeRows.first { it.field == ControlField.BITRATE }.tag)
+
+        val vipRows = state.rows(base, vip)
+        assertNull(vipRows.first { it.field == ControlField.FPS }.tag)
+        assertNull(vipRows.first { it.field == ControlField.QUALITY }.tag)
     }
 }

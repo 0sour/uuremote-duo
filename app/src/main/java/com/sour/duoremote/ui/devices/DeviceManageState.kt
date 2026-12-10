@@ -3,6 +3,7 @@ package com.sour.duoremote.ui.devices
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.sour.duoremote.ui.home.DemoDevice
 
 enum class DeviceManageAction { RENAME, REBOOT, REMOVE }
 
@@ -25,6 +26,42 @@ class DeviceManageUiState {
         private set
     var error by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
+    var searching by mutableStateOf(false)
+        private set
+    var query by mutableStateOf("")
+        private set
+
+    fun filtered(devices: List<DemoDevice>): List<DemoDevice> {
+        if (!searching) return devices
+        val value = query.trim().lowercase()
+        if (value.isEmpty()) return devices
+        return devices.filter {
+            it.name.lowercase().contains(value) ||
+                it.os.lowercase().contains(value)
+        }
+    }
+
+    fun selectedDevice(devices: List<DemoDevice>): DemoDevice? =
+        filtered(devices).getOrNull(index)
+
+    fun startSearch() {
+        searching = true
+        query = ""
+        index = 0
+        error = null
+        notice = null
+    }
+
+    fun stopSearch() {
+        searching = false
+        query = ""
+        index = 0
+    }
+
+    fun updateQuery(value: String) {
+        query = value
+        index = 0
+    }
 
     fun reset() {
         index = 0
@@ -34,6 +71,8 @@ class DeviceManageUiState {
         busy = false
         error = null
         notice = null
+        searching = false
+        query = ""
     }
 
     fun select(index: Int) {
