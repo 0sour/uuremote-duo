@@ -272,7 +272,10 @@ private fun PlanCard(
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
-        member.additionalDesc?.let { detail ->
+        member.additionalDesc?.takeIf { detail ->
+            val expires = member.expiresAt?.takeIf { it > 0 }
+            expires == null || !expiryRepeatedIn(detail, expires)
+        }?.let { detail ->
             Text(
                 detail,
                 style = LumaType.micro,
@@ -456,7 +459,7 @@ private fun FactRow(label: String, value: String) {
 
 private fun benefitLines(member: MemberState): List<String> = when {
     member.tier == MemberTier.SVIP -> listOf(
-        "SVIP · 全球远控节点",
+        "全球远控节点",
         "144 帧 · 原画 · 500Mbps",
         "多通道 · 手动切换中转",
         "多屏 / 超级屏 / 虚拟屏",
@@ -482,9 +485,18 @@ private fun benefitLines(member: MemberState): List<String> = when {
     )
 }
 
-private fun formatExpiry(value: Long): String {
-    val millis = if (value < 10_000_000_000L) value * 1000L else value
-    return runCatching {
-        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(millis))
-    }.getOrDefault("—")
+private fun expiryMillis(value: Long): Long =
+    if (value < 10_000_000_000L) value * 1000L else value
+
+private fun formatExpiry(value: Long): String = runCatching {
+    SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(expiryMillis(value)))
+}.getOrDefault("—")
+
+/** The server copy often repeats the expiry date; keep the structured line only. */
+private fun expiryRepeatedIn(text: String, expiresAt: Long): Boolean {
+    val match = Regex("""(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})""").find(text) ?: return false
+    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = expiryMillis(expiresAt) }
+    return match.groupValues[1].toIntOrNull() == calendar.get(java.util.Calendar.YEAR) &&
+        match.groupValues[2].toIntOrNull() == calendar.get(java.util.Calendar.MONTH) + 1 &&
+        match.groupValues[3].toIntOrNull() == calendar.get(java.util.Calendar.DAY_OF_MONTH)
 }

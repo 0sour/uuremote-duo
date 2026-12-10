@@ -285,8 +285,8 @@ private fun streamChip(settings: DuoSettings, member: MemberState): String {
         "window" -> "窗口"
         else -> "1080p"
     }
-    val capped = if (member.known && effective != settings) " · 免费" else ""
-    return "$resolution · ${effective.fps}$capped"
+    val plan = if (member.known && !member.isVip) " · 免费" else ""
+    return "$resolution · ${effective.fps}$plan"
 }
 
 @Composable

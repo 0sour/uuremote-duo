@@ -1678,13 +1678,13 @@ class MainActivity : ComponentActivity() {
                         },
                     ) {
                         DuoConfirmPanel(
-                            title = "VIP 已生效",
+                            title = "${memberState.label} 已生效",
                             body = if (activeDeviceId != null) {
-                                "已恢复 VIP 配置。立即用保存的 144 帧 / 原画设置重连？"
+                                "会员权益已生效。立即重连以应用当前保存的画质与帧率？"
                             } else {
-                                "会员权益已生效；下次连接将使用保存的 VIP 画质与帧率。"
+                                "会员权益已生效；下次连接将使用当前保存的画质与帧率。"
                             },
-                            confirmLabel = if (activeDeviceId != null) "立即恢复" else "知道了",
+                            confirmLabel = if (activeDeviceId != null) "立即重连" else "知道了",
                             cancelFocus = confirmFocus,
                             onCancel = { vipRecovered = false },
                             onConfirm = {
@@ -1740,7 +1740,11 @@ class MainActivity : ComponentActivity() {
         BrowseShell(
             destination = DuoDestination.SETTINGS,
             title = "设置",
-            subtitle = "${settingsTop.label} · 即时保存",
+            subtitle = if (settingsTop.label == "关于") {
+                "关于 · 版本与许可"
+            } else {
+                "${settingsTop.label} · 即时保存"
+            },
             actions = emptyList(),
             modeHint = "分类 → 选项 → 左右调整",
             confirmLabel = "打开 / 调整",
@@ -1763,7 +1767,7 @@ class MainActivity : ComponentActivity() {
         BrowseShell(
             destination = DuoDestination.ACCOUNT,
             title = "账号",
-            subtitle = if (memberState.known) memberState.label else "会员状态读取中",
+            subtitle = "会员权益 · 账号信息",
             actions = listOf(
                 DuoAction(Icons.Outlined.Refresh, "刷新账号", ::accountRefresh),
             ),

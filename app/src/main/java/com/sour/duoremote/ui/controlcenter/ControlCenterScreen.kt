@@ -115,7 +115,7 @@ fun ControlCenterScreen(
                         ContentHeader(state.group, state.subTab, pending)
                         if (freeNotice) {
                             DuoBanner(
-                                "免费版连接时按 30 帧 / 高清 / 自动码率；升级后恢复保存值",
+                                "免费版按 30 帧 / 高清 / 自动码率连接；升级后可调高",
                                 tone = BannerTone.Warning,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
@@ -148,7 +148,7 @@ fun ControlCenterScreen(
                 }
                 if (freeNotice) {
                     DuoBanner(
-                        "免费版连接时按 30 帧 / 高清 / 自动码率；升级后恢复保存值",
+                        "免费版按 30 帧 / 高清 / 自动码率连接；升级后可调高",
                         tone = BannerTone.Warning,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
