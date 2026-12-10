@@ -22,7 +22,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -89,6 +92,7 @@ import com.sour.duoremote.ui.files.LocalPickerMode
 import com.sour.duoremote.ui.files.LocalPickerScreen
 import com.sour.duoremote.ui.files.LocalRootKind
 import com.sour.duoremote.ui.files.PendingDownload
+import com.sour.duoremote.ui.files.normalizeRemotePath
 import com.sour.duoremote.ui.home.BlackHost
 import com.sour.duoremote.ui.home.DemoDevice
 import com.sour.duoremote.ui.home.DemoDevices
@@ -123,11 +127,13 @@ import com.sour.duoremote.ui.shell.DuoModeTone
 import com.sour.duoremote.ui.shell.DuoOverlay
 import com.sour.duoremote.ui.shell.DuoSettingsPage
 import com.sour.duoremote.ui.shell.DuoSettingsTop
+import com.sour.duoremote.ui.shell.DuoTextButton
 import com.sour.duoremote.ui.shell.DuoTopScreen
 import com.sour.duoremote.ui.shell.LumaDuoShell
 import com.sour.duoremote.ui.shell.rememberOverlayInitialFocus
 import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.streaming.DualStreamingBottom
 import com.sour.duoremote.ui.streaming.ImeMode
 import com.sour.duoremote.ui.streaming.LocalMenuOverlay
@@ -224,6 +230,7 @@ class MainActivity : ComponentActivity() {
     )
     private var shellNotice by mutableStateOf<String?>(null)
     private var vipRecovered by mutableStateOf(false)
+    private var sessionExpired by mutableStateOf(false)
     private var accountIndex by mutableStateOf(0)
     private var accountConfirmLogout by mutableStateOf(false)
     private var devices by mutableStateOf<List<DemoDevice>>(emptyList())
@@ -458,6 +465,7 @@ class MainActivity : ComponentActivity() {
                             state = demoFilesTopState,
                             ui = previewUi,
                             onList = {},
+                            onConfirmPath = { previewUi.closePathEditor() },
                             onCancel = {},
                             onClose = {},
                             onUpload = {},
@@ -774,6 +782,7 @@ class MainActivity : ComponentActivity() {
                     client.listFiles(path)
                     filesUi.select(0)
                 },
+                onConfirmPath = ::confirmFilePath,
                 onCancel = { client.cancelFileTransfer() },
                 onClose = ::closeFiles,
                 onUpload = ::openLocalUpload,
@@ -1696,6 +1705,35 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            if (sessionExpired) {
+                val loginFocus = rememberOverlayInitialFocus()
+                DuoOverlay(onDismiss = {}) {
+                    Column {
+                        Text(
+                            "登录已过期",
+                            style = LumaType.titleM,
+                            color = LumaColors.Text,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "本机登录状态已失效，请重新扫码或使用短信登录。",
+                            style = LumaType.caption,
+                            color = LumaColors.Secondary,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        DuoTextButton(
+                            "去登录",
+                            onClick = {
+                                sessionExpired = false
+                                logoutAccount()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            accent = true,
+                            focusRequester = loginFocus,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1913,6 +1951,7 @@ class MainActivity : ComponentActivity() {
         settingsTop = DuoSettingsTop("画面", "画质、帧率与缩放", emptyList())
         shellNotice = null
         vipRecovered = false
+        sessionExpired = false
         homeInitialFocusApplied = false
         accountConfirmLogout = false
         loginController?.dispose()
@@ -2012,6 +2051,9 @@ class MainActivity : ComponentActivity() {
         return "$resolution · ${effective.fps} FPS · $quality · $bitrate"
     }
 
+    private fun isAuthExpired(error: Throwable?): Boolean =
+        generateSequence(error) { it.cause }.any { it is UuApiClient.AuthExpiredException }
+
     private suspend fun loadDevices() {
         val client = api ?: return
         devicesLoading = true
@@ -2024,7 +2066,11 @@ class MainActivity : ComponentActivity() {
                 duoSettings.recentDeviceIds,
             )
         } catch (e: Exception) {
-            deviceError = ErrorText.friendly(e, "设备列表获取失败")
+            if (isAuthExpired(e)) {
+                sessionExpired = true
+            } else {
+                deviceError = ErrorText.friendly(e, "设备列表获取失败")
+            }
         } finally {
             devicesLoading = false
         }
@@ -2045,6 +2091,8 @@ class MainActivity : ComponentActivity() {
                 vipRecovered = true
             }
             memberState = member
+        }.onFailure {
+            if (isAuthExpired(it)) sessionExpired = true
         }
     }
 
@@ -2834,6 +2882,25 @@ class MainActivity : ComponentActivity() {
         if (localFilesUi.visible) return handleLocalPickerKey(event)
         val client = sessionController ?: return false
         if (event.action != KeyEvent.ACTION_UP) return isPadKey(event.keyCode)
+        if (filesUi.pathEditorOpen) {
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_B,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                -> {
+                    confirmFilePath()
+                    true
+                }
+
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BACK -> {
+                    filesUi.closePathEditor()
+                    true
+                }
+
+                else -> false
+            }
+        }
         filesUi.error = null
         if (filesUi.tab == FilesTab.QUEUE) {
             return when (event.keyCode) {
@@ -2945,6 +3012,11 @@ class MainActivity : ComponentActivity() {
                 true
             }
 
+            KeyEvent.KEYCODE_BUTTON_R2 -> {
+                filesUi.openPathEditor(client.fileState.path)
+                true
+            }
+
             KeyEvent.KEYCODE_BUTTON_L1 -> {
                 filesUi.moveTab(-1)
                 true
@@ -2957,6 +3029,19 @@ class MainActivity : ComponentActivity() {
 
             else -> isPadKey(event.keyCode)
         }
+    }
+
+    private fun confirmFilePath() {
+        val client = sessionController ?: return
+        val target = normalizeRemotePath(filesUi.pathDraft.text, client.fileState.path)
+        if (target == null) {
+            filesUi.error = "请输入路径"
+            return
+        }
+        filesUi.error = null
+        filesUi.closePathEditor()
+        client.listFiles(target)
+        filesUi.select(0)
     }
 
     private fun handleLocalPickerKey(event: KeyEvent): Boolean {

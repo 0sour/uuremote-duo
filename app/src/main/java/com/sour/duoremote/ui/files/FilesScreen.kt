@@ -15,14 +15,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.CheckBox
@@ -34,17 +40,25 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +80,7 @@ import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +95,7 @@ fun FilesScreen(
     state: FileTransferState,
     ui: FilesUiState,
     onList: (String) -> Unit,
+    onConfirmPath: () -> Unit,
     onCancel: () -> Unit,
     onClose: () -> Unit,
     onUpload: () -> Unit,
@@ -94,6 +110,18 @@ fun FilesScreen(
     val markedCount = ui.marked.size
     val parent = state.parentPath()
     val listState = rememberLazyListState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val pathFocus = remember { FocusRequester() }
+
+    LaunchedEffect(ui.pathEditorOpen) {
+        if (ui.pathEditorOpen) {
+            delay(120)
+            runCatching { pathFocus.requestFocus() }
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
+    }
 
     fun open(path: String) {
         ui.error = null
@@ -148,6 +176,7 @@ fun FilesScreen(
                         actions = listOf(
                             DuoAction("上级", enabled = parent != null),
                             DuoAction("刷新"),
+                            DuoAction("路径"),
                             DuoAction("上传", primary = true),
                             DuoAction(
                                 when {
@@ -163,8 +192,9 @@ fun FilesScreen(
                             when (index) {
                                 0 -> parent?.let(::open)
                                 1 -> onList(state.path)
-                                2 -> onUpload()
-                                3 -> when {
+                                2 -> ui.openPathEditor(state.path)
+                                3 -> onUpload()
+                                4 -> when {
                                     markedCount > 0 -> onDownload(ui.markedEntries)
                                     selected == null -> ui.error = "请选择一个文件"
                                     selected.isDirectory -> onDownloadFolder(selected)
@@ -197,6 +227,140 @@ fun FilesScreen(
             }
             FooterHint(ui.tab)
         }
+        if (ui.pathEditorOpen) {
+            PathEditorOverlay(
+                ui = ui,
+                focusRequester = pathFocus,
+                onConfirm = onConfirmPath,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PathEditorOverlay(
+    ui: FilesUiState,
+    focusRequester: FocusRequester,
+    onConfirm: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .imePadding()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(onClick = {}),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .padding(top = 8.dp)
+                .width(560.dp)
+                .heightIn(max = 260.dp)
+                .clip(LumaShapes.sheet)
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, LumaShapes.sheet)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "跳转目录",
+                style = LumaType.titleM,
+                color = LumaColors.Text,
+            )
+            Text(
+                "输入远端绝对路径，或相对当前目录的路径",
+                style = LumaType.caption,
+                color = LumaColors.Tertiary,
+            )
+            OutlinedTextField(
+                value = ui.pathDraft,
+                onValueChange = { ui.pathDraft = it },
+                singleLine = true,
+                label = { Text("远端路径") },
+                textStyle = LumaType.bodyL,
+                shape = RoundedCornerShape(10.dp),
+                colors = pathFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onConfirm() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+            )
+            if (ui.error != null) {
+                DuoBanner(text = ui.error.orEmpty(), tone = BannerTone.Error)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PathOverlayButton(
+                    label = "取消",
+                    primary = false,
+                    enabled = true,
+                    onClick = ui::closePathEditor,
+                )
+                PathOverlayButton(
+                    label = "跳转",
+                    primary = true,
+                    enabled = ui.pathDraft.text.isNotBlank(),
+                    onClick = onConfirm,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun pathFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = LumaColors.Text,
+    unfocusedTextColor = LumaColors.Text,
+    focusedContainerColor = LumaColors.Surface1,
+    unfocusedContainerColor = LumaColors.Surface1,
+    cursorColor = LumaColors.Accent,
+    focusedBorderColor = LumaColors.Accent,
+    unfocusedBorderColor = LumaColors.Outline,
+    focusedLabelColor = LumaColors.Accent,
+    unfocusedLabelColor = LumaColors.Tertiary,
+)
+
+@Composable
+private fun PathOverlayButton(
+    label: String,
+    primary: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(
+                when {
+                    !enabled -> LumaColors.Surface1
+                    primary -> LumaColors.Accent
+                    else -> LumaColors.Surface1
+                },
+            )
+            .border(
+                1.dp,
+                if (enabled && primary) LumaColors.Accent else LumaColors.Outline,
+                RoundedCornerShape(9.dp),
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = LumaType.bodyM.copy(fontWeight = FontWeight.SemiBold),
+            color = when {
+                !enabled -> LumaColors.Tertiary
+                primary -> LumaColors.OnAccent
+                else -> LumaColors.Text
+            },
+        )
     }
 }
 
@@ -655,7 +819,7 @@ private fun FooterHint(tab: FilesTab) {
     ) {
         Text(
             if (tab == FilesTab.BROWSE) {
-                "B 打开 · A 返回 · X 上传 · Y 下载 · L2 多选 · L1/R1 切换"
+                "B 打开 · A 返回 · X 上传 · Y 下载 · R2 路径 · L2 多选 · L1/R1 切换"
             } else {
                 "X 取消 · L1/R1 切换 · A 返回"
             },

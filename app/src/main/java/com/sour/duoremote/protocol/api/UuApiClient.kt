@@ -301,6 +301,10 @@ class UuApiClient(
         }
         if (!response.isSuccessful || code != 0) {
             val message = root.stringOrNull("msg") ?: "UU API 请求失败（HTTP $statusCode，code $code）"
+            if (isTokenExpiredMessage(message)) {
+                secure.clearSession()
+                throw AuthExpiredException(message)
+            }
             throw UuApiException(code, statusCode, message)
         }
         val data = root.get("data")
@@ -372,6 +376,13 @@ class UuApiClient(
                 deviceId.all {
                     it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-'
                 }
+
+        /** Some deployments report an expired token as a business error instead of HTTP 401. */
+        internal fun isTokenExpiredMessage(message: String): Boolean {
+            val text = message.lowercase()
+            if ("token" !in text) return false
+            return listOf("无效", "过期", "失效", "未登录", "invalid", "expired").any { it in text }
+        }
 
         private const val BASE_URL = "https://api.nrd.nie.163.com"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
