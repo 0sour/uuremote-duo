@@ -1,6 +1,9 @@
 package com.sour.duoremote.ui.controlcenter
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,11 +24,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,8 +50,12 @@ import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.DuoTabBar
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaMotion
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.luma.LumaValueText
 import com.sour.duoremote.ui.shell.DuoConfirmPanel
 import com.sour.duoremote.ui.shell.DuoOverlay
 import com.sour.duoremote.ui.shell.rememberOverlayInitialFocus
@@ -73,18 +82,14 @@ fun ControlCenterScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalDuoColors.current
-    val rows = state.rows(settings, member)
     val pending = state.pendingCount(settings)
-    val listState = rememberLazyListState()
     val subTabs = state.subTabCount()
+    val contentKey = state.group.ordinal * 10 + state.subTab
     val freeNotice = state.group == ControlGroup.PICTURE &&
         state.subTab == 0 &&
         member.known &&
         !member.isVip
     BackHandler(onBack = onClose)
-    LaunchedEffect(state.group, state.subTab, state.rowIndex) {
-        runCatching { listState.animateScrollToItem(state.rowIndex.coerceAtLeast(0)) }
-    }
 
     BoxWithConstraints(modifier.fillMaxSize().background(colors.bg)) {
         val wide = maxWidth >= 700.dp
@@ -120,10 +125,11 @@ fun ControlCenterScreen(
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
                         }
-                        ControlList(
-                            rows = rows,
-                            selectedIndex = state.rowIndex,
-                            listState = listState,
+                        AnimatedControlList(
+                            contentKey = contentKey,
+                            state = state,
+                            settings = settings,
+                            member = member,
                             onSelect = state::selectRow,
                             onAdjust = onAdjust,
                             onOpenHelp = onOpenHelp,
@@ -153,10 +159,11 @@ fun ControlCenterScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
-                ControlList(
-                    rows = rows,
-                    selectedIndex = state.rowIndex,
-                    listState = listState,
+                AnimatedControlList(
+                    contentKey = contentKey,
+                    state = state,
+                    settings = settings,
+                    member = member,
                     onSelect = state::selectRow,
                     onAdjust = onAdjust,
                     onOpenHelp = onOpenHelp,
@@ -225,12 +232,22 @@ private fun GroupRail(
     ) {
         ControlGroup.entries.forEach { item ->
             val selected = item == state.group
+            val background by animateColorAsState(
+                targetValue = if (selected) colors.accentSoft else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "group-bg",
+            )
+            val foreground by animateColorAsState(
+                targetValue = if (selected) colors.accent else colors.textSecondary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "group-fg",
+            )
             Row(
                 Modifier
                     .fillMaxWidth()
                     .height(36.dp)
                     .clip(RoundedCornerShape(DuoRadius.sm))
-                    .background(if (selected) colors.accentSoft else Color.Transparent)
+                    .background(background)
                     .clickable { onGroup(item.ordinal) }
                     .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -249,7 +266,7 @@ private fun GroupRail(
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
-                    color = if (selected) colors.accent else colors.textSecondary,
+                    color = foreground,
                 )
             }
         }
@@ -263,19 +280,29 @@ private fun GroupRail(
             )
             subTabsFor(state.group).forEachIndexed { index, label ->
                 val selected = index == state.subTab
+                val subBackground by animateColorAsState(
+                    targetValue = if (selected) colors.accentSoft else Color.Transparent,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "subtab-bg",
+                )
+                val subForeground by animateColorAsState(
+                    targetValue = if (selected) colors.accent else colors.textTertiary,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "subtab-fg",
+                )
                 Text(
                     label,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (selected) colors.accent else colors.textTertiary,
+                    color = subForeground,
                     maxLines = 1,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(28.dp)
                         .clip(RoundedCornerShape(DuoRadius.sm))
-                        .background(if (selected) colors.accentSoft else Color.Transparent)
+                        .background(subBackground)
                         .clickable { onSubTab(index) }
                         .padding(horizontal = 16.dp, vertical = 7.dp),
                 )
@@ -323,10 +350,54 @@ private fun ContentHeader(group: ControlGroup, subTab: Int, pending: Int) {
 }
 
 @Composable
+private fun AnimatedControlList(
+    contentKey: Int,
+    state: ControlCenterState,
+    settings: DuoSettings,
+    member: MemberState,
+    onSelect: (Int) -> Unit,
+    onAdjust: (ControlField, Int) -> Unit,
+    onOpenHelp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LumaTabTransition(
+        index = contentKey,
+        modifier = modifier,
+    ) { key ->
+        val group = ControlGroup.entries[
+            (key / 10).coerceIn(0, ControlGroup.entries.lastIndex)
+        ]
+        val subTab = key % 10
+        val tabRows = controlRows(group, subTab, state.draft, settings, member)
+        // One scroll state per page instance: AnimatedContent keeps the outgoing list
+        // composed for a few frames, and a shared LazyListState cannot back both.
+        val listState = rememberLazyListState()
+        LaunchedEffect(state.rowIndex) {
+            if (tabRows.isNotEmpty()) {
+                runCatching {
+                    listState.animateScrollToItem(
+                        state.rowIndex.coerceIn(0, tabRows.lastIndex),
+                    )
+                }
+            }
+        }
+        ControlList(
+            rows = tabRows,
+            selectedIndex = if (key == contentKey) state.rowIndex else -1,
+            listState = listState,
+            onSelect = onSelect,
+            onAdjust = onAdjust,
+            onOpenHelp = onOpenHelp,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
 private fun ControlList(
     rows: List<ControlRow>,
     selectedIndex: Int,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: LazyListState,
     onSelect: (Int) -> Unit,
     onAdjust: (ControlField, Int) -> Unit,
     onOpenHelp: () -> Unit,
@@ -375,26 +446,34 @@ private fun ControlRowView(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
+    val background by animateColorAsState(
+        targetValue = when {
+            !row.enabled -> LumaColors.Surface1.copy(alpha = 0.55f)
+            selected -> LumaColors.Surface3
+            else -> LumaColors.Surface1
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "control-bg",
+    )
+    val outline by animateColorAsState(
+        targetValue = when {
+            row.danger -> LumaColors.Error.copy(alpha = 0.45f)
+            selected -> LumaColors.FocusRing.copy(alpha = 0.5f)
+            else -> LumaColors.Outline
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "control-outline",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .height(56.dp)
             .gamepadFocusRing(selected, 10.dp)
             .clip(shape)
-            .background(
-                when {
-                    !row.enabled -> LumaColors.Surface1.copy(alpha = 0.55f)
-                    selected -> LumaColors.Surface3
-                    else -> LumaColors.Surface1
-                },
-            )
+            .background(background)
             .border(
                 1.dp,
-                when {
-                    row.danger -> LumaColors.Error.copy(alpha = 0.45f)
-                    selected -> LumaColors.FocusRing.copy(alpha = 0.5f)
-                    else -> LumaColors.Outline
-                },
+                outline,
                 shape,
             )
             .clickable(enabled = row.enabled, onClick = onClick)
@@ -432,15 +511,14 @@ private fun ControlRowView(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            row.value,
+        LumaValueText(
+            value = row.value,
             style = LumaType.bodyL.copy(fontWeight = FontWeight.Medium),
             color = when {
                 row.danger -> LumaColors.Error
                 !row.enabled -> LumaColors.Tertiary
                 else -> LumaColors.Accent
             },
-            maxLines = 1,
         )
     }
 }
@@ -469,10 +547,15 @@ private fun ApplyBar(
     wide: Boolean,
 ) {
     val colors = LocalDuoColors.current
+    val barHeight by animateDpAsState(
+        targetValue = if (pending > 0) 76.dp else 44.dp,
+        animationSpec = tween(LumaMotion.Select),
+        label = "apply-bar-height",
+    )
     Row(
         Modifier
             .fillMaxWidth()
-            .height(if (pending > 0) 76.dp else 44.dp)
+            .height(barHeight)
             .padding(horizontal = if (wide) 14.dp else 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -521,6 +604,7 @@ private fun ApplyBar(
 @Composable
 private fun FooterHint(pending: Int) {
     val colors = LocalDuoColors.current
+    val keys = LocalDuoKeys.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -532,12 +616,20 @@ private fun FooterHint(pending: Int) {
         Text("L1/R1 分组", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.textTertiary)
         Text("L2/R2 子页", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.textTertiary)
         Text("←→ 调整", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.textTertiary)
-        Text("B 选择", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.textTertiary)
+        Text("${keys.confirm} 选择", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.textTertiary)
         Spacer(Modifier.weight(1f))
         if (pending > 0) {
-            Text("X 应用 · Y 取消 · A 关闭", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.warning)
+            Text(
+                "${keys.secondary} 应用 · ${keys.action} 取消 · ${keys.back} 关闭",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = colors.warning,
+            )
         } else {
-            Text("A 关闭", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = colors.textTertiary)
+            Text(
+                "${keys.back} 关闭",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = colors.textTertiary,
+            )
         }
     }
 }

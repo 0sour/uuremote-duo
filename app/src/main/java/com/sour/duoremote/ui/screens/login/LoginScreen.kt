@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.google.gson.JsonObject
 import com.sour.duoremote.protocol.qrcode.QrCodeGenerator
 import com.sour.duoremote.ui.home.DuoBrandMark
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.components.gamepadFocusRing
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
@@ -326,6 +327,7 @@ fun LoginBottomPane(
     showQr: Boolean = false,
 ) {
     val colors = LocalDuoColors.current
+    val keys = LocalDuoKeys.current
     val focusRequester = remember { FocusRequester() }
     BackHandler {
         if (controller.editing) controller.editing = false else onBack()
@@ -472,9 +474,18 @@ fun LoginBottomPane(
 
         LoginFooter(
             left = if (controller.mode == LoginMode.QR) {
-                listOf("B" to "选择", "Y" to "刷新", "X" to "短信登录", "A" to "返回")
+                listOf(
+                    keys.confirm to "选择",
+                    keys.action to "刷新",
+                    keys.secondary to "短信登录",
+                    keys.back to "返回",
+                )
             } else {
-                listOf("B" to "收键盘/确认", "X" to "切换扫码", "A" to "返回")
+                listOf(
+                    keys.confirm to "收键盘/确认",
+                    keys.secondary to "切换扫码",
+                    keys.back to "返回",
+                )
             },
             right = if (controller.mode == LoginMode.QR) "登录状态保存在本机加密存储" else "发送后 60 秒内可重发",
         )

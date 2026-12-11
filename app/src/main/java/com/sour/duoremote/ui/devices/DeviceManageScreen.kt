@@ -55,6 +55,7 @@ import com.sour.duoremote.ui.components.DuoActionBar
 import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
@@ -78,6 +79,7 @@ fun DeviceManageScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalDuoColors.current
+    val keys = LocalDuoKeys.current
     val listState = rememberLazyListState()
     val visible = ui.filtered(devices)
     val selected = ui.selectedDevice(devices)
@@ -216,7 +218,7 @@ fun DeviceManageScreen(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             )
             Text(
-                "X 重命名 · Y 重启 · SELECT 移除 · L2 搜索 · A 返回",
+                "${keys.secondary} 重命名 · ${keys.action} 重启 · SELECT 移除 · L2 搜索 · ${keys.back} 返回",
                 style = LumaType.micro,
                 color = LumaColors.Tertiary,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),

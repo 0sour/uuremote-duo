@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.sour.duoremote.ui.luma
 
-import android.content.Context
-import android.provider.Settings
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +27,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sour.duoremote.ui.input.GamepadStyle
 
 /**
  * Local gamepad labels and focus ring, transplanted from LumaDuo.
@@ -38,33 +36,28 @@ import androidx.compose.ui.unit.dp
  * already normalised Retro-style swaps, so handlers never normalise twice.
  */
 object DuoKeys {
-    data class Labels(val confirm: String, val back: String)
+    data class Labels(
+        val confirm: String,
+        val back: String,
+        val action: String,
+        val secondary: String,
+    )
 
     val Confirm = Key.ButtonA
     val Back = Key.ButtonB
     const val ConfirmLabel = "B"
     const val BackLabel = "A"
 
-    fun labels(context: Context): Labels {
-        return try {
-            val resolver = context.contentResolver
-            val flip = Settings.System.getInt(resolver, "flip_button_layout", 1)
-            val temp = Settings.System.getInt(resolver, "temp_abxy_layout_mode", 0)
-            val noGamepad = Settings.System.getInt(
-                resolver,
-                "no_create_gamepad_button_layout",
-                0,
-            )
-            when {
-                noGamepad != 0 -> Labels(ConfirmLabel, BackLabel)
-                flip == 0 || temp == 1 -> Labels("A", "B")
-                else -> Labels(ConfirmLabel, BackLabel)
-            }
-        } catch (e: RuntimeException) {
-            Labels(ConfirmLabel, BackLabel)
-        }
-    }
+    fun labels(style: GamepadStyle): Labels = Labels(
+        confirm = style.confirmLabel,
+        back = style.backLabel,
+        action = style.actionLabel,
+        secondary = style.secondaryLabel,
+    )
 }
+
+/** Physical button labels for the selected ABXY layout. */
+val LocalDuoKeys = staticCompositionLocalOf { DuoKeys.labels(GamepadStyle.XBOX) }
 
 /** Remembers the last focused shell control so overlays can restore it. */
 class DuoFocusMemory {
@@ -118,6 +111,13 @@ fun LumaFocusable(
     val interactionSource = remember { MutableInteractionSource() }
     val selfFocus = focusRequester ?: remember { FocusRequester() }
     val memory = LocalDuoFocusMemory.current
+
+    // Do not reclaim focus after activation: onClick may be a rail item that intentionally
+    // moves focus into the content (`focusManager.moveFocus`). Re-requesting here would pull
+    // the ring back to the rail and make B look dead on a freshly opened app.
+    fun activate() {
+        onClick()
+    }
     Box(
         modifier = modifier
             .focusRequester(selfFocus)
@@ -126,20 +126,20 @@ fun LumaFocusable(
                 if (it.isFocused) memory?.last = selfFocus
                 onFocused?.invoke(it.isFocused)
             }
-            // clickable handles pointer/keyboard activation but is not a focus target in
-            // this Compose version; without focusable() FocusRequester silently no-ops.
-            .focusable(enabled = enabled)
+            // clickable already installs the single focus target for this control; adding a
+            // second focusable() here created two targets, so activation moved focus to the
+            // inner one and the ring (observing the outer one) vanished.
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
-                onClick = onClick,
+                onClick = { activate() },
             )
             .onKeyEvent { event ->
                 if (enabled && event.type == KeyEventType.KeyDown) {
                     when {
                         event.key == DuoKeys.Confirm -> {
-                            onClick()
+                            activate()
                             true
                         }
                         onNavigateKey?.invoke(event.key) == true -> true

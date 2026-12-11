@@ -28,7 +28,7 @@ data class DuoSettings(
     val videoScale: String = "fit",
     val audio: Boolean = true,
     val autoReconnect: Boolean = true,
-    val gamepadStyle: GamepadStyle = GamepadStyle.NORMAL,
+    val gamepadStyle: GamepadStyle = GamepadStyle.XBOX,
     val gamepadPassthrough: Boolean = true,
     /** off / desktop / fps / emulator; see GamepadEmulationMode. */
     val gamepadEmulation: String = "off",
@@ -182,8 +182,10 @@ class SettingsStore(private val context: Context) {
     private fun String?.toSingleHost(): SingleHost =
         runCatching { SingleHost.valueOf(this ?: "") }.getOrDefault(SingleHost.AUTO)
 
-    private fun String?.toGamepadStyle(): GamepadStyle =
-        runCatching { GamepadStyle.valueOf(this ?: "") }.getOrDefault(GamepadStyle.NORMAL)
+    private fun String?.toGamepadStyle(): GamepadStyle = when (this) {
+        "NORMAL" -> GamepadStyle.XBOX // legacy value
+        else -> runCatching { GamepadStyle.valueOf(this ?: "") }.getOrDefault(GamepadStyle.XBOX)
+    }
 
     private companion object {
         val KEY_SCREEN_MODE = stringPreferencesKey("screen_mode")

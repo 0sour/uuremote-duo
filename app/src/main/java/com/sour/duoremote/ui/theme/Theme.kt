@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.ui.components.DuoFeedback
 import com.sour.duoremote.ui.components.LocalDuoFeedback
+import com.sour.duoremote.ui.input.GamepadStyle
+import com.sour.duoremote.ui.luma.DuoKeys
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 
 /**
  * Visual tokens mirrored from docs/ui/tokens.md.
@@ -180,6 +183,7 @@ fun DuoRemoteTheme(
     focusRingStyle: String = "white",
     hapticFeedback: Boolean = false,
     soundFeedback: Boolean = false,
+    gamepadStyle: GamepadStyle = GamepadStyle.XBOX,
     content: @Composable () -> Unit,
 ) {
     val dark = when (theme) {
@@ -199,6 +203,7 @@ fun DuoRemoteTheme(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalDuoColors provides colors,
         LocalDuoFeedback provides DuoFeedback(hapticFeedback, soundFeedback),
+        LocalDuoKeys provides DuoKeys.labels(gamepadStyle),
     ) {
         MaterialTheme(
             colorScheme = if (dark) {

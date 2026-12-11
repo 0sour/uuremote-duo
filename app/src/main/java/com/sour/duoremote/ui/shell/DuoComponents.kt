@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.sour.duoremote.ui.shell
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -52,8 +57,10 @@ import androidx.compose.ui.unit.dp
 import com.sour.duoremote.ui.luma.LocalDuoFocusMemory
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.luma.LumaValueText
 import kotlinx.coroutines.delay
 
 @Composable
@@ -209,11 +216,16 @@ fun DuoSettingRow(
             .padding(horizontal = 6.dp, vertical = 4.dp),
         cornerRadius = 8.dp,
     ) { focused ->
+        val rowBackground by animateColorAsState(
+            targetValue = if (focused) LumaColors.Surface3 else Color.Transparent,
+            animationSpec = tween(LumaMotion.Select),
+            label = "setting-row-bg",
+        )
         Row(
             Modifier
                 .fillMaxSize()
                 .clip(LumaShapes.control)
-                .background(if (focused) LumaColors.Surface3 else Color.Transparent)
+                .background(rowBackground)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -254,19 +266,34 @@ fun DuoSettingRow(
                 }
             }
             if (isSwitch) {
+                val trackColor by animateColorAsState(
+                    targetValue = if (switchOn) LumaColors.Accent else LumaColors.Surface4,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "switch-track",
+                )
+                val thumbColor by animateColorAsState(
+                    targetValue = if (switchOn) LumaColors.OnAccent else LumaColors.Secondary,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "switch-thumb",
+                )
+                val thumbOffset by animateDpAsState(
+                    targetValue = if (switchOn) 18.dp else 2.dp,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "switch-offset",
+                )
                 Box(
                     Modifier
                         .size(width = 36.dp, height = 20.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (switchOn) LumaColors.Accent else LumaColors.Surface4),
-                    contentAlignment = if (switchOn) Alignment.CenterEnd else Alignment.CenterStart,
+                        .background(trackColor),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
                     Box(
                         Modifier
-                            .padding(horizontal = 2.dp)
+                            .offset(x = thumbOffset)
                             .size(16.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (switchOn) LumaColors.OnAccent else LumaColors.Secondary),
+                            .background(thumbColor),
                     )
                 }
             } else {
@@ -274,8 +301,8 @@ fun DuoSettingRow(
                     Text("‹", style = LumaType.caption, color = LumaColors.Accent)
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(
-                    text = value,
+                LumaValueText(
+                    value = value,
                     style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
                     color = when {
                         danger -> LumaColors.Error
@@ -283,8 +310,6 @@ fun DuoSettingRow(
                         clickable || onAdjust != null -> LumaColors.Accent
                         else -> LumaColors.Secondary
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (onAdjust != null && focused) {
                     Spacer(Modifier.width(4.dp))
@@ -457,28 +482,46 @@ fun DuoTextButton(
         cornerRadius = 10.dp,
         focusRequester = focusRequester,
     ) { focused ->
+        val background by animateColorAsState(
+            targetValue = when {
+                !enabled -> LumaColors.Surface1
+                danger -> LumaColors.Error.copy(alpha = if (focused) 0.22f else 0.12f)
+                accent -> LumaColors.Accent
+                focused -> LumaColors.Surface3
+                else -> LumaColors.Surface1
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "button-bg",
+        )
+        val outline by animateColorAsState(
+            targetValue = when {
+                !enabled -> LumaColors.Outline
+                danger -> LumaColors.Error.copy(alpha = 0.6f)
+                accent -> LumaColors.Accent
+                focused -> LumaColors.FocusRing
+                else -> LumaColors.Outline
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "button-outline",
+        )
+        val contentColor by animateColorAsState(
+            targetValue = when {
+                !enabled -> LumaColors.Disabled
+                danger -> LumaColors.Error
+                accent -> LumaColors.OnAccent
+                else -> LumaColors.Text
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "button-fg",
+        )
         Box(
             Modifier
                 .fillMaxSize()
                 .clip(LumaShapes.control)
-                .background(
-                    when {
-                        !enabled -> LumaColors.Surface1
-                        danger -> LumaColors.Error.copy(alpha = if (focused) 0.22f else 0.12f)
-                        accent -> LumaColors.Accent
-                        focused -> LumaColors.Surface3
-                        else -> LumaColors.Surface1
-                    },
-                )
+                .background(background)
                 .border(
                     1.dp,
-                    when {
-                        !enabled -> LumaColors.Outline
-                        danger -> LumaColors.Error.copy(alpha = 0.6f)
-                        accent -> LumaColors.Accent
-                        focused -> LumaColors.FocusRing
-                        else -> LumaColors.Outline
-                    },
+                    outline,
                     LumaShapes.control,
                 ),
             contentAlignment = Alignment.Center,
@@ -486,12 +529,7 @@ fun DuoTextButton(
             Text(
                 text = text,
                 style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
-                color = when {
-                    !enabled -> LumaColors.Disabled
-                    danger -> LumaColors.Error
-                    accent -> LumaColors.OnAccent
-                    else -> LumaColors.Text
-                },
+                color = contentColor,
                 maxLines = 1,
             )
         }

@@ -5,26 +5,42 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class GamepadStyle {
-    NORMAL,
-    RETRO,
-}
-
 /**
- * Entry point for local gamepad navigation.
- *
- * Physical Duo labels are B/A/Y/X (bottom/right/left/top). Android may deliver either the
- * standard keycodes or the Retro-swapped set; normalize to canonical Xbox and map canonical
- * A/B/X/Y to local UI actions. Remote passthrough will consume the same normalized state later.
- *
- * Home follows the design's B-confirm layout (B connect, A back, Y refresh, X account), while
- * login and forms keep the platform-natural A confirm / B back pair.
+ * Matches the device's ABXY layout, not a preference: Xbox keeps the system-flipped codes,
+ * Retro sends the unflipped set and is normalized here. Hints read the labels from the enum
+ * so they always describe the physical buttons.
  */
-class InputRouter {
-    var style by mutableStateOf(GamepadStyle.NORMAL)
+enum class GamepadStyle(
+    val label: String,
+    val faceLayout: String,
+    val confirmLabel: String,
+    val backLabel: String,
+    val actionLabel: String,
+    val secondaryLabel: String,
+) {
+    XBOX(
+        label = "Xbox 模式",
+        faceLayout = "左 Y · 右 A · 上 X · 下 B",
+        confirmLabel = "B",
+        backLabel = "A",
+        actionLabel = "Y",
+        secondaryLabel = "X",
+    ),
+    RETRO(
+        label = "Retro 模式",
+        faceLayout = "左 X · 右 B · 上 Y · 下 A",
+        confirmLabel = "A",
+        backLabel = "B",
+        actionLabel = "X",
+        secondaryLabel = "Y",
+    );
 
+    /**
+     * The system Xbox layout already swaps face codes on the Duo (printed B at the bottom
+     * emits BUTTON_A). Retro emits the unflipped set, so only Retro is normalized here.
+     */
     fun normalizeFaceKey(keyCode: Int): Int {
-        if (style != GamepadStyle.RETRO) return keyCode
+        if (this != RETRO) return keyCode
         return when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
             KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
@@ -33,6 +49,18 @@ class InputRouter {
             else -> keyCode
         }
     }
+}
+
+/**
+ * Entry point for local gamepad navigation.
+ *
+ * Actions stay on physical positions: bottom = confirm, right = back, left = refresh,
+ * top = secondary action. Screen handlers always see the canonical Xbox keycodes.
+ */
+class InputRouter {
+    var style by mutableStateOf(GamepadStyle.XBOX)
+
+    fun normalizeFaceKey(keyCode: Int): Int = style.normalizeFaceKey(keyCode)
 
     fun handleLocalKey(
         event: KeyEvent,

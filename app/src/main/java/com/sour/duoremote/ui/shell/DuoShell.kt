@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.sour.duoremote.ui.shell
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +40,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -49,8 +54,10 @@ import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
 import com.sour.duoremote.ui.luma.LumaMetrics
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.luma.LumaValueText
 import kotlinx.coroutines.delay
 
 enum class DuoDestination(
@@ -62,6 +69,16 @@ enum class DuoDestination(
     SETTINGS("设置", Icons.Outlined.Settings),
     ACCOUNT("账号", Icons.Outlined.Person),
 }
+
+/**
+ * Files are only reachable while a session exists and the shell is not shown, so a rail
+ * entry would be permanently inert. Keep the destination enum for route mapping only.
+ */
+val RailDestinations = listOf(
+    DuoDestination.DEVICES,
+    DuoDestination.SETTINGS,
+    DuoDestination.ACCOUNT,
+)
 
 data class DuoAction(
     val icon: ImageVector,
@@ -187,10 +204,14 @@ private fun DuoRail(
                 .size(if (compact) 30.dp else 38.dp)
                 .clip(RoundedCornerShape(8.dp)),
         )
-        DuoDestination.entries.forEach { item ->
+        RailDestinations.forEach { item ->
             val selected = item == destination
+            val selfFocus = requesters.getValue(item)
             LumaFocusable(
                 onClick = {
+                    // Pointer activation does not move focus by itself; claim the rail item
+                    // before the destination recomposes so the ring never lands on a stale row.
+                    runCatching { selfFocus.requestFocus() }
                     if (selected) {
                         focusManager.moveFocus(FocusDirection.Right)
                     } else {
@@ -202,26 +223,40 @@ private fun DuoRail(
                     .height(if (compact) 48.dp else 56.dp)
                     .padding(vertical = 2.dp),
                 cornerRadius = 8.dp,
-                focusRequester = requesters.getValue(item),
+                focusRequester = selfFocus,
             ) { focused ->
+                val background by animateColorAsState(
+                    targetValue = when {
+                        selected -> LumaColors.AccentSoft
+                        focused -> LumaColors.Surface3
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "rail-bg",
+                )
+                val foreground by animateColorAsState(
+                    targetValue = if (selected) LumaColors.Accent else LumaColors.Secondary,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "rail-fg",
+                )
+                val marker by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f,
+                    animationSpec = tween(LumaMotion.Select),
+                    label = "rail-marker",
+                )
                 Box(
                     Modifier
                         .fillMaxSize()
                         .clip(LumaShapes.control)
-                        .background(
-                            when {
-                                selected -> LumaColors.AccentSoft
-                                focused -> LumaColors.Surface3
-                                else -> Color.Transparent
-                            },
-                        ),
+                        .background(background),
                 ) {
-                    if (selected) {
+                    if (marker > 0.01f) {
                         Box(
                             Modifier
                                 .align(Alignment.CenterStart)
                                 .width(3.dp)
                                 .height(20.dp)
+                                .graphicsLayer { alpha = marker }
                                 .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                                 .background(LumaColors.Accent),
                         )
@@ -237,13 +272,13 @@ private fun DuoRail(
                             imageVector = item.icon,
                             contentDescription = null,
                             modifier = Modifier.size(if (compact) 20.dp else 22.dp),
-                            tint = if (selected) LumaColors.Accent else LumaColors.Secondary,
+                            tint = foreground,
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = item.label,
                             style = LumaType.micro,
-                            color = if (selected) LumaColors.Accent else LumaColors.Secondary,
+                            color = foreground,
                             maxLines = 1,
                         )
                     }
@@ -283,22 +318,20 @@ private fun DuoAppBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = title,
+            LumaValueText(
+                value = title,
                 style = LumaType.titleM,
                 color = LumaColors.Text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
+                contentAlignment = Alignment.CenterStart,
             )
             if (subtitle != null && !compact) {
-                Text(
-                    text = subtitle,
+                LumaValueText(
+                    value = subtitle,
                     style = LumaType.micro,
                     color = LumaColors.Tertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
+                    contentAlignment = Alignment.CenterStart,
                 )
             }
         }

@@ -1,5 +1,7 @@
 package com.sour.duoremote.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
 
@@ -66,12 +70,22 @@ fun DuoTabBar(
     ) {
         itemsIndexed(items) { index, label ->
             val selected = index == selectedIndex
+            val background by animateColorAsState(
+                targetValue = if (selected) colors.accentSoft else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tab-bg",
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (selected) colors.accent else colors.textSecondary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tab-fg",
+            )
             Box(
                 Modifier
                     .height(30.dp)
                     .gamepadFocusRing(index == focusIndex, DuoRadius.sm)
                     .clip(RoundedCornerShape(DuoRadius.sm))
-                    .background(if (selected) colors.accentSoft else Color.Transparent)
+                    .background(background)
                     .clickable { onSelect(index) }
                     .padding(horizontal = if (compact) 10.dp else 12.dp),
                 contentAlignment = Alignment.Center,
@@ -82,7 +96,7 @@ fun DuoTabBar(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = if (compact) 11.sp else 12.sp,
                     ),
-                    color = if (selected) colors.accent else colors.textSecondary,
+                    color = contentColor,
                     maxLines = 1,
                 )
             }
@@ -355,6 +369,16 @@ fun DuoActionButton(
 ) {
     val colors = LocalDuoColors.current
     val feedback = feedbackAction(onClick)
+    val outline by animateColorAsState(
+        targetValue = when {
+            !action.enabled -> colors.outline.copy(alpha = 0.5f)
+            action.primary -> colors.accent
+            selected -> colors.accent.copy(alpha = 0.45f)
+            else -> colors.outline
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "action-outline",
+    )
     Row(
         modifier
             .height(height.dp)
@@ -363,12 +387,7 @@ fun DuoActionButton(
             .background(if (action.primary) colors.accent else colors.surface2)
             .border(
                 1.dp,
-                when {
-                    !action.enabled -> colors.outline.copy(alpha = 0.5f)
-                    action.primary -> colors.accent
-                    selected -> colors.accent.copy(alpha = 0.45f)
-                    else -> colors.outline
-                },
+                outline,
                 RoundedCornerShape(DuoRadius.md),
             )
             .clickable(enabled = action.enabled, onClick = feedback)

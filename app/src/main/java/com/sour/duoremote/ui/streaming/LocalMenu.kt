@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
@@ -57,6 +58,7 @@ fun LocalMenuOverlay(
     onDisconnect: () -> Unit,
 ) {
     val selected = ui.localMenuIndex
+    val keys = LocalDuoKeys.current
     val focus = remember { FocusRequester() }
     BackHandler(onBack = onClose)
     LaunchedEffect(Unit) {
@@ -146,7 +148,7 @@ fun LocalMenuOverlay(
                         if (gamepadPassthrough) {
                             "系统返回打开；直通时不占用任何手柄键"
                         } else {
-                            "本地操作时 A 打开；B 确认 / A 关闭"
+                            "本地操作时 ${keys.back} 打开；${keys.confirm} 确认 / ${keys.back} 关闭"
                         },
                         style = LumaType.caption,
                         color = LumaColors.Tertiary,

@@ -48,6 +48,7 @@ class DuoPresentation(
     private val store = ViewModelStore()
     private val savedStateController = SavedStateRegistryController.create(this)
     private val backDispatcher = OnBackPressedDispatcher(Runnable { onBack() })
+    private var composeView: ComposeView? = null
 
     override val lifecycle: Lifecycle
         get() = lifecycleRegistry
@@ -75,6 +76,7 @@ class DuoPresentation(
         }
 
         val composeView = ComposeView(context).apply {
+            this@DuoPresentation.composeView = this
             ViewTreeOwners.install(
                 this,
                 this@DuoPresentation,
@@ -120,6 +122,34 @@ class DuoPresentation(
         val event = normalizeKey?.invoke(raw) ?: raw
         if (onKeyEvent?.invoke(event) == true) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Forwards a key from the Activity window into the bottom UI. When the top screen owns
+     * input focus (launch from the launcher, a tap on the read-only pane), the Activity still
+     * receives pad events; without this bridge they would be dropped before the shell sees them.
+     */
+    fun dispatchToContent(event: KeyEvent): Boolean {
+        val view = composeView ?: return false
+        if (!view.hasFocus()) view.requestFocus()
+        return runCatching { view.dispatchKeyEvent(event) }.getOrDefault(false)
+    }
+
+    /** Restores Compose focus after the window is shown again (Home/return). */
+    fun requestComposeFocus() {
+        val view = composeView ?: return
+        view.post { runCatching { view.requestFocus() } }
+    }
+
+    /**
+     * Dialog.show() after hide() does not replay onStart, so the Compose lifecycle stays
+     * STOPPED and the bottom UI ignores input. Drive it back to RESUMED explicitly.
+     */
+    fun resumeAfterHide() {
+        runCatching { show() }
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        requestComposeFocus()
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {

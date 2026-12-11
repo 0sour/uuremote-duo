@@ -716,7 +716,7 @@ internal fun settingsRows(
         SettingsCategory.PERIPHERAL -> listOf(
             row(
                 "手柄风格",
-                "入口归一化为标准 Xbox",
+                "需与设备 ABXY 布局一致",
                 gamepadStyleLabel(settings.gamepadStyle),
                 adjust = { delta ->
                     val values = GamepadStyle.entries
@@ -970,8 +970,8 @@ private fun singleHostLabel(value: SingleHost): String = when (value) {
 }
 
 private fun gamepadStyleLabel(value: GamepadStyle): String = when (value) {
-    GamepadStyle.NORMAL -> "标准"
-    GamepadStyle.RETRO -> "Retro"
+    GamepadStyle.XBOX -> "Xbox 模式"
+    GamepadStyle.RETRO -> "Retro 模式"
 }
 
 private fun themeLabel(value: String): String = when (value) {

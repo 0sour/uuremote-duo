@@ -1,5 +1,7 @@
 package com.sour.duoremote.ui.streaming
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +58,8 @@ import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LumaMotion
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoColors
 import com.sour.duoremote.ui.theme.DuoMonoStyle
@@ -238,13 +243,23 @@ fun ToolkitTabs(
     ) {
         ToolTab.entries.forEach { item ->
             val selected = item == tab
+            val background by animateColorAsState(
+                targetValue = if (selected) colors.accentSoft else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tool-tab-bg",
+            )
+            val foreground by animateColorAsState(
+                targetValue = if (selected) colors.accent else colors.textSecondary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tool-tab-fg",
+            )
             Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         .height(28.dp)
                         .gamepadFocusRing(focusedIndex == item.ordinal, DuoRadius.sm)
                         .clip(RoundedCornerShape(DuoRadius.sm))
-                        .background(if (selected) colors.accentSoft else Color.Transparent)
+                        .background(background)
                         .clickable { onTab(item) }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
@@ -252,7 +267,7 @@ fun ToolkitTabs(
                     Text(
                         item.label,
                         style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
-                        color = if (selected) colors.accent else colors.textSecondary,
+                        color = foreground,
                     )
                 }
                 if (selected) {
@@ -303,18 +318,23 @@ fun ToolkitBody(
     onBackToList: () -> Unit,
 ) {
     val bodyFocus = if (ui.toolkitFocusRow == 1) ui.toolkitBodyIndex else null
-    when (ui.tab) {
-        ToolTab.TOUCHPAD -> TouchpadPanel(ui, settings, session, compact, bodyFocus)
-        ToolTab.KEYBOARD -> KeyboardPanel(ui, settings, session, compact)
-        ToolTab.SHORTCUTS -> ShortcutsPanel(session, compact, bodyFocus)
-        ToolTab.STATS -> StatsPanel(
-            stats = stats,
-            compact = compact,
-            diagnostics = settings.diagnostics,
-            onReconnect = onReconnect,
-            onBackToList = onBackToList,
-            focusedIndex = bodyFocus,
-        )
+    LumaTabTransition(
+        index = ui.tab.ordinal,
+        modifier = Modifier.fillMaxSize(),
+    ) { index ->
+        when (ToolTab.entries[index.coerceIn(0, ToolTab.entries.lastIndex)]) {
+            ToolTab.TOUCHPAD -> TouchpadPanel(ui, settings, session, compact, bodyFocus)
+            ToolTab.KEYBOARD -> KeyboardPanel(ui, settings, session, compact)
+            ToolTab.SHORTCUTS -> ShortcutsPanel(session, compact, bodyFocus)
+            ToolTab.STATS -> StatsPanel(
+                stats = stats,
+                compact = compact,
+                diagnostics = settings.diagnostics,
+                onReconnect = onReconnect,
+                onBackToList = onBackToList,
+                focusedIndex = bodyFocus,
+            )
+        }
     }
 }
 

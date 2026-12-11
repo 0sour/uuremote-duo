@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.sour.duoremote.ui.shell
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -37,9 +41,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -52,8 +59,11 @@ import androidx.compose.ui.unit.dp
 import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.ui.home.DemoDevice
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaFocusable
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
 
 private enum class DeviceFilter(val label: String) {
@@ -61,6 +71,13 @@ private enum class DeviceFilter(val label: String) {
     ONLINE("在线"),
     SHARED("共享"),
 }
+
+private fun filterDevices(devices: List<DemoDevice>, filter: DeviceFilter): List<DemoDevice> =
+    when (filter) {
+        DeviceFilter.ALL -> devices
+        DeviceFilter.ONLINE -> devices.filter { it.online }
+        DeviceFilter.SHARED -> devices.filter { it.shared }
+    }
 
 /**
  * The UU cloud-device analogue of LumaDuo's host page: list on the left, a detail
@@ -86,14 +103,11 @@ fun DuoDevicesPage(
     modifier: Modifier = Modifier,
 ) {
     var filter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }
-    val visible = remember(devices, filter) {
-        when (filter) {
-            DeviceFilter.ALL -> devices
-            DeviceFilter.ONLINE -> devices.filter { it.online }
-            DeviceFilter.SHARED -> devices.filter { it.shared }
-        }
-    }
+    val visible = remember(devices, filter) { filterDevices(devices, filter) }
     val selected = visible.firstOrNull { it.id == selectedId } ?: visible.firstOrNull()
+    val keys = LocalDuoKeys.current
+    val listFocus = remember { FocusRequester() }
+    val connectFocus = remember { FocusRequester() }
     LaunchedEffect(visible) {
         if (visible.isNotEmpty() && visible.none { it.id == selectedId }) {
             onSelect(visible.first())
@@ -143,52 +157,84 @@ fun DuoDevicesPage(
                     )
                 }
                 Spacer(Modifier.height(5.dp))
-                when {
-                    loading && devices.isEmpty() -> DuoEmpty(
-                        "正在读取设备…",
-                        "UU 远程设备列表",
-                        Modifier.weight(1f),
-                    )
-
-                    devices.isEmpty() -> DuoEmpty(
-                        title = "还没有设备",
-                        detail = "在电脑上打开 UU 远程并登录，然后刷新",
-                        modifier = Modifier.weight(1f),
-                        action = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DuoTextButton("刷新", onClick = onRefresh, accent = true)
-                                DuoTextButton("账号", onClick = onAccount)
-                            }
-                        },
-                    )
-
-                    visible.isEmpty() -> DuoEmpty(
-                        title = when (filter) {
-                            DeviceFilter.ONLINE -> "没有在线设备"
-                            DeviceFilter.SHARED -> "没有共享设备"
-                            else -> "没有匹配设备"
-                        },
-                        detail = "切换到“全部”查看其他设备",
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    else -> LazyColumn(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(visible, key = { it.id }) { device ->
-                            DeviceRow(
-                                device = device,
-                                selected = device.id == selected?.id,
-                                onFocus = { if (device.id != selected?.id) onSelect(device) },
-                                onClick = { onSelect(device) },
+                LumaTabTransition(
+                    index = filter.ordinal,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) { index ->
+                    val tabFilter = DeviceFilter.entries[
+                        index.coerceIn(0, DeviceFilter.entries.lastIndex)
+                    ]
+                    val list = if (tabFilter == filter) visible else filterDevices(devices, tabFilter)
+                    val tabSelectedId = (
+                        list.firstOrNull { it.id == selectedId }
+                            ?: list.firstOrNull()
+                        )?.id
+                    Column(Modifier.fillMaxSize()) {
+                        when {
+                            loading && devices.isEmpty() -> DuoEmpty(
+                                "正在读取设备…",
+                                "UU 远程设备列表",
+                                Modifier.weight(1f),
                             )
+
+                            devices.isEmpty() -> DuoEmpty(
+                                title = "还没有设备",
+                                detail = "在电脑上打开 UU 远程并登录，然后刷新",
+                                modifier = Modifier.weight(1f),
+                                action = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        DuoTextButton("刷新", onClick = onRefresh, accent = true)
+                                        DuoTextButton("账号", onClick = onAccount)
+                                    }
+                                },
+                            )
+
+                            list.isEmpty() -> DuoEmpty(
+                                title = when (tabFilter) {
+                                    DeviceFilter.ONLINE -> "没有在线设备"
+                                    DeviceFilter.SHARED -> "没有共享设备"
+                                    else -> "没有匹配设备"
+                                },
+                                detail = "切换到“全部”查看其他设备",
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            else -> LazyColumn(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                itemsIndexed(list, key = { _, device -> device.id }) { rowIndex, device ->
+                                    DeviceRow(
+                                        device = device,
+                                        selected = device.id == tabSelectedId,
+                                        focusRequester = if (
+                                            tabFilter == filter && device.id == tabSelectedId
+                                        ) {
+                                            listFocus
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier.focusProperties {
+                                            right = connectFocus
+                                            if (rowIndex == list.lastIndex) {
+                                                down = FocusRequester.Cancel
+                                            }
+                                        },
+                                        onFocus = {
+                                            if (tabFilter == filter && device.id != tabSelectedId) {
+                                                onSelect(device)
+                                            }
+                                        },
+                                        onClick = { onSelect(device) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "B 选择 · → 详情 · 设置里可刷新",
+                    "${keys.confirm} 选择 · ${keys.back} 返回 · → 详情",
                     style = LumaType.micro,
                     color = LumaColors.Tertiary,
                 )
@@ -202,6 +248,8 @@ fun DuoDevicesPage(
                 onManage = onManage,
                 onPreferences = onPreferences,
                 onRefresh = onRefresh,
+                connectFocus = connectFocus,
+                listFocus = listFocus,
                 modifier = Modifier.width(detailWidth).fillMaxSize(),
             )
         }
@@ -214,6 +262,8 @@ private fun DeviceRow(
     selected: Boolean,
     onFocus: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
     val icon = if (device.os.startsWith("mac", ignoreCase = true)) {
         Icons.Outlined.Laptop
@@ -223,32 +273,42 @@ private fun DeviceRow(
     LumaFocusable(
         onClick = onClick,
         onFocused = { focused -> if (focused) onFocus() },
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(76.dp)
             .padding(vertical = 3.dp),
         cornerRadius = 10.dp,
+        focusRequester = focusRequester,
     ) { focused ->
+        // Navigation moves the ring instantly; the card tint eases so scanning the list
+        // does not flash a new selection on every key press.
+        val selectedAmount by animateFloatAsState(
+            targetValue = if (selected) 1f else 0f,
+            animationSpec = tween(LumaMotion.Select),
+            label = "device-selected",
+        )
+        val focusedAmount by animateFloatAsState(
+            targetValue = if (focused) 1f else 0f,
+            animationSpec = tween(LumaMotion.ValueIn),
+            label = "device-focused",
+        )
+        val base = lerp(LumaColors.Surface1, LumaColors.Surface3, focusedAmount)
+        val tinted = lerp(LumaColors.Surface1, LumaColors.Accent, 0.13f)
+        val cardStart = lerp(base, tinted, selectedAmount)
+        val cardEnd = lerp(base, LumaColors.Surface1, selectedAmount)
+        val cardOutline = lerp(
+            Color.Transparent,
+            LumaColors.Accent.copy(alpha = 0.38f),
+            selectedAmount,
+        )
         Row(
             Modifier
                 .fillMaxSize()
                 .clip(LumaShapes.card)
-                .background(
-                    when {
-                        selected -> Brush.horizontalGradient(
-                            listOf(LumaColors.Accent.copy(alpha = 0.13f), LumaColors.Surface1),
-                        )
-                        focused -> Brush.horizontalGradient(
-                            listOf(LumaColors.Surface3, LumaColors.Surface3),
-                        )
-                        else -> Brush.horizontalGradient(
-                            listOf(LumaColors.Surface1, LumaColors.Surface1),
-                        )
-                    },
-                )
+                .background(Brush.horizontalGradient(listOf(cardStart, cardEnd)))
                 .border(
                     1.dp,
-                    if (selected) LumaColors.Accent.copy(alpha = 0.38f) else Color.Transparent,
+                    cardOutline,
                     LumaShapes.card,
                 )
                 .padding(horizontal = 10.dp),
@@ -332,6 +392,8 @@ private fun DeviceDetail(
     onManage: (DemoDevice) -> Unit,
     onPreferences: () -> Unit,
     onRefresh: () -> Unit,
+    connectFocus: FocusRequester,
+    listFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -410,7 +472,10 @@ private fun DeviceDetail(
             onClick = { onConnect(device) },
             enabled = device.online,
             accent = device.online,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusProperties { left = listFocus },
+            focusRequester = connectFocus,
         )
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

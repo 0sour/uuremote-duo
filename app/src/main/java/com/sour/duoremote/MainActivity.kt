@@ -133,6 +133,7 @@ import com.sour.duoremote.ui.shell.LumaDuoShell
 import com.sour.duoremote.ui.shell.rememberOverlayInitialFocus
 import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.streaming.DualStreamingBottom
 import com.sour.duoremote.ui.streaming.ImeMode
@@ -231,6 +232,7 @@ class MainActivity : ComponentActivity() {
     private var shellNotice by mutableStateOf<String?>(null)
     private var vipRecovered by mutableStateOf(false)
     private var sessionExpired by mutableStateOf(false)
+    private var lastShellConfirmAt = 0L
     private var accountIndex by mutableStateOf(0)
     private var accountConfirmLogout by mutableStateOf(false)
     private var devices by mutableStateOf<List<DemoDevice>>(emptyList())
@@ -338,6 +340,7 @@ class MainActivity : ComponentActivity() {
                 focusRingStyle = duoSettings.focusRingStyle,
                 hapticFeedback = duoSettings.hapticFeedback,
                 soundFeedback = duoSettings.soundFeedback,
+                gamepadStyle = duoSettings.gamepadStyle,
             ) {
                 val stage = when {
                     !hasKey -> Stage.KEY_SETUP
@@ -385,7 +388,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(stage, route, layout, host.hasSecondaryDisplay, api, loginController) {
+                LaunchedEffect(stage, layout, host.hasSecondaryDisplay, api, loginController) {
                     syncPresentation(stage, layout)
                 }
 
@@ -538,7 +541,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            Stage.HOME -> when (route) {
+            Stage.HOME -> {
+                val homeVideo = sessionController?.videoTrack
+                // Single-screen mode uses the browse shell for the three rail pages. The shell
+                // stays mounted across them so only the rail highlight and the content move.
+                val shell = layout == HostLayout.SINGLE_TOP && when (route) {
+                    AppRoute.Home -> homeVideo == null
+                    AppRoute.Settings, AppRoute.Account -> true
+                    else -> false
+                }
+                if (shell) {
+                    ShellHost()
+                } else {
+                    when (route) {
                 AppRoute.Settings -> when (layout) {
                     HostLayout.DUAL -> DuoTopScreen(
                         destination = DuoDestination.SETTINGS,
@@ -554,7 +569,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    HostLayout.SINGLE_TOP -> SettingsShellContent()
+                    HostLayout.SINGLE_TOP -> SettingsPageContent()
 
                     HostLayout.SINGLE_BOTTOM -> BlackHost(modifier = Modifier.fillMaxSize())
                 }
@@ -575,7 +590,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        HostLayout.SINGLE_TOP -> AccountShellContent()
+                        HostLayout.SINGLE_TOP -> AccountPageContent()
 
                         HostLayout.SINGLE_BOTTOM -> BlackHost(modifier = Modifier.fillMaxSize())
                     }
@@ -728,7 +743,9 @@ class MainActivity : ComponentActivity() {
 
                         layout == HostLayout.SINGLE_BOTTOM -> BlackHost(modifier = Modifier.fillMaxSize())
 
-                        else -> DevicesShellContent()
+                        else -> DevicesPageContent()
+                    }
+                }
                     }
                 }
             }
@@ -814,10 +831,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            Stage.HOME -> when (route) {
-                AppRoute.Settings -> SettingsShellContent()
+            Stage.HOME -> {
+                // The three rail pages share one mounted shell; only the rail highlight and
+                // the content area animate, never the whole bottom page.
+                val shell = when (route) {
+                    AppRoute.Home -> video == null
+                    AppRoute.Settings, AppRoute.Account -> true
+                    else -> false
+                }
+                if (shell) {
+                    ShellHost()
+                } else {
+                    when (route) {
+                AppRoute.Settings -> SettingsPageContent()
 
-                AppRoute.Account -> AccountShellContent()
+                AppRoute.Account -> AccountPageContent()
 
                 AppRoute.ControlCenter -> if (video != null && client != null) {
                     ControlCenterScreen(
@@ -887,7 +915,9 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    else -> DevicesShellContent()
+                    else -> DevicesPageContent()
+                }
+                    }
                 }
             }
 
@@ -1646,8 +1676,7 @@ class MainActivity : ComponentActivity() {
         backLabel: String = "返回",
         content: @Composable () -> Unit,
     ) {
-        val context = LocalContext.current
-        val keyLabels = remember(context) { DuoKeys.labels(context) }
+        val keyLabels = DuoKeys.labels(duoSettings.gamepadStyle)
         LaunchedEffect(shellNotice) {
             val message = shellNotice ?: return@LaunchedEffect
             kotlinx.coroutines.delay(2_200)
@@ -1737,95 +1766,118 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * One mounted browse shell for the three rail pages. Switching destination keeps the rail,
+     * app bar and mode bar in place; only the selected rail item and the content area move.
+     */
     @Composable
-    private fun DevicesShellContent() {
-        BrowseShell(
-            destination = DuoDestination.DEVICES,
-            title = "设备",
-            subtitle = "${devices.count { it.online }} / ${devices.size} 在线 · UU 远程",
-            actions = listOf(
-                DuoAction(Icons.Outlined.Refresh, "刷新设备", ::refreshDevices),
-            ),
-            modeHint = "选择设备 · → 详情 · 刷新在设置",
-            confirmLabel = "选择",
-            backLabel = "退出",
-        ) {
-            DuoDevicesPage(
-                devices = devices,
-                selectedId = selectedId.value,
-                member = memberState,
-                preferenceSummary = preferenceSummary(),
-                sessionStatus = homeStatus(),
-                loading = devicesLoading,
-                error = deviceError,
-                onSelect = { selectedId.value = it.id },
-                onConnect = ::connectSession,
-                onManage = { device ->
-                    selectedId.value = device.id
-                    openDeviceManage()
-                },
-                onPreferences = ::openPreferences,
-                onRefresh = ::refreshDevices,
-                onAccount = ::openAccount,
-                onBack = ::handleBack,
-                modifier = Modifier.fillMaxSize(),
-            )
+    private fun ShellHost() {
+        val destination = currentDestination().let {
+            if (it == DuoDestination.FILES) DuoDestination.DEVICES else it
         }
-    }
-
-    @Composable
-    private fun SettingsShellContent() {
-        BrowseShell(
-            destination = DuoDestination.SETTINGS,
-            title = "设置",
-            subtitle = if (settingsTop.label == "关于") {
+        val title = when (destination) {
+            DuoDestination.SETTINGS -> "设置"
+            DuoDestination.ACCOUNT -> "账号"
+            else -> "设备"
+        }
+        val subtitle = when (destination) {
+            DuoDestination.SETTINGS -> if (settingsTop.label == "关于") {
                 "关于 · 版本与许可"
             } else {
                 "${settingsTop.label} · 即时保存"
-            },
-            actions = emptyList(),
-            modeHint = "分类 → 选项 → 左右调整",
-            confirmLabel = "打开 / 调整",
-            backLabel = "返回",
-        ) {
-            DuoSettingsPage(
-                settings = duoSettings,
-                member = memberState,
-                onSettingsChange = ::updateSettings,
-                onRestoreDefaults = { updateSettings(DuoSettings()) },
-                onBack = ::closeSettings,
-                onTopChanged = { settingsTop = it },
-                modifier = Modifier.fillMaxSize(),
+            }
+
+            DuoDestination.ACCOUNT -> "会员权益 · 账号信息"
+            else -> "${devices.count { it.online }} / ${devices.size} 在线 · UU 远程"
+        }
+        val actions = when (destination) {
+            DuoDestination.SETTINGS -> emptyList()
+            DuoDestination.ACCOUNT -> listOf(
+                DuoAction(Icons.Outlined.Refresh, "刷新账号", ::accountRefresh),
             )
+
+            else -> listOf(
+                DuoAction(Icons.Outlined.Refresh, "刷新设备", ::refreshDevices),
+            )
+        }
+        val modeHint = when (destination) {
+            DuoDestination.SETTINGS -> "分类 → 选项 → 左右调整"
+            DuoDestination.ACCOUNT -> "刷新 / 退出 / 会员权益"
+            else -> "选择设备 · → 详情 · 刷新在设置"
+        }
+        BrowseShell(
+            destination = destination,
+            title = title,
+            subtitle = subtitle,
+            actions = actions,
+            modeHint = modeHint,
+            confirmLabel = if (destination == DuoDestination.SETTINGS) "打开 / 调整" else "选择",
+            backLabel = if (destination == DuoDestination.DEVICES) "退出" else "返回",
+        ) {
+            LumaTabTransition(
+                index = destination.ordinal,
+                modifier = Modifier.fillMaxSize(),
+            ) { index ->
+                when (DuoDestination.entries[index.coerceIn(0, DuoDestination.entries.lastIndex)]) {
+                    DuoDestination.SETTINGS -> SettingsPageContent()
+                    DuoDestination.ACCOUNT -> AccountPageContent()
+                    else -> DevicesPageContent()
+                }
+            }
         }
     }
 
     @Composable
-    private fun AccountShellContent() {
-        BrowseShell(
-            destination = DuoDestination.ACCOUNT,
-            title = "账号",
-            subtitle = "会员权益 · 账号信息",
-            actions = listOf(
-                DuoAction(Icons.Outlined.Refresh, "刷新账号", ::accountRefresh),
-            ),
-            modeHint = "刷新 / 退出 / 会员权益",
-            confirmLabel = "选择",
-            backLabel = "返回",
-        ) {
-            DuoAccountPage(
-                accountName = accountName,
-                member = memberState,
-                deviceCount = devices.size,
-                onlineCount = devices.count { it.online },
-                version = "v${BuildConfig.VERSION_NAME}",
-                status = homeStatus(),
-                onRefresh = ::accountRefresh,
-                onLogout = ::logoutAccount,
-                onBack = ::closeAccount,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+    private fun DevicesPageContent() {
+        DuoDevicesPage(
+            devices = devices,
+            selectedId = selectedId.value,
+            member = memberState,
+            preferenceSummary = preferenceSummary(),
+            sessionStatus = homeStatus(),
+            loading = devicesLoading,
+            error = deviceError,
+            onSelect = { selectedId.value = it.id },
+            onConnect = ::connectSession,
+            onManage = { device ->
+                selectedId.value = device.id
+                openDeviceManage()
+            },
+            onPreferences = ::openPreferences,
+            onRefresh = ::refreshDevices,
+            onAccount = ::openAccount,
+            onBack = ::handleBack,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    @Composable
+    private fun SettingsPageContent() {
+        DuoSettingsPage(
+            settings = duoSettings,
+            member = memberState,
+            onSettingsChange = ::updateSettings,
+            onRestoreDefaults = { updateSettings(DuoSettings()) },
+            onBack = ::closeSettings,
+            onTopChanged = { settingsTop = it },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    @Composable
+    private fun AccountPageContent() {
+        DuoAccountPage(
+            accountName = accountName,
+            member = memberState,
+            deviceCount = devices.size,
+            onlineCount = devices.count { it.online },
+            version = "v${BuildConfig.VERSION_NAME}",
+            status = homeStatus(),
+            onRefresh = ::accountRefresh,
+            onLogout = ::logoutAccount,
+            onBack = ::closeAccount,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 
     private fun openAccount() {
@@ -2292,6 +2344,7 @@ class MainActivity : ComponentActivity() {
                 focusRingStyle = duoSettings.focusRingStyle,
                 hapticFeedback = duoSettings.hapticFeedback,
                 soundFeedback = duoSettings.soundFeedback,
+                gamepadStyle = duoSettings.gamepadStyle,
             ) {
                 Box(Modifier.fillMaxSize()) {
                     PresentationContent(stage, layout)
@@ -2367,6 +2420,28 @@ class MainActivity : ComponentActivity() {
         val event = normalizeEvent(raw)
         if (hasKey && hasToken && handleGlobalKey(event)) return true
         if (hasKey && !hasToken && handleLoginKey(Stage.LOGIN, event)) return true
+        // The bottom Presentation owns the UI in dual/bottom mode. If the top window happened
+        // to receive the key (focus came from the launcher or a tap on the read-only pane),
+        // hand it to the bottom Compose tree instead of dropping it via shellOwnsInput().
+        val bottomOwnsUi = host.layout != HostLayout.SINGLE_TOP && presentation?.isShowing == true
+        if (bottomOwnsUi) {
+            // Shell pages are plain Compose clickables; Compose activates them from
+            // DPAD_CENTER/Enter. Pads differ: some send BUTTON_A, some send DPAD_CENTER (the Duo
+            // also synthesizes it as a ghost), so both funnel through one debounced confirm.
+            if (shellOwnsInput()) {
+                if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                ) {
+                    if (event.action == KeyEvent.ACTION_UP) shellConfirm()
+                    return true
+                }
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
+                if (presentation?.dispatchToContent(event) == true) return true
+                return true
+            }
+            if (presentation?.dispatchToContent(event) == true) return true
+        }
         if (hasKey && hasToken && !shellOwnsInput()) {
             val handled = when (route) {
                 AppRoute.Settings -> handleSettingsKey(event)
@@ -2385,6 +2460,19 @@ class MainActivity : ComponentActivity() {
         // activate whatever Compose node happens to hold internal focus.
         if (hasKey && hasToken && event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    /** One confirm per 120 ms: BUTTON_A and the pad's ghost DPAD_CENTER must not both fire. */
+    private fun shellConfirm() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastShellConfirmAt < 120) return
+        lastShellConfirmAt = now
+        presentation?.dispatchToContent(
+            KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0),
+        )
+        presentation?.dispatchToContent(
+            KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0),
+        )
     }
 
     private fun normalizeEvent(event: KeyEvent): KeyEvent {
@@ -3249,6 +3337,11 @@ class MainActivity : ComponentActivity() {
                 route != AppRoute.Home ||
                 showHelp,
         )
+        // Home/launcher hides the Activity but a Presentation window would otherwise stay on the
+        // bottom panel, frozen because its owner is stopped. Re-show it when the app returns.
+        if (host.layout == HostLayout.DUAL && !isInPictureInPictureMode) {
+            presentation?.resumeAfterHide()
+        }
         if (hasToken) {
             api?.let { client ->
                 lifecycleScope.launch { loadAccountInfo(client) }
@@ -3263,6 +3356,11 @@ class MainActivity : ComponentActivity() {
         sessionController?.setInputSuppressed(true)
         if (!isInPictureInPictureMode) {
             sessionController?.setAudioPlayout(false)
+            // Dual mode: the bottom panel is just a window owned by this Activity. Hide it
+            // instead of leaving a frozen last frame behind the launcher.
+            if (host.layout == HostLayout.DUAL) {
+                runCatching { presentation?.hide() }
+            }
         }
         super.onStop()
     }

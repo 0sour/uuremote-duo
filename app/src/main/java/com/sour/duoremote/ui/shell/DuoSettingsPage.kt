@@ -2,6 +2,8 @@
 package com.sour.duoremote.ui.shell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +52,9 @@ import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.settings.SettingRow
 import com.sour.duoremote.ui.settings.SettingsCategory
@@ -155,31 +159,43 @@ fun DuoSettingsPage(
                         .padding(vertical = 2.dp),
                     cornerRadius = 8.dp,
                 ) { focused ->
+                    val background by animateColorAsState(
+                        targetValue = when {
+                            index == categoryIndex -> LumaColors.AccentSoft
+                            focused -> LumaColors.Surface3
+                            else -> Color.Transparent
+                        },
+                        animationSpec = tween(LumaMotion.Select),
+                        label = "category-bg",
+                    )
+                    val foreground by animateColorAsState(
+                        targetValue = if (index == categoryIndex) {
+                            LumaColors.Accent
+                        } else {
+                            LumaColors.Secondary
+                        },
+                        animationSpec = tween(LumaMotion.Select),
+                        label = "category-fg",
+                    )
                     Row(
                         Modifier
                             .fillMaxSize()
                             .clip(LumaShapes.control)
-                            .background(
-                                when {
-                                    index == categoryIndex -> LumaColors.AccentSoft
-                                    focused -> LumaColors.Surface3
-                                    else -> Color.Transparent
-                                },
-                            )
+                            .background(background)
                             .padding(horizontal = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = categoryIcon(entry),
                             contentDescription = null,
-                            tint = if (index == categoryIndex) LumaColors.Accent else LumaColors.Secondary,
+                            tint = foreground,
                             modifier = Modifier.width(18.dp).height(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = entry.label,
                             style = LumaType.bodyM,
-                            color = if (index == categoryIndex) LumaColors.Accent else LumaColors.Secondary,
+                            color = foreground,
                             maxLines = 1,
                         )
                     }
@@ -193,77 +209,91 @@ fun DuoSettingsPage(
                 .clip(LumaShapes.card)
                 .background(LumaColors.Surface1),
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        category.label,
-                        style = LumaType.label,
-                        color = LumaColors.Text,
-                    )
-                    Text(
-                        categoryDescription(category),
-                        style = LumaType.micro,
-                        color = LumaColors.Tertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            LumaTabTransition(
+                index = categoryIndex,
+                modifier = Modifier.fillMaxSize(),
+            ) { index ->
+                val cat = SettingsCategory.entries[
+                    index.coerceIn(0, SettingsCategory.entries.lastIndex)
+                ]
+                val catRows = remember(index, settings, member) {
+                    settingsRows(cat, settings, onSettingsChange) { confirmReset = true }
                 }
-                if (member.known) {
-                    DuoChip(
-                        member.label,
-                        if (member.isVip) LumaColors.Vip else LumaColors.Accent,
-                    )
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                cat.label,
+                                style = LumaType.label,
+                                color = LumaColors.Text,
+                            )
+                            Text(
+                                categoryDescription(cat),
+                                style = LumaType.micro,
+                                color = LumaColors.Tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (member.known) {
+                            DuoChip(
+                                member.label,
+                                if (member.isVip) LumaColors.Vip else LumaColors.Accent,
+                            )
+                        }
+                    }
+                    if (cat == SettingsCategory.PICTURE && member.known) {
+                        val effective = member.effective(settings)
+                        val clamped = effective.fps != settings.fps ||
+                            effective.quality != settings.quality ||
+                            effective.bitrateMbps != settings.bitrateMbps
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                                .clip(LumaShapes.control)
+                                .background(
+                                    if (clamped) LumaColors.Warning.copy(alpha = 0.09f)
+                                    else LumaColors.Surface2,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                when {
+                                    member.isVip -> "VIP/SVIP：${member.maxFps} 帧、原画与自定义码率可用"
+                                    clamped -> "免费版连接时按 30 帧 / 高清 / 自动码率；升级后恢复保存值"
+                                    else -> "免费版：高清、30 帧、不限分辨率"
+                                },
+                                style = LumaType.micro,
+                                color = if (clamped) LumaColors.Warning else LumaColors.Tertiary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        catRows.forEach { row ->
+                            SettingRowView(
+                                row = row,
+                                settings = settings,
+                                member = member,
+                                onSettingsChange = onSettingsChange,
+                                onLocked = { lockedFeature = it },
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
                 }
-            }
-            if (category == SettingsCategory.PICTURE && member.known) {
-                val effective = member.effective(settings)
-                val clamped = effective.fps != settings.fps ||
-                    effective.quality != settings.quality ||
-                    effective.bitrateMbps != settings.bitrateMbps
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp)
-                        .clip(LumaShapes.control)
-                        .background(
-                            if (clamped) LumaColors.Warning.copy(alpha = 0.09f)
-                            else LumaColors.Surface2,
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        when {
-                            member.isVip -> "VIP/SVIP：${member.maxFps} 帧、原画与自定义码率可用"
-                            clamped -> "免费版连接时按 30 帧 / 高清 / 自动码率；升级后恢复保存值"
-                            else -> "免费版：高清、30 帧、不限分辨率"
-                        },
-                        style = LumaType.micro,
-                        color = if (clamped) LumaColors.Warning else LumaColors.Tertiary,
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-            ) {
-                rows.forEach { row ->
-                    SettingRowView(
-                        row = row,
-                        settings = settings,
-                        member = member,
-                        onSettingsChange = onSettingsChange,
-                        onLocked = { lockedFeature = it },
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
             }
         }
     }

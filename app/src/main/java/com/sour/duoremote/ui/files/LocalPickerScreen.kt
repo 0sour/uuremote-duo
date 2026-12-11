@@ -48,6 +48,7 @@ import com.sour.duoremote.ui.components.DuoActionBar
 import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
@@ -573,17 +574,22 @@ private fun LocalEntryList(
 @Composable
 private fun LocalFooter(state: LocalFilesUiState) {
     val colors = LocalDuoColors.current
+    val keys = LocalDuoKeys.current
     Row(
         Modifier.fillMaxWidth().height(22.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             when {
-                state.authPrompt -> "B 授权 · A 返回 · X 使用应用目录"
-                state.mode == LocalPickerMode.UPLOAD ->
-                    "B 打开/上传 · A 返回 · X 刷新 · Y 多选 · 文件夹右侧图标上传整个文件夹"
+                state.authPrompt ->
+                    "${keys.confirm} 授权 · ${keys.back} 返回 · ${keys.secondary} 使用应用目录"
 
-                else -> "B 打开文件夹/保存 · A 返回 · X 刷新 · L1/R1 切换目录"
+                state.mode == LocalPickerMode.UPLOAD ->
+                    "${keys.confirm} 打开/上传 · ${keys.back} 返回 · ${keys.secondary} 刷新 · " +
+                        "${keys.action} 多选 · 文件夹右侧图标上传整个文件夹"
+
+                else -> "${keys.confirm} 打开文件夹/保存 · ${keys.back} 返回 · " +
+                    "${keys.secondary} 刷新 · L1/R1 切换目录"
             },
             style = LumaType.micro,
             color = LumaColors.Tertiary,

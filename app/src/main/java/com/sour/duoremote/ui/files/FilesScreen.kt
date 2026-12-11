@@ -75,8 +75,10 @@ import com.sour.duoremote.ui.components.DuoBanner
 import com.sour.duoremote.ui.components.DuoPageHeader
 import com.sour.duoremote.ui.components.DuoTabBar
 import com.sour.duoremote.ui.components.gamepadFocusRing
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
@@ -109,7 +111,6 @@ fun FilesScreen(
     val selected = entries.getOrNull(selectedIndex)
     val markedCount = ui.marked.size
     val parent = state.parentPath()
-    val listState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val pathFocus = remember { FocusRequester() }
 
@@ -139,11 +140,6 @@ fun FilesScreen(
     BackHandler(onBack = back)
 
     LaunchedEffect(entries.size) { ui.clamp(entries.size) }
-    LaunchedEffect(ui.index, entries.size) {
-        if (entries.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(ui.index.coerceIn(0, entries.lastIndex)) }
-        }
-    }
 
     BoxWithConstraints(modifier.fillMaxSize().background(colors.bg)) {
         val wide = maxWidth >= 700.dp
@@ -170,60 +166,80 @@ fun FilesScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
-            when (ui.tab) {
-                FilesTab.BROWSE -> {
-                    DuoActionBar(
-                        actions = listOf(
-                            DuoAction("上级", enabled = parent != null),
-                            DuoAction("刷新"),
-                            DuoAction("路径"),
-                            DuoAction("上传", primary = true),
-                            DuoAction(
-                                when {
-                                    markedCount > 0 -> "下载已选 $markedCount 个"
-                                    selected?.isDirectory == true -> "下载此文件夹"
-                                    else -> "下载"
-                                },
-                                enabled = markedCount > 0 || selected != null,
-                            ),
-                        ),
-                        onAction = { index ->
-                            ui.error = null
-                            when (index) {
-                                0 -> parent?.let(::open)
-                                1 -> onList(state.path)
-                                2 -> ui.openPathEditor(state.path)
-                                3 -> onUpload()
-                                4 -> when {
-                                    markedCount > 0 -> onDownload(ui.markedEntries)
-                                    selected == null -> ui.error = "请选择一个文件"
-                                    selected.isDirectory -> onDownloadFolder(selected)
-                                    else -> onDownload(listOf(selected))
+            LumaTabTransition(
+                index = ui.tab.ordinal,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { index ->
+                val tab = FilesTab.entries[index.coerceIn(0, FilesTab.entries.lastIndex)]
+                Column(Modifier.fillMaxSize()) {
+                    when (tab) {
+                        FilesTab.BROWSE -> {
+                            // The outgoing tab stays composed briefly; give each instance its
+                            // own scroll state so two lazy lists never share one.
+                            val listState = rememberLazyListState()
+                            LaunchedEffect(ui.index, entries.size) {
+                                if (entries.isNotEmpty()) {
+                                    runCatching {
+                                        listState.animateScrollToItem(
+                                            ui.index.coerceIn(0, entries.lastIndex),
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        height = 44,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                    )
-                    FileList(
-                        state = state,
-                        entries = entries,
-                        selectedIndex = selectedIndex,
-                        listState = listState,
-                        isMarked = ui::isMarked,
-                        onSelect = ui::select,
-                        onOpen = ::open,
-                        onToggleMark = ui::toggleMarked,
-                        onDownloadFolder = onDownloadFolder,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                            DuoActionBar(
+                                actions = listOf(
+                                    DuoAction("上级", enabled = parent != null),
+                                    DuoAction("刷新"),
+                                    DuoAction("路径"),
+                                    DuoAction("上传", primary = true),
+                                    DuoAction(
+                                        when {
+                                            markedCount > 0 -> "下载已选 $markedCount 个"
+                                            selected?.isDirectory == true -> "下载此文件夹"
+                                            else -> "下载"
+                                        },
+                                        enabled = markedCount > 0 || selected != null,
+                                    ),
+                                ),
+                                onAction = { actionIndex ->
+                                    ui.error = null
+                                    when (actionIndex) {
+                                        0 -> parent?.let(::open)
+                                        1 -> onList(state.path)
+                                        2 -> ui.openPathEditor(state.path)
+                                        3 -> onUpload()
+                                        4 -> when {
+                                            markedCount > 0 -> onDownload(ui.markedEntries)
+                                            selected == null -> ui.error = "请选择一个文件"
+                                            selected.isDirectory -> onDownloadFolder(selected)
+                                            else -> onDownload(listOf(selected))
+                                        }
+                                    }
+                                },
+                                height = 44,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                            )
+                            FileList(
+                                state = state,
+                                entries = entries,
+                                selectedIndex = selectedIndex,
+                                listState = listState,
+                                isMarked = ui::isMarked,
+                                onSelect = ui::select,
+                                onOpen = ::open,
+                                onToggleMark = ui::toggleMarked,
+                                onDownloadFolder = onDownloadFolder,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
 
-                FilesTab.QUEUE -> TransferQueue(
-                    state = state,
-                    onCancel = onCancel,
-                    modifier = Modifier.weight(1f),
-                )
+                        FilesTab.QUEUE -> TransferQueue(
+                            state = state,
+                            onCancel = onCancel,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
             FooterHint(ui.tab)
         }
@@ -810,6 +826,7 @@ fun FilesTopPreview(
 @Composable
 private fun FooterHint(tab: FilesTab) {
     val colors = LocalDuoColors.current
+    val keys = LocalDuoKeys.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -819,9 +836,9 @@ private fun FooterHint(tab: FilesTab) {
     ) {
         Text(
             if (tab == FilesTab.BROWSE) {
-                "B 打开 · A 返回 · X 上传 · Y 下载 · R2 路径 · L2 多选 · L1/R1 切换"
+                "${keys.confirm} 打开 · ${keys.back} 返回 · ${keys.secondary} 上传 · ${keys.action} 下载 · R2 路径 · L2 多选 · L1/R1 切换"
             } else {
-                "X 取消 · L1/R1 切换 · A 返回"
+                "${keys.secondary} 取消 · L1/R1 切换 · ${keys.back} 返回"
             },
             style = LumaType.micro,
             color = LumaColors.Tertiary,

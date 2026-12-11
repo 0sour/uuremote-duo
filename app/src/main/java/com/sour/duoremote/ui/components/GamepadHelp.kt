@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
@@ -36,6 +37,7 @@ import com.sour.duoremote.ui.luma.LumaType
  */
 @Composable
 fun GamepadHelpOverlay(onClose: () -> Unit) {
+    val keys = LocalDuoKeys.current
     BackHandler(onBack = onClose)
     Box(
         Modifier
@@ -62,14 +64,14 @@ fun GamepadHelpOverlay(onClose: () -> Unit) {
                         color = LumaColors.Text,
                     )
                     Text(
-                        "上屏只读；焦点只在下屏或单屏。实体丝印：B 确认、A 返回。",
+                        "上屏只读；焦点只在下屏或单屏。实体丝印：${keys.confirm} 确认、${keys.back} 返回。",
                         style = LumaType.caption,
                         color = LumaColors.Tertiary,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
                 Text(
-                    "START / A 关闭",
+                    "START / ${keys.back} 关闭",
                     style = LumaType.micro,
                     color = LumaColors.Secondary,
                     modifier = Modifier
@@ -84,8 +86,8 @@ fun GamepadHelpOverlay(onClose: () -> Unit) {
                     Modifier.weight(1f),
                     listOf(
                         "方向键 / 左摇杆" to "移动焦点",
-                        "B / Enter" to "确认、切换",
-                        "A / Esc" to "返回、关闭浮层",
+                        "${keys.confirm} / Enter" to "确认、切换",
+                        "${keys.back} / Esc" to "返回、关闭浮层",
                         "L1 / R1" to "一级页签 / 分类",
                     ),
                 )

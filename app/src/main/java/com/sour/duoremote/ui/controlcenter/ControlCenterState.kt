@@ -482,7 +482,7 @@ fun controlRows(
             ControlRow(
                 ControlField.GAMEPAD_STYLE,
                 "手柄风格",
-                "入口归一化为标准 Xbox",
+                "需与设备 ABXY 布局一致",
                 gamepadStyleLabel(settings.gamepadStyle),
             ),
             ControlRow(
@@ -644,8 +644,8 @@ fun bitrateLabel(value: Int): String =
     if (value <= 0) "自动" else "$value Mbps"
 
 fun gamepadStyleLabel(value: GamepadStyle): String = when (value) {
-    GamepadStyle.NORMAL -> "标准"
-    GamepadStyle.RETRO -> "Retro"
+    GamepadStyle.XBOX -> "Xbox 模式"
+    GamepadStyle.RETRO -> "Retro 模式"
 }
 
 fun onOff(value: Boolean): String = if (value) "开" else "关"
