@@ -7,11 +7,13 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.view.Display
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
@@ -20,6 +22,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,20 +42,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
@@ -58,6 +69,7 @@ import com.sour.duoremote.data.MemberTier
 import com.sour.duoremote.data.SecureStore
 import com.sour.duoremote.data.SettingsStore
 import com.sour.duoremote.protocol.api.ErrorText
+import com.sour.duoremote.R
 import com.sour.duoremote.protocol.api.UuApiClient
 import com.sour.duoremote.protocol.file.FileEntry
 import com.sour.duoremote.protocol.proto.ConnectOptions
@@ -233,12 +245,23 @@ class MainActivity : ComponentActivity() {
     private var vipRecovered by mutableStateOf(false)
     private var sessionExpired by mutableStateOf(false)
     private var lastShellConfirmAt = 0L
+    private var shellStickDirection = 0
+    private var shellStickRepeat: Runnable? = null
+    private val shellStickHandler = Handler(Looper.getMainLooper())
     private var accountIndex by mutableStateOf(0)
     private var accountConfirmLogout by mutableStateOf(false)
     private var devices by mutableStateOf<List<DemoDevice>>(emptyList())
     private var deviceError by mutableStateOf<String?>(null)
     private var devicesLoading by mutableStateOf(false)
     private var homeInitialFocusApplied = false
+
+    /**
+     * Debug builds compose the bottom shell slowly (~200ms), which used to share the main
+     * thread with the top screen's first frame. The cover hides that gap in debug. Release
+     * composes the shell in a few dozen milliseconds, so it shows the real UI immediately
+     * instead of flashing a cover.
+     */
+    private var bootCover by mutableStateOf(BuildConfig.DEBUG)
 
     private lateinit var displayManager: DisplayManager
     private var presentation: DuoPresentation? = null
@@ -269,7 +292,8 @@ class MainActivity : ComponentActivity() {
         secure = SecureStore(this)
         settingsStore = SettingsStore(this)
         hasKey = secure.hasSigningKey()
-        hasToken = !secure.token().isNullOrBlank()
+        // Plain presence flag; opening EncryptedSharedPreferences here delayed the first frame.
+        hasToken = secure.hasToken()
         if (shellPreview) {
             // Debug-only visual harness: no account, key, or network request is involved.
             hasKey = true
@@ -342,12 +366,17 @@ class MainActivity : ComponentActivity() {
                 soundFeedback = duoSettings.soundFeedback,
                 gamepadStyle = duoSettings.gamepadStyle,
             ) {
-                val stage = when {
-                    !hasKey -> Stage.KEY_SETUP
-                    !hasToken -> Stage.LOGIN
-                    else -> Stage.HOME
-                }
+                val stage = currentStage()
                 val layout = host.layout
+
+                // Debug only: start the bottom shell once the top's first frame is in. The
+                // cover stays on screen while the shell composes, so the bottom never shows
+                // a blank frame and the gap between the two panels stays small.
+                LaunchedEffect(Unit) {
+                    if (!bootCover) return@LaunchedEffect
+                    withFrameNanos { }
+                    bootCover = false
+                }
 
                 val fileEntriesSize = sessionController?.fileState?.entries?.size ?: 0
                 LaunchedEffect(fileEntriesSize) {
@@ -388,8 +417,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(stage, layout, host.hasSecondaryDisplay, api, loginController) {
-                    syncPresentation(stage, layout)
+                // syncPresentation reuses the existing window; stage/layout changes recompose
+                // the content in place. The effect covers layout changes after onStart has
+                // already created the panel.
+                LaunchedEffect(stage, layout) {
+                    syncPresentation()
                 }
 
                 LaunchedEffect(hasToken, api) {
@@ -400,7 +432,7 @@ class MainActivity : ComponentActivity() {
                                 context = this@MainActivity,
                                 api = client,
                                 scope = this@MainActivity.lifecycleScope,
-                                eglContext = RtcRuntime.eglBase.eglBaseContext,
+                                eglContext = { RtcRuntime.eglBase.eglBaseContext },
                             ).also {
                                 it.configure(
                                     gamepadPassthrough = duoSettings.gamepadPassthrough,
@@ -1674,6 +1706,7 @@ class MainActivity : ComponentActivity() {
         modeHint: String?,
         confirmLabel: String = "选择",
         backLabel: String = "返回",
+        contentFocus: FocusRequester? = null,
         content: @Composable () -> Unit,
     ) {
         val keyLabels = DuoKeys.labels(duoSettings.gamepadStyle)
@@ -1700,6 +1733,7 @@ class MainActivity : ComponentActivity() {
                     DuoKeyHint(keyLabels.confirm, confirmLabel),
                     DuoKeyHint(keyLabels.back, backLabel),
                 ),
+                contentFocus = contentFocus,
                 content = content,
             )
             if (vipRecovered) {
@@ -1775,6 +1809,17 @@ class MainActivity : ComponentActivity() {
         val destination = currentDestination().let {
             if (it == DuoDestination.FILES) DuoDestination.DEVICES else it
         }
+        // One entry requester per rail page, so "right" from the rail always lands on the
+        // page's first control (and the outgoing page can detach its requester mid-transition).
+        val pageFocus = remember {
+            DuoDestination.entries.associateWith { FocusRequester() }
+        }
+        // Keep rememberSaveable state (filter, category, scroll) when leaving a rail page.
+        val pageState = rememberSaveableStateHolder()
+        // Devices page: the app-bar refresh and the detail panel's primary action are linked
+        // so Up from either region reaches refresh, and Down from refresh returns to Connect.
+        val deviceRefreshFocus = remember { FocusRequester() }
+        val deviceConnectFocus = remember { FocusRequester() }
         val title = when (destination) {
             DuoDestination.SETTINGS -> "设置"
             DuoDestination.ACCOUNT -> "账号"
@@ -1797,13 +1842,26 @@ class MainActivity : ComponentActivity() {
             )
 
             else -> listOf(
-                DuoAction(Icons.Outlined.Refresh, "刷新设备", ::refreshDevices),
+                DuoAction(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = "刷新设备",
+                    onClick = ::refreshDevices,
+                    focusRequester = deviceRefreshFocus,
+                    focusProperties = {
+                        // From refresh, Down enters the detail panel's top action. Left/right
+                        // stay on the refresh button (a self target is a no-op focus move),
+                        // so the horizontal keys never wander into the rail or title bar.
+                        down = deviceConnectFocus
+                        left = deviceRefreshFocus
+                        right = deviceRefreshFocus
+                    },
+                ),
             )
         }
         val modeHint = when (destination) {
-            DuoDestination.SETTINGS -> "分类 → 选项 → 左右调整"
+            DuoDestination.SETTINGS -> "→ 选项 · ↑ 分类 · ←→ 调整"
             DuoDestination.ACCOUNT -> "刷新 / 退出 / 会员权益"
-            else -> "选择设备 · → 详情 · 刷新在设置"
+            else -> "选择设备 · → 详情 · ↑ 刷新"
         }
         BrowseShell(
             destination = destination,
@@ -1813,22 +1871,37 @@ class MainActivity : ComponentActivity() {
             modeHint = modeHint,
             confirmLabel = if (destination == DuoDestination.SETTINGS) "打开 / 调整" else "选择",
             backLabel = if (destination == DuoDestination.DEVICES) "退出" else "返回",
+            contentFocus = pageFocus[destination],
         ) {
             LumaTabTransition(
                 index = destination.ordinal,
                 modifier = Modifier.fillMaxSize(),
             ) { index ->
-                when (DuoDestination.entries[index.coerceIn(0, DuoDestination.entries.lastIndex)]) {
-                    DuoDestination.SETTINGS -> SettingsPageContent()
-                    DuoDestination.ACCOUNT -> AccountPageContent()
-                    else -> DevicesPageContent()
+                val page = DuoDestination.entries[
+                    index.coerceIn(0, DuoDestination.entries.lastIndex)
+                ]
+                val entryFocus = if (page == destination) pageFocus[page] else null
+                pageState.SaveableStateProvider(page.name) {
+                    when (page) {
+                        DuoDestination.SETTINGS -> SettingsPageContent(entryFocus)
+                        DuoDestination.ACCOUNT -> AccountPageContent(entryFocus)
+                        else -> DevicesPageContent(
+                            entryFocus = entryFocus,
+                            refreshFocus = deviceRefreshFocus,
+                            connectFocus = deviceConnectFocus,
+                        )
+                    }
                 }
             }
         }
     }
 
     @Composable
-    private fun DevicesPageContent() {
+    private fun DevicesPageContent(
+        entryFocus: FocusRequester? = null,
+        refreshFocus: FocusRequester? = null,
+        connectFocus: FocusRequester? = null,
+    ) {
         DuoDevicesPage(
             devices = devices,
             selectedId = selectedId.value,
@@ -1847,12 +1920,15 @@ class MainActivity : ComponentActivity() {
             onRefresh = ::refreshDevices,
             onAccount = ::openAccount,
             onBack = ::handleBack,
+            entryFocus = entryFocus,
+            refreshFocus = refreshFocus,
+            connectFocus = connectFocus,
             modifier = Modifier.fillMaxSize(),
         )
     }
 
     @Composable
-    private fun SettingsPageContent() {
+    private fun SettingsPageContent(entryFocus: FocusRequester? = null) {
         DuoSettingsPage(
             settings = duoSettings,
             member = memberState,
@@ -1860,12 +1936,13 @@ class MainActivity : ComponentActivity() {
             onRestoreDefaults = { updateSettings(DuoSettings()) },
             onBack = ::closeSettings,
             onTopChanged = { settingsTop = it },
+            entryFocus = entryFocus,
             modifier = Modifier.fillMaxSize(),
         )
     }
 
     @Composable
-    private fun AccountPageContent() {
+    private fun AccountPageContent(entryFocus: FocusRequester? = null) {
         DuoAccountPage(
             accountName = accountName,
             member = memberState,
@@ -1876,6 +1953,7 @@ class MainActivity : ComponentActivity() {
             onRefresh = ::accountRefresh,
             onLogout = ::logoutAccount,
             onBack = ::closeAccount,
+            entryFocus = entryFocus,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -2296,15 +2374,37 @@ class MainActivity : ComponentActivity() {
         presentation = null
     }
 
-    private fun syncPresentation(
-        stage: Stage,
-        layout: HostLayout,
-    ) {
-        dismissPresentation()
-        if (stage == Stage.KEY_SETUP) return
-        if (layout == HostLayout.SINGLE_TOP) return
+    private fun currentStage(): Stage = when {
+        !hasKey -> Stage.KEY_SETUP
+        !hasToken -> Stage.LOGIN
+        else -> Stage.HOME
+    }
 
-        val display = findSecondaryDisplay() ?: return
+    /**
+     * Owns the bottom window. Like BiliDuo's SecondScreenController, the Presentation is
+     * created once and reused: its content reads stage/layout from Compose state, so login
+     * and route changes recompose in place. Only a host-layout change adds or removes the
+     * window. Called from onStart so the bottom panel is created before the first frame
+     * instead of after the first composition.
+     */
+    private fun syncPresentation() {
+        if (currentStage() == Stage.KEY_SETUP || host.layout == HostLayout.SINGLE_TOP) {
+            dismissPresentation()
+            return
+        }
+
+        val display = findSecondaryDisplay()
+        if (display == null) {
+            dismissPresentation()
+            return
+        }
+
+        val existing = presentation
+        if (existing != null && existing.display.displayId == display.displayId) {
+            if (!existing.isShowing) existing.resumeAfterHide()
+            return
+        }
+        dismissPresentation()
 
         val created = DuoPresentation(
             context = this,
@@ -2318,8 +2418,8 @@ class MainActivity : ComponentActivity() {
                 } else if (shellOwnsInput()) {
                     false
                 } else {
-                    when (stage) {
-                        Stage.LOGIN -> handleLoginKey(stage, event)
+                    when (currentStage()) {
+                        Stage.LOGIN -> handleLoginKey(Stage.LOGIN, event)
                         Stage.HOME -> when (route) {
                             AppRoute.Settings -> handleSettingsKey(event)
                             AppRoute.Account -> handleAccountKey(event)
@@ -2336,7 +2436,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-            onGenericMotionEvent = { event -> handleStreamingMotion(event) },
+            onGenericMotionEvent = { event ->
+                if (handleStreamingMotion(event)) true else handleShellStick(event)
+            },
             normalizeKey = ::normalizeEvent,
         ) {
             DuoRemoteTheme(
@@ -2347,9 +2449,16 @@ class MainActivity : ComponentActivity() {
                 gamepadStyle = duoSettings.gamepadStyle,
             ) {
                 Box(Modifier.fillMaxSize()) {
-                    PresentationContent(stage, layout)
-                    if (showHelp && layout != HostLayout.SINGLE_TOP) {
-                        GamepadHelpOverlay(onClose = { showHelp = false })
+                    // While booting, compose only the cheap cover. The full shell is heavy and
+                    // would otherwise share the main thread with the Activity's first frame,
+                    // delaying the top screen exactly when the user wants it to appear.
+                    if (bootCover) {
+                        BootCover()
+                    } else {
+                        PresentationContent(currentStage(), host.layout)
+                        if (showHelp && host.layout != HostLayout.SINGLE_TOP) {
+                            GamepadHelpOverlay(onClose = { showHelp = false })
+                        }
                     }
                 }
             }
@@ -2396,7 +2505,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun findSecondaryDisplay(): Display? {
-        return displayManager.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+        // Never pick the display this Activity already sits on (the bottom launcher can
+        // start us there), and only treat presentation displays as the second panel.
+        val ownDisplayId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.displayId
+        } else {
+            null
+        }
+        return displayManager.displays.firstOrNull { candidate ->
+            candidate.displayId != Display.DEFAULT_DISPLAY &&
+                candidate.displayId != ownDisplayId &&
+                (candidate.flags and Display.FLAG_PRESENTATION) != 0
+        }
     }
 
     /**
@@ -2475,6 +2595,76 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * The OS does not turn analog sticks into D-pad keys, so the shell would ignore the left
+     * stick even though the help overlay promises it. Translate the left stick into focus
+     * moves with an initial delay and repeat while held. Streaming keeps the stick for the
+     * remote host, so this only runs while the browse shell owns input.
+     */
+    private fun handleShellStick(event: MotionEvent): Boolean {
+        if (!hasKey || !hasToken || showHelp || !shellOwnsInput()) return false
+        if (event.source and InputDevice.SOURCE_JOYSTICK == 0 &&
+            event.source and InputDevice.SOURCE_GAMEPAD == 0
+        ) {
+            return false
+        }
+        val x = event.getAxisValue(MotionEvent.AXIS_X)
+        val y = event.getAxisValue(MotionEvent.AXIS_Y)
+        val deadzone = 0.55f
+        val horizontal = kotlin.math.abs(x) >= kotlin.math.abs(y)
+        val direction = when {
+            horizontal && x > deadzone -> KeyEvent.KEYCODE_DPAD_RIGHT
+            horizontal && x < -deadzone -> KeyEvent.KEYCODE_DPAD_LEFT
+            !horizontal && y > deadzone -> KeyEvent.KEYCODE_DPAD_DOWN
+            !horizontal && y < -deadzone -> KeyEvent.KEYCODE_DPAD_UP
+            else -> 0
+        }
+        if (direction == 0) {
+            stopShellStick()
+            return false
+        }
+        if (direction != shellStickDirection) {
+            shellStickDirection = direction
+            shellStickRepeat?.let(shellStickHandler::removeCallbacks)
+            dispatchShellNavigation(direction)
+            val repeat = object : Runnable {
+                override fun run() {
+                    if (shellStickDirection != direction ||
+                        !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    ) {
+                        stopShellStick()
+                        return
+                    }
+                    dispatchShellNavigation(direction)
+                    shellStickHandler.postDelayed(this, 220)
+                }
+            }
+            shellStickRepeat = repeat
+            shellStickHandler.postDelayed(repeat, 500)
+        }
+        return true
+    }
+
+    private fun stopShellStick() {
+        shellStickDirection = 0
+        shellStickRepeat?.let(shellStickHandler::removeCallbacks)
+        shellStickRepeat = null
+    }
+
+    @SuppressLint("RestrictedApi")
+    private fun dispatchShellNavigation(keyCode: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+        val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+        if (host.layout != HostLayout.SINGLE_TOP && presentation?.isShowing == true) {
+            presentation?.dispatchToContent(down)
+            presentation?.dispatchToContent(up)
+        } else {
+            window.decorView.dispatchKeyEvent(down)
+            window.decorView.dispatchKeyEvent(up)
+        }
+    }
+
     private fun normalizeEvent(event: KeyEvent): KeyEvent {
         val mapped = inputRouter.normalizeFaceKey(event.keyCode)
         if (mapped == event.keyCode) return event
@@ -2484,6 +2674,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (hasKey && hasToken && handleStreamingMotion(event)) return true
+        if (handleShellStick(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
 
@@ -3337,10 +3528,11 @@ class MainActivity : ComponentActivity() {
                 route != AppRoute.Home ||
                 showHelp,
         )
-        // Home/launcher hides the Activity but a Presentation window would otherwise stay on the
-        // bottom panel, frozen because its owner is stopped. Re-show it when the app returns.
-        if (host.layout == HostLayout.DUAL && !isInPictureInPictureMode) {
-            presentation?.resumeAfterHide()
+        // Create or re-show the bottom window before the first frame. BiliDuo creates its
+        // Presentation from onStart for the same reason: waiting for the first composition
+        // made the bottom panel visibly lag behind the top one.
+        if (!isInPictureInPictureMode) {
+            syncPresentation()
         }
         if (hasToken) {
             api?.let { client ->
@@ -3363,6 +3555,22 @@ class MainActivity : ComponentActivity() {
             }
         }
         super.onStop()
+    }
+}
+
+@Composable
+private fun BootCover(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_brand_icon),
+            contentDescription = null,
+            modifier = Modifier.size(112.dp),
+        )
     }
 }
 

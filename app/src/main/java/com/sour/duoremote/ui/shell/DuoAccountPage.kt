@@ -77,6 +77,7 @@ fun DuoAccountPage(
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
+    entryFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -114,6 +115,7 @@ fun DuoAccountPage(
                     onOpenMembership = {
                         uriHandler.openUri("https://uuyc.163.com/membership/")
                     },
+                    entryFocus = entryFocus,
                     modifier = Modifier.weight(1.15f).fillMaxSize(),
                 )
                 AccountFacts(
@@ -145,6 +147,7 @@ fun DuoAccountPage(
                         uriHandler.openUri("https://uuyc.163.com/membership/")
                     },
                     fillHeight = false,
+                    entryFocus = entryFocus,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AccountFacts(
@@ -200,14 +203,18 @@ private fun PlanCard(
     onLogout: () -> Unit,
     onOpenMembership: () -> Unit,
     fillHeight: Boolean = true,
+    entryFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val tone = if (member.isVip) LumaColors.Vip else LumaColors.Accent
     val refreshFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        // Never land on the destructive logout row when the page opens.
-        kotlinx.coroutines.delay(180)
-        runCatching { refreshFocus.requestFocus() }
+    LaunchedEffect(entryFocus) {
+        // When the shell owns navigation, the rail enters this page through entryFocus;
+        // only the standalone host needs a delayed self-focus.
+        if (entryFocus == null) {
+            kotlinx.coroutines.delay(180)
+            runCatching { refreshFocus.requestFocus() }
+        }
     }
     Column(
         modifier
@@ -328,7 +335,7 @@ private fun PlanCard(
                 "刷新账号",
                 onClick = onRefresh,
                 modifier = Modifier.weight(1f),
-                focusRequester = refreshFocus,
+                focusRequester = entryFocus ?: refreshFocus,
             )
             DuoTextButton(
                 "退出登录",

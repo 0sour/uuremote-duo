@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.sour.duoremote.ui.shell
 
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -29,14 +33,17 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -53,6 +60,7 @@ import com.sour.duoremote.R
 import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
+import com.sour.duoremote.ui.luma.LocalDuoFocusMemory
 import com.sour.duoremote.ui.luma.LumaMetrics
 import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
@@ -84,6 +92,9 @@ data class DuoAction(
     val icon: ImageVector,
     val contentDescription: String,
     val onClick: () -> Unit,
+    /** Optional focus target so pages can route Up/Down to and from the app bar action. */
+    val focusRequester: FocusRequester? = null,
+    val focusProperties: FocusProperties.() -> Unit = {},
 )
 
 data class DuoKeyHint(val key: String, val label: String)
@@ -118,6 +129,7 @@ fun LumaDuoShell(
     ),
     overlayOpen: Boolean = false,
     pageFormOpen: Boolean = false,
+    contentFocus: FocusRequester? = null,
     content: @Composable () -> Unit,
 ) {
     val requesters = remember {
@@ -125,13 +137,75 @@ fun LumaDuoShell(
     }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val view = LocalView.current
-    LaunchedEffect(windowFocused, destination, pageFormOpen) {
-        if (windowFocused && !overlayOpen) {
-            delay(120)
-            // Compose only honours FocusRequester once its host view owns focus.
-            view.requestFocus()
-            requesters[destination]?.requestFocus()
+    val focusMemory = LocalDuoFocusMemory.current
+    val focusCount = focusMemory?.focusCount ?: 0
+
+    /**
+     * Compose can ignore a FocusRequester for the rail on a touch-mode launch (the user
+     * tapped the launcher icon). Focus the page's first control instead. Do not bounce back
+     * with moveFocus(Left): that transition can leave the rail focused while the ring stays
+     * on the page entry, so the first "right" after a page switch looks dead.
+     */
+    suspend fun claimShellFocus() {
+        view.requestFocus()
+        delay(50)
+        requesters[destination]?.requestFocus()
+        if ((focusMemory?.focusCount ?: 0) > 0) return
+        contentFocus?.requestFocus()
+    }
+
+    LaunchedEffect(destination, pageFormOpen) {
+        // Do not require this window to be the system-focused display: launching from the
+        // top-screen launcher leaves FocusedDisplayId=0 while the bottom Presentation is
+        // still the interactive UI. Request focus regardless; a failed request is harmless.
+        if (overlayOpen) return@LaunchedEffect
+        delay(120)
+        claimShellFocus()
+    }
+    LaunchedEffect(windowFocused) {
+        // Re-claim the rail when this window becomes the active one, but never on focus loss.
+        if (!windowFocused || overlayOpen) return@LaunchedEffect
+        delay(120)
+        claimShellFocus()
+    }
+    // Launching from the second-screen launcher can drop the first request even though the
+    // window reports focus. Retry until a control actually holds focus; never fight a tree
+    // that already has one, and never pull focus back while the user is working.
+    LaunchedEffect(destination, overlayOpen, focusCount == 0) {
+        if (overlayOpen || focusCount > 0) return@LaunchedEffect
+        repeat(6) { attempt ->
+            delay(if (attempt == 0) 500L else 350L)
+            if ((focusMemory?.focusCount ?: 0) > 0) return@LaunchedEffect
+            claimShellFocus()
         }
+    }
+    // Launching while the screen is off (or waking a display that was already on before the
+    // composition) leaves Compose without a focused node: window focus never changes, so the
+    // effect above has already run and was discarded. Re-claim the rail when the display turns
+    // back on; otherwise the first gamepad press only grants default focus to the first item.
+    val currentDestination by rememberUpdatedState(destination)
+    val overlayVisible by rememberUpdatedState(overlayOpen)
+    DisposableEffect(view) {
+        val manager = view.context.getSystemService(DisplayManager::class.java)
+        val displayId = view.display?.displayId ?: Display.DEFAULT_DISPLAY
+        var lastState = manager?.getDisplay(displayId)?.state
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(id: Int) {
+                if (id != displayId) return
+                val state = manager?.getDisplay(id)?.state ?: return
+                if (state == lastState) return
+                lastState = state
+                if (state != Display.STATE_ON || overlayVisible) return
+                view.post {
+                    view.requestFocus()
+                    view.postDelayed({ requesters[currentDestination]?.requestFocus() }, 50)
+                }
+            }
+        }
+        manager?.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { manager?.unregisterDisplayListener(listener) }
     }
 
     BoxWithConstraints(
@@ -147,6 +221,7 @@ fun LumaDuoShell(
                     onDestinationChange = onDestinationChange,
                     requesters = requesters,
                     compact = compact,
+                    contentFocus = contentFocus,
                 )
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     DuoAppBar(
@@ -178,6 +253,7 @@ private fun DuoRail(
     onDestinationChange: (DuoDestination) -> Unit,
     requesters: Map<DuoDestination, FocusRequester>,
     compact: Boolean,
+    contentFocus: FocusRequester?,
 ) {
     val focusManager = LocalFocusManager.current
     Column(
@@ -197,7 +273,7 @@ private fun DuoRail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_brand_mark),
+            painter = painterResource(R.drawable.ic_brand_icon),
             contentDescription = "DuoRemote",
             modifier = Modifier
                 .padding(top = 2.dp, bottom = if (compact) 6.dp else 10.dp)
@@ -224,6 +300,11 @@ private fun DuoRail(
                     .padding(vertical = 2.dp),
                 cornerRadius = 8.dp,
                 focusRequester = selfFocus,
+                // Right must enter the page content, not the top-right refresh action:
+                // spatial search otherwise picks the app bar when the two share a row.
+                extraFocusProperties = {
+                    if (contentFocus != null) right = contentFocus
+                },
             ) { focused ->
                 val background by animateColorAsState(
                     targetValue = when {
@@ -354,6 +435,8 @@ private fun DuoAppBar(
                     onClick = action.onClick,
                     modifier = Modifier.size(if (compact) 36.dp else LumaMetrics.TouchTarget),
                     cornerRadius = 8.dp,
+                    focusRequester = action.focusRequester,
+                    extraFocusProperties = action.focusProperties,
                 ) { focused ->
                     Box(
                         Modifier

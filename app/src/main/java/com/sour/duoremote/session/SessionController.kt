@@ -107,7 +107,11 @@ class SessionController(
     context: Context,
     private val api: UuApiClient,
     private val scope: CoroutineScope,
-    private val eglContext: EglBase.Context,
+    /**
+     * Resolved on first connect. Creating the process EGL context during Activity startup
+     * blocked the first frame; it is only needed once a remote video channel is granted.
+     */
+    private val eglContext: () -> EglBase.Context,
 ) {
     var stage by mutableStateOf(SessionStage.IDLE)
         private set
@@ -996,7 +1000,7 @@ class SessionController(
             val clientId = remoteClientId ?: grant.clientId
             remoteClientId = grant.clientId.ifBlank { clientId }
             iceId = grant.iceId
-            val peer = UuRtcClient(appContext, eglContext, rtcListener(run))
+            val peer = UuRtcClient(appContext, eglContext(), rtcListener(run))
             rtc = peer
             setState(SessionStage.CONNECTING, "正在建立音视频通道…")
             peer.start(grant, roomIceServers)

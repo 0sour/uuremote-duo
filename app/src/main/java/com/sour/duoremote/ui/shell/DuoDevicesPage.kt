@@ -100,6 +100,11 @@ fun DuoDevicesPage(
     onRefresh: () -> Unit,
     onAccount: () -> Unit,
     onBack: () -> Unit,
+    entryFocus: FocusRequester? = null,
+    /** Top-bar refresh action, reachable with Up from the first row of either region. */
+    refreshFocus: FocusRequester? = null,
+    /** Optional shared target so Confirm on a device card can jump to the right panel. */
+    connectFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     var filter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }
@@ -107,7 +112,7 @@ fun DuoDevicesPage(
     val selected = visible.firstOrNull { it.id == selectedId } ?: visible.firstOrNull()
     val keys = LocalDuoKeys.current
     val listFocus = remember { FocusRequester() }
-    val connectFocus = remember { FocusRequester() }
+    val connect = connectFocus ?: remember { FocusRequester() }
     LaunchedEffect(visible) {
         if (visible.isNotEmpty() && visible.none { it.id == selectedId }) {
             onSelect(visible.first())
@@ -142,7 +147,11 @@ fun DuoDevicesPage(
                             entry.label,
                             onClick = { filter = entry },
                             accent = entry == filter,
+                            focusRequester = if (entry == DeviceFilter.ALL) entryFocus else null,
                             modifier = Modifier.weight(1f),
+                            extraFocusProperties = {
+                                if (refreshFocus != null) up = refreshFocus
+                            },
                         )
                     }
                 }
@@ -215,7 +224,7 @@ fun DuoDevicesPage(
                                             null
                                         },
                                         modifier = Modifier.focusProperties {
-                                            right = connectFocus
+                                            right = connect
                                             if (rowIndex == list.lastIndex) {
                                                 down = FocusRequester.Cancel
                                             }
@@ -225,7 +234,12 @@ fun DuoDevicesPage(
                                                 onSelect(device)
                                             }
                                         },
-                                        onClick = { onSelect(device) },
+                                        onClick = {
+                                            onSelect(device)
+                                            // Confirm on a card is a shortcut to the detail
+                                            // panel's primary action, not an immediate connect.
+                                            if (device.online) runCatching { connect.requestFocus() }
+                                        },
                                     )
                                 }
                             }
@@ -247,9 +261,9 @@ fun DuoDevicesPage(
                 onConnect = onConnect,
                 onManage = onManage,
                 onPreferences = onPreferences,
-                onRefresh = onRefresh,
-                connectFocus = connectFocus,
+                connectFocus = connect,
                 listFocus = listFocus,
+                refreshFocus = refreshFocus,
                 modifier = Modifier.width(detailWidth).fillMaxSize(),
             )
         }
@@ -391,9 +405,9 @@ private fun DeviceDetail(
     onConnect: (DemoDevice) -> Unit,
     onManage: (DemoDevice) -> Unit,
     onPreferences: () -> Unit,
-    onRefresh: () -> Unit,
     connectFocus: FocusRequester,
     listFocus: FocusRequester,
+    refreshFocus: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -407,7 +421,6 @@ private fun DeviceDetail(
                 title = "选择一台设备",
                 detail = "右侧显示详情与操作",
                 modifier = Modifier.weight(1f),
-                action = { DuoTextButton("刷新设备", onClick = onRefresh, accent = true) },
             )
             return
         }
@@ -474,7 +487,10 @@ private fun DeviceDetail(
             accent = device.online,
             modifier = Modifier
                 .fillMaxWidth()
-                .focusProperties { left = listFocus },
+                .focusProperties {
+                    left = listFocus
+                    if (refreshFocus != null) up = refreshFocus
+                },
             focusRequester = connectFocus,
         )
         Spacer(Modifier.height(6.dp))
@@ -482,20 +498,18 @@ private fun DeviceDetail(
             DuoTextButton(
                 "设备管理",
                 onClick = { onManage(device) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusProperties { left = listFocus },
             )
             DuoTextButton(
                 "连接偏好",
                 onClick = onPreferences,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusProperties { left = listFocus },
             )
         }
-        Spacer(Modifier.height(6.dp))
-        DuoTextButton(
-            "刷新设备",
-            onClick = onRefresh,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

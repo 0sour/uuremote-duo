@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -99,12 +100,17 @@ fun DuoSettingsPage(
     onRestoreDefaults: () -> Unit,
     onBack: () -> Unit,
     onTopChanged: (DuoSettingsTop) -> Unit = {},
+    entryFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     var categoryIndex by rememberSaveable { mutableIntStateOf(0) }
     val category = SettingsCategory.entries[categoryIndex.coerceIn(0, SettingsCategory.entries.lastIndex)]
     var confirmReset by remember { mutableStateOf(false) }
     var lockedFeature by remember { mutableStateOf<String?>(null) }
+    val optionEntryFocus = remember { FocusRequester() }
+    val categoryFocus = remember {
+        SettingsCategory.entries.associateWith { FocusRequester() }
+    }
     val uriHandler = LocalUriHandler.current
     val rows = remember(category, settings, member) {
         settingsRows(category, settings, onSettingsChange) { confirmReset = true }
@@ -158,6 +164,12 @@ fun DuoSettingsPage(
                         .height(44.dp)
                         .padding(vertical = 2.dp),
                     cornerRadius = 8.dp,
+                    focusRequester = if (index == 0) entryFocus else categoryFocus[entry],
+                    extraFocusProperties = {
+                        // Always enter at the top option instead of the row that happens to
+                        // share this category's vertical position.
+                        right = optionEntryFocus
+                    },
                 ) { focused ->
                     val background by animateColorAsState(
                         targetValue = when {
@@ -282,13 +294,22 @@ fun DuoSettingsPage(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
-                        catRows.forEach { row ->
+                        val firstSelectable = catRows.indexOfFirst { it.enabled }
+                        val upToCategory = if (cat == SettingsCategory.PICTURE) {
+                            entryFocus
+                        } else {
+                            categoryFocus[cat]
+                        }
+                        catRows.forEachIndexed { rowIndex, row ->
+                            val isEntry = cat == category && rowIndex == firstSelectable
                             SettingRowView(
                                 row = row,
                                 settings = settings,
                                 member = member,
                                 onSettingsChange = onSettingsChange,
                                 onLocked = { lockedFeature = it },
+                                focusRequester = if (isEntry) optionEntryFocus else null,
+                                upFocus = if (isEntry) upToCategory else null,
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -383,6 +404,8 @@ private fun SettingRowView(
     member: MemberState,
     onSettingsChange: (DuoSettings) -> Unit,
     onLocked: (String) -> Unit,
+    focusRequester: FocusRequester? = null,
+    upFocus: FocusRequester? = null,
 ) {
     val requiresReconnect = row.title in setOf("分辨率", "帧率", "画质", "码率上限")
     val lockedNow = member.known && !member.isVip && when (row.title) {
@@ -451,6 +474,8 @@ private fun SettingRowView(
         lockLabel = lockLabel,
         danger = row.danger,
         tag = row.tag,
+        focusRequester = focusRequester,
+        extraFocusProperties = { if (upFocus != null) up = upFocus },
         onActivate = {
             if (row.adjust != null) adjust(1) else row.action()
         },

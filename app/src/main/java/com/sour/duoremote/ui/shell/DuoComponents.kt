@@ -39,6 +39,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -184,6 +185,7 @@ fun DuoSettingRow(
     tag: String? = null,
     focusRequester: FocusRequester? = null,
     onFocused: ((Boolean) -> Unit)? = null,
+    extraFocusProperties: FocusProperties.() -> Unit = {},
     onActivate: (() -> Unit)? = null,
     onAdjust: ((Int) -> Unit)? = null,
 ) {
@@ -193,6 +195,7 @@ fun DuoSettingRow(
         enabled = clickable,
         focusRequester = focusRequester,
         onFocused = onFocused,
+        extraFocusProperties = extraFocusProperties,
         onNavigateKey = { key ->
             if (enabled && onAdjust != null) {
                 when (key) {
@@ -474,13 +477,18 @@ fun DuoTextButton(
     danger: Boolean = false,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
+    extraFocusProperties: FocusProperties.() -> Unit = {},
 ) {
     LumaFocusable(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(44.dp),
-        cornerRadius = 10.dp,
+        // Match the 8dp `LumaShapes.control` fill; a 10dp ring radius left the corners
+        // visibly outside the button on the device filters.
+        cornerRadius = 8.dp,
         focusRequester = focusRequester,
+        outerRing = true,
+        extraFocusProperties = extraFocusProperties,
     ) { focused ->
         val background by animateColorAsState(
             targetValue = when {
@@ -498,7 +506,8 @@ fun DuoTextButton(
                 !enabled -> LumaColors.Outline
                 danger -> LumaColors.Error.copy(alpha = 0.6f)
                 accent -> LumaColors.Accent
-                focused -> LumaColors.FocusRing
+                // No white border when focused: the outer focus ring already marks focus.
+                // Keeping both read as two concentric rings on the dark (unselected) buttons.
                 else -> LumaColors.Outline
             },
             animationSpec = tween(LumaMotion.Select),

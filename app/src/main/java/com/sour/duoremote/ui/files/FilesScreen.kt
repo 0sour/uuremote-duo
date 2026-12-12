@@ -658,7 +658,7 @@ fun FilesTopPreview(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
-                    painter = painterResource(R.drawable.ic_brand_mark),
+                    painter = painterResource(R.drawable.ic_brand_icon),
                     contentDescription = "DuoRemote",
                     modifier = Modifier
                         .size(40.dp)

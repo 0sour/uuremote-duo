@@ -137,8 +137,10 @@ class DuoPresentation(
 
     /** Restores Compose focus after the window is shown again (Home/return). */
     fun requestComposeFocus() {
-        val view = composeView ?: return
-        view.post { runCatching { view.requestFocus() } }
+        val root = composeView ?: return
+        // ComposeView is a ViewGroup; the AndroidComposeView child is the real focus target.
+        val target = root.getChildAt(0) ?: root
+        root.post { runCatching { target.requestFocus() } }
     }
 
     /**

@@ -8,6 +8,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -18,7 +19,9 @@ import androidx.compose.ui.unit.sp
 import com.sour.duoremote.ui.components.DuoFeedback
 import com.sour.duoremote.ui.components.LocalDuoFeedback
 import com.sour.duoremote.ui.input.GamepadStyle
+import com.sour.duoremote.ui.luma.DuoFocusMemory
 import com.sour.duoremote.ui.luma.DuoKeys
+import com.sour.duoremote.ui.luma.LocalDuoFocusMemory
 import com.sour.duoremote.ui.luma.LocalDuoKeys
 
 /**
@@ -200,10 +203,15 @@ fun DuoRemoteTheme(
     } else {
         base
     }
+    // One memory per composition (Activity and Presentation each get their own). Overlays
+    // restore the control that opened them; without a provider the local stays null and
+    // dismissal left the page without focus.
+    val focusMemory = remember { DuoFocusMemory() }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalDuoColors provides colors,
         LocalDuoFeedback provides DuoFeedback(hapticFeedback, soundFeedback),
         LocalDuoKeys provides DuoKeys.labels(gamepadStyle),
+        LocalDuoFocusMemory provides focusMemory,
     ) {
         MaterialTheme(
             colorScheme = if (dark) {
