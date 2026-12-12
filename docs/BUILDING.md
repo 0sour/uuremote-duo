@@ -90,6 +90,33 @@ Git Bash 下 `adb push`/`pull` 的 `/sdcard/...` 会被路径转换；用 `MSYS_
 MSYS_NO_PATHCONV=1 adb push app.apk /sdcard/Download/app.apk
 ```
 
+## 4.1 启动速度（debug 包）
+
+debug APK 安装后默认只做 verify，冷启动先解释执行，两屏首帧约 1.5–1.7s。
+覆盖安装后执行一次 AOT 编译，同一台 Duo 实测可降到约 0.8–0.9s：
+
+```bash
+adb shell cmd package compile -m speed -f com.sour.duoremote
+```
+
+每次重新 `adb install -r` 后都要再执行；release 包（R8）本身已优化，不需要。
+
+## 4.2 日常测试优先用 release
+
+debug 不做 R8，Compose 整页首次组合+绘制约 200ms，切换设备/设置/账号页会明显卡顿；
+release 同操作约 32–55ms，冷启动约 0.3s。日常验收优先装 release：
+
+1. 本地复制一份 debug keystore（不进仓库，`*.keystore`/`keystore.properties` 已忽略）：
+   `signing/debug.keystore`。
+2. 根目录 `keystore.properties` 指向它：
+   `storeFile=signing/debug.keystore`、`storePassword=android`、
+   `keyAlias=androiddebugkey`、`keyPassword=android`。
+3. `./gradlew :app:assembleRelease`，安装
+   `app/build/outputs/apk/release/app-release.apk`。
+
+它与 debug 包签名一致，覆盖安装会保留登录状态和签名材料。需要 `shell_preview`、
+断点或 debug 日志时再装回 debug；测试完可切回 release。
+
 ## 5. 单元测试
 
 ```bash

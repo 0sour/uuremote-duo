@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoRemote 验收清单</title>
+<style>
+  :root {
+    --bg: #0B0D10;
+    --surface1: #15191F;
+    --surface2: #1C222B;
+    --surface3: #222932;
+    --inset: #0F1318;
+    --outline: #2E3742;
+    --outline-strong: #3A4552;
+    --accent: #6CCBFF;
+    --accent-soft: rgba(108, 203, 255, 0.14);
+    --on-accent: #00243A;
+    --text: #EEF3F8;
+    --text2: #A7B3C0;
+    --text3: #6F7C8A;
+    --vip: #F5C451;
+    --warning: #F0B90B;
+    --danger: #FF6B6B;
+    --online: #58D68D;
+    --radius: 16px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 500px at 85% -10%, rgba(108,203,255,0.10), transparent 60%),
+      radial-gradient(700px 420px at 5% 110%, rgba(245,196,81,0.05), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  a { color: var(--accent); }
+
+  /* ---------- header ---------- */
+  .top {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(11, 13, 16, 0.88);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--outline);
+  }
+  .top-inner {
+    max-width: 1180px; margin: 0 auto; padding: 14px 20px 12px;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 260px; flex: 1; }
+  .brand svg { width: 42px; height: 42px; flex: none; }
+  .brand h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: .2px; }
+  .brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--text2); }
+  .brand .version {
+    display: inline-block; margin-left: 7px; padding: 1px 7px; border-radius: 999px;
+    background: var(--vip); color: #231A00; font-size: 10.5px; font-weight: 800;
+    vertical-align: 1px;
+  }
+  .progress-wrap { display: flex; align-items: center; gap: 12px; min-width: 260px; }
+  .progress-bar {
+    position: relative; width: 180px; height: 9px; border-radius: 999px;
+    background: var(--surface3); overflow: hidden;
+  }
+  .progress-bar > i {
+    position: absolute; inset: 0 auto 0 0; width: 0%;
+    background: linear-gradient(90deg, #3FB6F2, var(--accent));
+    border-radius: inherit; transition: width .25s ease;
+  }
+  .progress-num { font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .progress-num b { color: var(--text); font-size: 16px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--outline-strong); background: var(--surface2);
+    color: var(--text); border-radius: 10px; padding: 8px 13px; cursor: pointer;
+    font-size: 13px; font-weight: 600; transition: background .16s, border-color .16s, transform .1s;
+  }
+  .btn:hover { background: var(--surface3); border-color: #4A5866; }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: #8AD9FF; }
+  .btn.ghost-danger { color: var(--danger); border-color: rgba(255,107,107,.35); background: transparent; }
+  .btn.ghost-danger:hover { background: rgba(255,107,107,.10); }
+  .toggle {
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+    font-size: 13px; color: var(--text2); user-select: none;
+    padding: 8px 11px; border: 1px solid var(--outline); border-radius: 10px;
+    background: var(--surface1);
+  }
+  .toggle input { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+
+  /* ---------- section nav ---------- */
+  .nav {
+    position: sticky; top: var(--top-h, 73px); z-index: 25;
+    background: rgba(11, 13, 16, 0.92); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--outline);
+  }
+  .nav-inner {
+    max-width: 1180px; margin: 0 auto; padding: 9px 20px;
+    display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none;
+  }
+  .nav-inner::-webkit-scrollbar { display: none; }
+  @media (min-width: 900px) {
+    .nav-inner { flex-wrap: wrap; overflow-x: visible; }
+  }
+  .chip {
+    flex: none; border: 1px solid var(--outline); background: transparent;
+    color: var(--text2); border-radius: 999px; padding: 6px 12px; cursor: pointer;
+    font-size: 12.5px; white-space: nowrap; transition: all .16s;
+  }
+  .chip:hover { border-color: var(--outline-strong); color: var(--text); }
+  .chip.active { background: var(--accent-soft); border-color: rgba(108,203,255,.55); color: var(--accent); }
+  .chip .c { color: var(--text3); font-variant-numeric: tabular-nums; margin-left: 5px; }
+  .chip.done .c { color: var(--online); }
+
+  /* ---------- main ---------- */
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 90px; }
+  .intro {
+    display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap;
+    background: linear-gradient(180deg, rgba(108,203,255,.06), transparent), var(--surface1);
+    border: 1px solid var(--outline); border-radius: var(--radius);
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .intro .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-top: 7px; flex: none; }
+  .intro p { margin: 0; font-size: 13.5px; color: var(--text2); flex: 1; min-width: 260px; }
+  .intro p b { color: var(--text); }
+  .intro .saved { font-size: 12px; color: var(--text3); white-space: nowrap; }
+
+  .section {
+    background: var(--surface1); border: 1px solid var(--outline);
+    border-radius: var(--radius); margin-bottom: 14px; overflow: hidden;
+  }
+  .section-head {
+    display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--outline);
+  }
+  .num {
+    width: 30px; height: 30px; border-radius: 9px; flex: none;
+    display: grid; place-items: center; font-weight: 800; font-size: 13px;
+    background: var(--surface3); color: var(--accent);
+  }
+  .section-head h2 { margin: 0; font-size: 16px; font-weight: 750; }
+  .section-head .hint { margin: 1px 0 0; font-size: 12px; color: var(--text3); }
+  .section-head .sec-progress {
+    margin-left: auto; font-size: 12px; color: var(--text3);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .section-head .sec-progress b { color: var(--text); font-size: 15px; }
+  .section-head .sec-progress.complete b { color: var(--online); }
+  .items { padding: 2px 8px 8px; }
+  .item {
+    display: grid; grid-template-columns: 22px 1fr auto;
+    gap: 10px; align-items: flex-start;
+    padding: 9px 8px; border-radius: 9px;
+    transition: background .14s;
+  }
+  .item:hover { background: rgba(255,255,255,.025); }
+  .item + .item { border-top: 1px solid rgba(46,55,66,.55); }
+  .item label { display: contents; cursor: pointer; }
+  .item input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    width: 22px; height: 22px; margin: 1px 0 0;
+    border: 1.5px solid var(--outline-strong); border-radius: 7px;
+    background: var(--inset); cursor: pointer; position: relative;
+    transition: background .16s, border-color .16s, transform .1s;
+    flex: none;
+  }
+  .item input[type="checkbox"]:hover { border-color: var(--accent); }
+  .item input[type="checkbox"]:checked {
+    background: var(--accent); border-color: var(--accent);
+  }
+  .item input[type="checkbox"]:checked::after {
+    content: ""; position: absolute; left: 7px; top: 3px;
+    width: 6px; height: 11px; border: 2.2px solid var(--on-accent);
+    border-top: 0; border-left: 0; transform: rotate(43deg);
+  }
+  .item input[type="checkbox"]:checked + .txt { color: var(--text3); text-decoration: line-through; text-decoration-color: rgba(111,124,138,.65); }
+  .item .txt { min-width: 0; font-size: 14px; }
+  .item .txt small {
+    display: block; margin-top: 1px; color: var(--text3); font-size: 12px;
+  }
+  .tags { display: inline-flex; gap: 5px; margin-left: 7px; vertical-align: 2px; flex-wrap: wrap; }
+  .tag {
+    display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 1.5;
+    border-radius: 999px; padding: 1px 7px; letter-spacing: .2px; white-space: nowrap;
+  }
+  .tag.pc { background: rgba(108,203,255,.12); color: var(--accent); }
+  .tag.careful { background: rgba(255,107,107,.12); color: var(--danger); }
+  .tag.optional { background: rgba(167,179,192,.12); color: var(--text2); }
+  .item .issue-add {
+    border: 1px solid transparent; background: transparent; color: var(--text3);
+    border-radius: 8px; padding: 3px 8px; font-size: 11.5px; cursor: pointer;
+    opacity: 0; transition: opacity .14s, color .14s, border-color .14s;
+    white-space: nowrap; align-self: start; margin-top: 1px;
+  }
+  .item:hover .issue-add, .item .issue-add:focus-visible { opacity: 1; }
+  .item .issue-add:hover { color: var(--accent); border-color: rgba(108,203,255,.35); }
+  .section.empty { display: none; }
+  .all-done {
+    display: none; padding: 26px 16px; text-align: center; color: var(--text2);
+    font-size: 14px;
+  }
+  .all-done.show { display: block; }
+
+  /* ---------- problems ---------- */
+  .problems {
+    background: var(--surface1); border: 1px solid var(--outline);
+    border-radius: var(--radius); margin-top: 20px; overflow: hidden;
+  }
+  .problems-head {
+    display: flex; align-items: center; gap: 10px; padding: 14px 16px;
+    border-bottom: 1px solid var(--outline); flex-wrap: wrap;
+  }
+  .problems-head h2 { margin: 0; font-size: 16px; }
+  .problems-head .sub { font-size: 12px; color: var(--text3); }
+  .problems-head .grow { flex: 1; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 820px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--outline); vertical-align: top; text-align: left; }
+  th { font-size: 11.5px; color: var(--text3); font-weight: 650; background: var(--surface2); }
+  td { font-size: 13px; }
+  td.idx { width: 42px; color: var(--text3); font-variant-numeric: tabular-nums; }
+  td.del { width: 44px; text-align: center; }
+  .cell-input {
+    width: 100%; min-width: 90px; background: var(--inset); border: 1px solid transparent;
+    border-radius: 7px; padding: 6px 8px; font-size: 13px; color: var(--text);
+    resize: vertical; min-height: 32px; transition: border-color .14s, background .14s;
+  }
+  .cell-input:hover { border-color: var(--outline-strong); }
+  .cell-input:focus { outline: none; border-color: var(--accent); background: #0C1218; }
+  .cell-input::placeholder { color: #4E5A67; }
+  .del-btn {
+    border: 0; background: transparent; color: var(--text3); cursor: pointer;
+    font-size: 16px; line-height: 1; padding: 6px; border-radius: 7px;
+  }
+  .del-btn:hover { color: var(--danger); background: rgba(255,107,107,.1); }
+  .empty-problems { padding: 26px 16px; text-align: center; color: var(--text3); font-size: 13px; }
+  .empty-problems.hidden { display: none; }
+  .notes { padding: 14px 16px; border-top: 1px solid var(--outline); }
+  .notes label { display: block; font-size: 12px; color: var(--text3); margin-bottom: 6px; }
+  .notes textarea {
+    width: 100%; min-height: 86px; background: var(--inset);
+    border: 1px solid var(--outline); border-radius: 10px; padding: 10px 12px;
+    font-size: 13px; resize: vertical; color: var(--text);
+  }
+  .notes textarea:focus { outline: none; border-color: var(--accent); }
+
+  /* ---------- boundaries ---------- */
+  .bounds {
+    margin-top: 20px; background: rgba(28,34,43,.6); border: 1px solid var(--outline);
+    border-radius: var(--radius); padding: 14px 16px;
+  }
+  .bounds h2 { margin: 0 0 8px; font-size: 15px; color: var(--text2); }
+  .bounds ul { margin: 0; padding-left: 20px; color: var(--text3); font-size: 13px; }
+  .bounds li { margin: 3px 0; }
+
+  footer {
+    max-width: 1180px; margin: 0 auto; padding: 18px 20px 40px;
+    color: var(--text3); font-size: 12px; text-align: center;
+  }
+
+  /* ---------- toast / modal ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px);
+    background: var(--surface3); border: 1px solid var(--outline-strong);
+    color: var(--text); padding: 10px 16px; border-radius: 11px;
+    font-size: 13px; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 80;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .modal {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(0,0,0,.66); backdrop-filter: blur(3px);
+    display: none; place-items: center; padding: 20px;
+  }
+  .modal.show { display: grid; }
+  .modal-card {
+    width: min(420px, 100%); background: var(--surface2);
+    border: 1px solid var(--outline-strong); border-radius: 16px;
+    padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.5);
+  }
+  .modal-card h3 { margin: 0 0 6px; font-size: 17px; }
+  .modal-card p { margin: 0 0 18px; color: var(--text2); font-size: 13.5px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  @media (max-width: 760px) {
+    .top-inner { padding: 11px 14px 10px; gap: 10px; }
+    .brand { min-width: 0; }
+    .brand h1 { font-size: 17px; }
+    .brand p { font-size: 11px; }
+    .progress-wrap { min-width: 0; width: 100%; justify-content: space-between; }
+    .progress-bar { flex: 1; }
+    .top-actions { width: 100%; justify-content: flex-start; }
+    .nav { top: 0; position: relative; }
+    main { padding: 14px 12px 70px; }
+    .item { grid-template-columns: 22px 1fr; }
+    .item .issue-add { grid-column: 2; justify-self: start; opacity: 1; margin: 2px 0 0; padding-left: 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="1" y="1" width="46" height="46" rx="12" fill="#0B0D10" stroke="#2E3742"/>
+        <rect x="9" y="10" width="30" height="12" rx="4" fill="none" stroke="#EEF3F8" stroke-width="2.2"/>
+        <rect x="9" y="26" width="30" height="12" rx="4" fill="none" stroke="#6CCBFF" stroke-width="2.2"/>
+        <path d="M23 15.5l-3 3m0-3l3 3" stroke="#EEF3F8" stroke-width="1.7" stroke-linecap="round"/>
+        <circle cx="31" cy="17" r="1.4" fill="#EEF3F8"/>
+        <path d="M14 32h5M16.5 29.5v5" stroke="#6CCBFF" stroke-width="1.7" stroke-linecap="round"/>
+        <circle cx="27" cy="30.5" r="1.2" fill="#6CCBFF"/><circle cx="31" cy="33" r="1.2" fill="#6CCBFF"/>
+        <circle cx="35" cy="30.5" r="1.2" fill="#6CCBFF"/>
+      </svg>
+      <div>
+        <h1>DuoRemote 验收清单 <span class="version">0.4.0</span></h1>
+        <p>RP Duo 双屏 · UI / 功能 / 动画 · 勾选自动保存在本机</p>
+      </div>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-bar"><i id="bar"></i></div>
+      <div class="progress-num"><b id="done">0</b> / <span id="total">0</span> 已完成</div>
+    </div>
+    <div class="top-actions">
+      <label class="toggle" title="隐藏已经完成的条目"><input type="checkbox" id="filter"> 只看未完成</label>
+      <button class="btn" id="copyBtn">复制报告</button>
+      <button class="btn primary" id="exportBtn">导出 Markdown</button>
+      <button class="btn ghost-danger" id="resetBtn">重置</button>
+    </div>
+  </div>
+</header>
+
+<nav class="nav">
+  <div class="nav-inner" id="nav"></div>
+</nav>
+
+<main>
+  <div class="intro">
+    <span class="dot"></span>
+    <p>
+      <b>怎么用：</b>逐项验证并勾选；不符合预期时点右侧「＋问题」或直接在下方表格记录。
+      勾选、问题和备注都会自动保存在当前浏览器里，关掉页面再打开仍在。
+      测试前请确认 PC 在线；标 <span class="tag careful">真实生效</span> 的项会改动设备或账号，放在最后测。
+    </p>
+    <span class="saved" id="savedHint">已自动保存</span>
+  </div>
+
+  <div id="sections"></div>
+  <div class="all-done" id="allDone">🎉 当前筛选下没有待测项了。取消「只看未完成」可查看全部条目。</div>
+
+  <section class="problems" id="problems">
+    <div class="problems-head">
+      <h2>问题记录</h2>
+      <span class="sub">页面 / 控件 / 操作 / 预期 / 实际 / 建议调整</span>
+      <span class="grow"></span>
+      <button class="btn" id="addProblem">＋ 添加一行</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th style="width:18%">页面 / 控件</th><th style="width:16%">操作</th>
+            <th style="width:18%">预期</th><th style="width:18%">实际</th>
+            <th style="width:22%">建议调整</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="problemBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-problems" id="emptyProblems">还没有记录。遇到问题时点上方「添加一行」，或在清单条目右侧点「＋问题」。</div>
+    <div class="notes">
+      <label for="notes">其他备注（可写整体观感、动画节奏、想统一的按钮样式等）</label>
+      <textarea id="notes" placeholder="例如：左栏选中态再亮一点；设置值切换希望更快；设备行右侧箭头改成按钮……"></textarea>
+    </div>
+  </section>
+
+  <section class="bounds">
+    <h2>已知边界（不算 bug）</h2>
+    <ul>
+      <li>未实现：WOL / 远程开机、多显示器 / 超级屏 / 虚拟屏、H.265 / 4K / 144 / HDR、终端 / 端口映射、按键映射 / 宏 / 轮盘、麦克风、多语言、更新检查。</li>
+      <li>仅观看是客户端门控，不是被控端强制。</li>
+      <li>单屏模式代码在，但按此前决定暂不作为这轮主验收范围（清单中标为可选）。</li>
+      <li>免费档限制为产品设定：30 帧 / 高清 / 自动码率。</li>
+      <li>debug 包性能与正式版可能不同；测试后请把改过的设置恢复原值。</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  当前安装包：2026-12-12 release（含左栏焦点入口、设置 ↑/→、页面状态保留、浮层焦点恢复、
+  熄屏唤醒取焦、左摇杆导航、设备页三区焦点 ↑ 刷新 / ↓ 连接）。
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="resetModal">
+  <div class="modal-card">
+    <h3>重置清单？</h3>
+    <p>会清空所有勾选、问题记录和备注，且无法撤销。已导出的文件不受影响。</p>
+    <div class="modal-actions">
+      <button class="btn" id="cancelReset">取消</button>
+      <button class="btn ghost-danger" id="confirmReset">清空</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- data ----------
+  const TAGS = {
+    pc: ["需 PC", "pc"],
+    careful: ["真实生效", "careful"],
+    optional: ["可选", "optional"]
+  };
+
+  const SECTIONS = [
+    {
+      id: "prep", num: "0", title: "测试前准备", hint: "设备、PC、原值记录",
+      items: [
+        { t: "Duo 已安装当前 release 包；上屏底部显示 READ ONLY，下屏可操作" },
+        { t: "电脑已开机、UU 远程在线；如需串流 / 文件，PC 端未被占用", tags: ["pc"] },
+        { t: "记录当前设置：分辨率 / 帧率 / 画质 / 码率 / 缩放 / 手柄风格" },
+        { t: "测试结束把改过的设置恢复原值" },
+        { t: "退出登录、设备管理里的重启 / 移除会真实生效，放在最后或跳过", tags: ["careful"] },
+        { t: "截图不要包含账号、二维码、token、远端桌面内容" }
+      ]
+    },
+    {
+      id: "shell", num: "1", title: "主壳层与左栏", hint: "焦点入口、切页动画、状态保留",
+      items: [
+        { t: "冷启动：下屏停在「设备」，焦点环在左栏「设备」" },
+        { t: "左栏 ↑ / ↓ 移动焦点，白环即时跟随；B 切换页面" },
+        { t: "左栏当前页按 →：设备→「全部」；设置→「画面」分类；账号→「刷新账号」" },
+        { t: "从设置 / 账号按 A 回到设备页，焦点回到左栏「设备」" },
+        { t: "切换页面时只有左栏选中态和右侧内容在动，整页不滑动" },
+        { t: "切页再切回：设备筛选、设置分类、列表滚动位置保留" },
+        { t: "模式栏提示随页面变化（设备 / 设置 / 账号）" },
+        { t: "START 打开手柄说明；A / B / START 关闭后焦点不丢" },
+        { t: "左摇杆：短推一步；按住约 0.5s 后连续移动；轻微推动不触发" },
+        { t: "连续快速切页 / 移动焦点：无闪烁、无黑屏、无焦点环卡住" }
+      ]
+    },
+    {
+      id: "devices", num: "2", title: "设备页", hint: "筛选、详情、连接、设备管理",
+      items: [
+        { t: "筛选「全部 / 在线 / 共享」：B 切换，列表和右侧详情同步" },
+        { t: "设备行 ↑ / ↓ 选择，右侧详情同步（名称 / 系统 / 在线 / 上次连接 / 偏好）" },
+        { t: "设备行 → 或 A 进入右侧「连接」；再 ↓ 到「设备管理 / 连接偏好」" },
+        { t: "筛选行或「连接」按 ↑ 到顶栏刷新；刷新按 ↓ 回「连接」，← / → 无反应" },
+        { t: "触摸点设备行只选中；点「连接」能发起串流" },
+        { t: "离线设备灰显，右侧操作合理" },
+        { t: "刷新设备有加载 / 结果反馈" },
+        { t: "设备管理弹层：A 取消、B 确认，默认焦点在「取消」" },
+        { t: "重命名弹层：软键盘弹出后底部按钮仍可见" },
+        { t: "设备管理操作：重命名 / 重启 / 移除", tags: ["careful", "optional"] }
+      ]
+    },
+    {
+      id: "settings", num: "3", title: "设置页（7 类）", hint: "分类、选项、值调整、即时保存",
+      items: [
+        { t: "分类：画面 / 屏幕 / 外设 / 安全 / 网络 / 外观 / 关于；↑ / ↓ 切换" },
+        { t: "分类切换时内容区有滑动 / 淡入，列表不闪" },
+        { t: "分类 → 固定落在第一个可选项；选项 ↑ 从第一项回当前分类" },
+        { t: "可调行 ← / → 改值；不可调 / 占位行无响应" },
+        { t: "画面：分辨率 / 帧率 / 画质 / 码率 / 缩放；值变化有过渡；「重连」标签正确" },
+        { t: "VIP 上限提示正确（144 帧 / 原画 / 自定义码率）" },
+        { t: "屏幕：亮度、主题、焦点环、触感、按键音等即时生效" },
+        { t: "外设：手柄风格（Xbox / Retro）、串流默认、手柄映射、振动、死区、Y 反向、触摸板灵敏度、直接触摸、键盘、音频" },
+        { t: "安全：同步剪贴板、仅观看；锁屏 / 防窥 / 指纹标「后续」且不可聚焦" },
+        { t: "网络 / 外观 / 关于：布局、占位项、恢复默认设置二次确认（A 取消）" },
+        { t: "设置即时保存：退出重进、切页回来、重启 App 后值保持" },
+        { t: "若切到免费账号：30 帧 / 高清 / 自动码率收敛与升级提示正确", tags: ["optional", "careful"] }
+      ]
+    },
+    {
+      id: "account", num: "4", title: "账号页", hint: "会员信息、刷新、退出确认",
+      items: [
+        { t: "上屏只读摘要；下屏昵称 / 会员 / 到期 / 权益显示正确" },
+        { t: "→ 进「刷新账号」，再 → 到「退出登录」" },
+        { t: "B 打开退出确认，默认焦点在「取消」；A 取消后焦点回「退出登录」" },
+        { t: "再次 B 能重新打开；只有确认「退出」才真正退出", tags: ["careful"] },
+        { t: "「查看 / 续费会员」打开官方会员页（会跳浏览器，可跳过）" },
+        { t: "刷新账号有状态反馈" }
+      ]
+    },
+    {
+      id: "stream", num: "5", title: "串流", hint: "视频、触摸板、键盘、剪贴板、仅观看",
+      items: [
+        { t: "从设备页「连接」进入；上屏视频，下屏工具箱 / 触摸板；首帧提示出现", tags: ["pc"] },
+        { t: "工具条 1080p · 60 chip 打开控制中心", tags: ["pc"] },
+        { t: "触摸板：移动、左 / 中 / 右键、双指滚动、双指右键、长按拖拽 / 锁定", tags: ["pc"] },
+        { t: "直接触摸视频（需在设置开启）：点按、长按拖拽、双指滚动右键", tags: ["pc"] },
+        { t: "内置键盘：拼音、候选、空格首选、数字选候选、?123、长按退格 / 方向", tags: ["pc"] },
+        { t: "系统输入法：触摸输入框后可唤出，文字能到远端", tags: ["pc"] },
+        { t: "剪贴板双向（默认关）：开启后本地复制能到远端，远端复制能回本地", tags: ["pc"] },
+        { t: "仅观看：远端不再收到键鼠 / 手柄 / 文字，剪贴板暂停；本地 UI 仍可操作", tags: ["pc"] },
+        { t: "画面缩放：适应 / 铺满 / 原始，即时生效且不重连", tags: ["pc"] },
+        { t: "本地菜单：继续 / 控制中心 / 手柄 / 设置 / 断开；A / B 关闭", tags: ["pc"] },
+        { t: "状态页：FPS、码率、RTT、丢包；诊断统计开关", tags: ["pc"] },
+        { t: "断线重连：提示、2 / 4 / 8s 重试、恢复", tags: ["pc", "optional"] },
+        { t: "退出串流回设备页，手柄焦点恢复", tags: ["pc"] }
+      ]
+    },
+    {
+      id: "control", num: "6", title: "控制中心", hint: "分组、子页签、待应用重连",
+      items: [
+        { t: "4 组：画面与显示 / 外设 / 安全 / 更多；分组切换有动画", tags: ["pc"] },
+        { t: "子页签：画面 / 显示；手柄 / 触摸板与键盘 / 声音；L2 / R2 可切换", tags: ["pc"] },
+        { t: "画面改动进入「N 项待应用」，X 应用并重连，Y 取消", tags: ["pc"] },
+        { t: "应用后重连，状态页参数与选择一致", tags: ["pc"] },
+        { t: "外设 / 安全改动即时生效", tags: ["pc"] },
+        { t: "更多：文件传输可用；多屏 / 工具标「后续」", tags: ["pc"] },
+        { t: "关闭控制中心回到串流，视频不中断", tags: ["pc"] }
+      ]
+    },
+    {
+      id: "files", num: "7", title: "文件传输", hint: "远端浏览、上下传、本机授权",
+      items: [
+        { t: "控制中心 → 更多 → 文件传输；上屏只读概览，下屏浏览", tags: ["pc"] },
+        { t: "远端目录浏览、返回上级、路径跳转", tags: ["pc"] },
+        { t: "单文件上传 / 下载；多选；文件夹递归上传 / 下载", tags: ["pc"] },
+        { t: "本机文件页：应用目录可用；一次性授权文件夹；撤销授权", tags: ["pc"] },
+        { t: "进度、取消、超时、重名 name (1).ext；仅观看时入口禁用", tags: ["pc"] },
+        { t: "传输期间视频不中断；返回串流后手柄可继续操作", tags: ["pc"] }
+      ]
+    },
+    {
+      id: "gamepad", num: "8", title: "手柄与焦点专项", hint: "A/B、摇杆、X/Y、浮层焦点",
+      items: [
+        { t: "Xbox 模式：物理 B = 确认，物理 A = 返回" },
+        { t: "Retro 模式（设置切换后）：A / B 互换，页面提示同步" },
+        { t: "D-pad 与左摇杆都能移动焦点；摇杆短推单步、长按连发、死区不误触" },
+        { t: "X / Y 页面动作符合提示；LB / RB、LT / RT、L3 / R3 在串流映射正确", tags: ["pc"] },
+        { t: "START 帮助；SELECT 本地菜单（直通时）", tags: ["pc", "optional"] },
+        { t: "浮层打开时方向键只动浮层；A / B 关闭后焦点回原控件" },
+        { t: "触摸操作后焦点跟随，不出现双焦点或焦点消失" }
+      ]
+    },
+    {
+      id: "lifecycle", num: "9", title: "生命周期与显示", hint: "熄屏、唤醒、Home、上屏只读",
+      items: [
+        { t: "熄屏再唤醒：回到当前页面，焦点在左栏当前页" },
+        { t: "熄屏期间启动 App，唤醒后有焦点，第一次 B 即生效" },
+        { t: "Home 回桌面再进：页面与焦点恢复，手柄可用" },
+        { t: "上屏全程只读：无焦点环、无按钮响应" },
+        { t: "单屏模式：主页 / 设置 / 串流 / 控制中心", tags: ["optional"] },
+        { t: "长时间待机、亮度、发热", tags: ["optional"] }
+      ]
+    },
+    {
+      id: "motion", num: "10", title: "动画细节", hint: "观感重点：只动该动的区域",
+      items: [
+        { t: "左栏切页：选中态约 160ms，右侧内容约 170ms 滑入 + 淡入；页面不整体移动" },
+        { t: "分类 / 筛选切换：内容区滑动 + 淡入；列表不闪、不跳" },
+        { t: "数值切换：约 130ms 淡入 / 上移；快速连按不堆叠、不卡住" },
+        { t: "按钮焦点：底色 / 描边约 160ms 过渡；焦点环即时出现，无滞后" },
+        { t: "浮层出现 / 消失：遮罩稳定，无跳变" },
+        { t: "串流工具条、控制中心分组切换动画自然", tags: ["pc"] },
+        { t: "连续快速操作时动画不阻塞输入" }
+      ]
+    }
+  ];
+
+  // ---------- state ----------
+  const KEY = "duoremote-ui-acceptance-v1";
+  const defaultState = () => ({ checks: {}, problems: [], notes: "", filter: false });
+  let state = defaultState();
+  let storageOk = true;
+
+  try {
+    localStorage.setItem(KEY + ":probe", "1");
+    localStorage.removeItem(KEY + ":probe");
+  } catch (e) { storageOk = false; }
+
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      state = Object.assign(defaultState(), parsed);
+      if (!state.checks || typeof state.checks !== "object") state.checks = {};
+      if (!Array.isArray(state.problems)) state.problems = [];
+    }
+  } catch (e) { /* file:// storage may be unavailable; keep in memory */ }
+
+  function save() {
+    let ok = storageOk;
+    if (ok) {
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { ok = false; storageOk = false; }
+    }
+    const hint = document.getElementById("savedHint");
+    if (hint) {
+      hint.textContent = ok
+        ? "已自动保存 · " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+        : "浏览器限制，刷新后可能丢失";
+    }
+  }
+
+  // ---------- build checklist ----------
+  const sectionsEl = document.getElementById("sections");
+  const navEl = document.getElementById("nav");
+  const allItems = [];
+
+  SECTIONS.forEach((sec) => {
+    sec.items.forEach((item, i) => {
+      item.key = sec.id + "-" + i;
+      item.section = sec;
+      allItems.push(item);
+    });
+  });
+
+  function tagHtml(tags) {
+    if (!tags || !tags.length) return "";
+    return '<span class="tags">' + tags.map((t) => {
+      const [label, cls] = TAGS[t] || [t, ""];
+      return '<span class="tag ' + cls + '">' + label + "</span>";
+    }).join("") + "</span>";
+  }
+
+  function renderSections() {
+    sectionsEl.innerHTML = SECTIONS.map((sec) => {
+      const rows = sec.items.map((item) => `
+        <div class="item" data-key="${item.key}">
+          <label>
+            <input type="checkbox" class="check" data-key="${item.key}"
+              ${state.checks[item.key] ? "checked" : ""}
+              aria-label="${escapeHtml(item.t)}">
+            <span class="txt">${escapeHtml(item.t)}${tagHtml(item.tags)}</span>
+          </label>
+          <button class="issue-add" data-key="${item.key}" title="把这一项加入问题记录">＋问题</button>
+        </div>`).join("");
+      return `
+        <section class="section" id="sec-${sec.id}" data-id="${sec.id}">
+          <div class="section-head">
+            <span class="num">${sec.num}</span>
+            <div>
+              <h2>${sec.title}</h2>
+              <p class="hint">${sec.hint}</p>
+            </div>
+            <span class="sec-progress" id="prog-${sec.id}"></span>
+          </div>
+          <div class="items">${rows}</div>
+        </section>`;
+    }).join("");
+    applyFilter();
+    updateProgress();
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function renderNav() {
+    navEl.innerHTML = SECTIONS.map((sec) =>
+      `<button class="chip" data-scroll="sec-${sec.id}">${sec.num} ${sec.title}<span class="c" id="chip-${sec.id}"></span></button>`
+    ).join("") + `<button class="chip" data-scroll="problems">问题记录<span class="c" id="chip-problems"></span></button>`;
+    updateProgress();
+  }
+
+  function updateProgress() {
+    let done = 0;
+    SECTIONS.forEach((sec) => {
+      let d = 0;
+      sec.items.forEach((item) => { if (state.checks[item.key]) d++; });
+      done += d;
+      const p = document.getElementById("prog-" + sec.id);
+      if (p) {
+        p.innerHTML = "<b>" + d + "</b> / " + sec.items.length;
+        p.classList.toggle("complete", d === sec.items.length);
+      }
+      const chip = document.getElementById("chip-" + sec.id);
+      if (chip) {
+        chip.textContent = " " + d + "/" + sec.items.length;
+        const chipBtn = chip.closest(".chip");
+        if (chipBtn) chipBtn.classList.toggle("done", d === sec.items.length);
+      }
+    });
+    const totalEl = document.getElementById("total");
+    totalEl.textContent = allItems.length;
+    document.getElementById("done").textContent = done;
+    document.getElementById("bar").style.width = (allItems.length ? (done / allItems.length * 100) : 0) + "%";
+    const chipP = document.getElementById("chip-problems");
+    if (chipP) chipP.textContent = " " + state.problems.length;
+  }
+
+  function applyFilter() {
+    const onlyOpen = state.filter;
+    let visible = 0;
+    SECTIONS.forEach((sec) => {
+      const sectionEl = document.getElementById("sec-" + sec.id);
+      if (!sectionEl) return;
+      let shown = 0;
+      sec.items.forEach((item) => {
+        const row = sectionEl.querySelector('.item[data-key="' + item.key + '"]');
+        const hide = onlyOpen && !!state.checks[item.key];
+        row.style.display = hide ? "none" : "";
+        if (!hide) shown++;
+      });
+      sectionEl.classList.toggle("empty", shown === 0);
+      visible += shown;
+    });
+    document.getElementById("allDone").classList.toggle("show", onlyOpen && visible === 0);
+  }
+
+  // ---------- checklist events ----------
+  sectionsEl.addEventListener("change", (e) => {
+    const box = e.target.closest(".check");
+    if (!box) return;
+    const key = box.dataset.key;
+    if (box.checked) state.checks[key] = true; else delete state.checks[key];
+    save();
+    updateProgress();
+    applyFilter();
+  });
+
+  sectionsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".issue-add");
+    if (!btn) return;
+    const item = allItems.find((i) => i.key === btn.dataset.key);
+    if (!item) return;
+    addProblem({
+      page: item.section.num + " " + item.section.title + " · " + item.t,
+      action: "", expected: "", actual: "", suggestion: ""
+    });
+    showToast("已加入问题记录，继续填写即可");
+    document.getElementById("problems").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // ---------- nav ----------
+  navEl.addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    const target = document.getElementById(chip.dataset.scroll);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    navEl.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+    chip.classList.add("active");
+    setTimeout(() => chip.classList.remove("active"), 1400);
+  });
+
+  document.getElementById("filter").addEventListener("change", (e) => {
+    state.filter = e.target.checked;
+    save();
+    applyFilter();
+  });
+
+  // ---------- problems ----------
+  const bodyEl = document.getElementById("problemBody");
+  const emptyEl = document.getElementById("emptyProblems");
+
+  function addProblem(p) {
+    state.problems.push(p);
+    save();
+    renderProblems();
+    updateProgress();
+    const last = bodyEl.lastElementChild;
+    if (last) {
+      const input = last.querySelector('input[data-field="action"]');
+      if (input) input.focus();
+    }
+  }
+
+  function renderProblems() {
+    bodyEl.innerHTML = state.problems.map((p, i) => `
+      <tr data-i="${i}">
+        <td class="idx">${i + 1}</td>
+        <td><textarea class="cell-input" data-field="page" rows="1" placeholder="页面 / 控件">${escapeHtml(p.page || "")}</textarea></td>
+        <td><textarea class="cell-input" data-field="action" rows="1" placeholder="操作">${escapeHtml(p.action || "")}</textarea></td>
+        <td><textarea class="cell-input" data-field="expected" rows="1" placeholder="预期">${escapeHtml(p.expected || "")}</textarea></td>
+        <td><textarea class="cell-input" data-field="actual" rows="1" placeholder="实际">${escapeHtml(p.actual || "")}</textarea></td>
+        <td><textarea class="cell-input" data-field="suggestion" rows="1" placeholder="建议调整">${escapeHtml(p.suggestion || "")}</textarea></td>
+        <td class="del"><button class="del-btn" title="删除这一行" aria-label="删除这一行">×</button></td>
+      </tr>`).join("");
+    emptyEl.classList.toggle("hidden", state.problems.length > 0);
+    updateProgress();
+  }
+
+  bodyEl.addEventListener("input", (e) => {
+    const field = e.target.closest(".cell-input");
+    if (!field) return;
+    const tr = field.closest("tr");
+    const i = Number(tr.dataset.i);
+    const p = state.problems[i];
+    if (!p) return;
+    p[field.dataset.field] = field.value;
+    save();
+  });
+
+  bodyEl.addEventListener("click", (e) => {
+    const del = e.target.closest(".del-btn");
+    if (!del) return;
+    const tr = del.closest("tr");
+    const i = Number(tr.dataset.i);
+    state.problems.splice(i, 1);
+    save();
+    renderProblems();
+  });
+
+  document.getElementById("addProblem").addEventListener("click", () => {
+    addProblem({ page: "", action: "", expected: "", actual: "", suggestion: "" });
+    bodyEl.parentElement.scrollLeft = 0;
+  });
+
+  const notesEl = document.getElementById("notes");
+  notesEl.value = state.notes || "";
+  notesEl.addEventListener("input", () => {
+    state.notes = notesEl.value;
+    save();
+  });
+
+  // ---------- export ----------
+  function buildReport() {
+    const now = new Date();
+    let done = 0;
+    allItems.forEach((i) => { if (state.checks[i.key]) done++; });
+    const lines = [];
+    lines.push("# DuoRemote 验收结果");
+    lines.push("");
+    lines.push("- 时间：" + now.toLocaleString("zh-CN"));
+    lines.push("- 设备：Retroid Pocket Duo（上屏只读 + 下屏 1280×960）");
+    lines.push("- 构建：2026-12-12 release / v0.4.0");
+    lines.push("- 进度：" + done + " / " + allItems.length);
+    lines.push("");
+    SECTIONS.forEach((sec) => {
+      lines.push("## " + sec.num + ". " + sec.title);
+      sec.items.forEach((item) => {
+        const tags = item.tags && item.tags.length
+          ? "（" + item.tags.map((t) => (TAGS[t] || [t])[0]).join(" / ") + "）"
+          : "";
+        lines.push("- [" + (state.checks[item.key] ? "x" : " ") + "] " + item.t + tags);
+      });
+      lines.push("");
+    });
+    lines.push("## 问题记录");
+    lines.push("");
+    if (!state.problems.length) {
+      lines.push("（无）");
+    } else {
+      lines.push("| # | 页面 / 控件 | 操作 | 预期 | 实际 | 建议调整 |");
+      lines.push("|---|---|---|---|---|---|");
+      state.problems.forEach((p, i) => {
+        const cell = (v) => String(v || "").replace(/\|/g, "\\|").replace(/\n/g, "<br>");
+        lines.push("| " + (i + 1) + " | " + cell(p.page) + " | " + cell(p.action) + " | " +
+          cell(p.expected) + " | " + cell(p.actual) + " | " + cell(p.suggestion) + " |");
+      });
+    }
+    lines.push("");
+    lines.push("## 其他备注");
+    lines.push("");
+    lines.push(state.notes && state.notes.trim() ? state.notes.trim() : "（无）");
+    lines.push("");
+    return lines.join("\n");
+  }
+
+  function downloadReport() {
+    const text = buildReport();
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "DuoRemote-验收-" + stamp + ".md";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    showToast("已导出 Markdown 报告");
+  }
+
+  async function copyReport() {
+    const text = buildReport();
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("报告已复制到剪贴板");
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); showToast("报告已复制到剪贴板"); }
+      catch (err) { showToast("复制失败，请用「导出 Markdown」"); }
+      ta.remove();
+    }
+  }
+
+  document.getElementById("exportBtn").addEventListener("click", downloadReport);
+  document.getElementById("copyBtn").addEventListener("click", copyReport);
+
+  // ---------- reset ----------
+  const modal = document.getElementById("resetModal");
+  document.getElementById("resetBtn").addEventListener("click", () => modal.classList.add("show"));
+  document.getElementById("cancelReset").addEventListener("click", () => modal.classList.remove("show"));
+  document.getElementById("confirmReset").addEventListener("click", () => {
+    state = defaultState();
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    notesEl.value = "";
+    document.getElementById("filter").checked = false;
+    renderSections();
+    renderProblems();
+    save();
+    modal.classList.remove("show");
+    showToast("清单已重置");
+  });
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.remove("show");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") modal.classList.remove("show");
+  });
+
+  // ---------- toast ----------
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+  }
+
+  // ---------- init ----------
+  function syncTopHeight() {
+    const top = document.querySelector(".top");
+    if (top) {
+      document.documentElement.style.setProperty("--top-h", top.offsetHeight + "px");
+    }
+  }
+  syncTopHeight();
+  window.addEventListener("resize", syncTopHeight);
+  if (window.ResizeObserver) {
+    new ResizeObserver(syncTopHeight).observe(document.querySelector(".top"));
+  }
+
+  document.getElementById("filter").checked = !!state.filter;
+  if (!storageOk) {
+    document.getElementById("savedHint").textContent = "浏览器限制，刷新后可能丢失";
+  }
+  renderNav();
+  renderSections();
+  renderProblems();
+})();
+</script>
+</body>
+</html>
