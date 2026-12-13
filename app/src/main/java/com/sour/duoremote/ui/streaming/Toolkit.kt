@@ -324,7 +324,8 @@ fun ToolkitBody(
     ) { index ->
         when (ToolTab.entries[index.coerceIn(0, ToolTab.entries.lastIndex)]) {
             ToolTab.TOUCHPAD -> TouchpadPanel(ui, settings, session, compact, bodyFocus)
-            ToolTab.KEYBOARD -> KeyboardPanel(ui, settings, session, compact)
+            // The keyboard tab opens the system IME overlay; the built-in keyboard is removed.
+            ToolTab.KEYBOARD -> Unit
             ToolTab.SHORTCUTS -> ShortcutsPanel(session, compact, bodyFocus)
             ToolTab.STATS -> StatsPanel(
                 stats = stats,

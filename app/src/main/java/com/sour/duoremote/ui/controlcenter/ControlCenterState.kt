@@ -32,8 +32,6 @@ enum class ControlField {
     INVERT_RIGHT_Y,
     TOUCHPAD_SENSITIVITY,
     DIRECT_TOUCH,
-    KEYBOARD_DEFAULT,
-    CANDIDATE_COUNT,
     AUDIO,
     CLIPBOARD_SYNC,
     VIEW_ONLY,
@@ -304,22 +302,6 @@ class ControlCenterState {
                 settings = settings.copy(directTouch = !settings.directTouch),
             )
 
-            ControlField.KEYBOARD_DEFAULT -> ControlAdjustment(
-                settings = settings.copy(
-                    keyboardDefault = if (settings.keyboardDefault == "system") "builtin" else "system",
-                ),
-            )
-
-            ControlField.CANDIDATE_COUNT -> ControlAdjustment(
-                settings = settings.copy(
-                    candidateCount = if (step < 0) {
-                        if (settings.candidateCount <= 5) 9 else settings.candidateCount - 1
-                    } else {
-                        if (settings.candidateCount >= 9) 5 else settings.candidateCount + 1
-                    },
-                ),
-            )
-
             ControlField.AUDIO -> ControlAdjustment(
                 settings = settings.copy(audio = !settings.audio),
             )
@@ -517,18 +499,6 @@ fun controlRows(
                 "直接触摸视频",
                 "点按画面即移动远端光标",
                 onOff(settings.directTouch),
-            ),
-            ControlRow(
-                ControlField.KEYBOARD_DEFAULT,
-                "默认输入",
-                "内置拼音或系统输入法",
-                if (settings.keyboardDefault == "system") "系统 IME" else "内置拼音",
-            ),
-            ControlRow(
-                ControlField.CANDIDATE_COUNT,
-                "候选数",
-                "5–9 个候选",
-                "${settings.candidateCount}",
             ),
         )
 

@@ -416,11 +416,6 @@ fun DualStreamingBottom(
                             ui = ui,
                             session = session,
                             event = it.nativeKeyEvent,
-                            keyboardDefault = if (settings.keyboardDefault == "system") {
-                                ImeMode.SYSTEM
-                            } else {
-                                ImeMode.BUILTIN
-                            },
                             onSystemIme = openSystemIme,
                         ) {
                             activateToolkitBody(ui, session, onOpenSettings, onReconnect, onBackToList)
@@ -456,10 +451,7 @@ fun DualStreamingBottom(
                 onTab = {
                     session.releaseAllKeys()
                     session.releaseAllMouseButtons()
-                    ui.selectTab(
-                        it,
-                        if (settings.keyboardDefault == "system") ImeMode.SYSTEM else ImeMode.BUILTIN,
-                    )
+                    ui.selectTab(it)
                 },
                 onSystemIme = openSystemIme,
                 compact = true,
@@ -488,7 +480,7 @@ fun DualStreamingBottom(
             StreamFooter(gamepadPassthrough)
         }
         if (ui.imeMode != ImeMode.HIDDEN) {
-            ImeOverlay(ui, settings, session) { ui.imeMode = ImeMode.HIDDEN }
+            ImeOverlay(session) { ui.imeMode = ImeMode.HIDDEN }
         }
         if (ui.localMenu) {
             LocalMenuOverlay(
@@ -549,11 +541,6 @@ fun SingleStreamingScreen(
                             ui = ui,
                             session = session,
                             event = it.nativeKeyEvent,
-                            keyboardDefault = if (settings.keyboardDefault == "system") {
-                                ImeMode.SYSTEM
-                            } else {
-                                ImeMode.BUILTIN
-                            },
                             onSystemIme = openSystemIme,
                         ) {
                             activateToolkitBody(ui, session, onOpenSettings, onReconnect, onBackToList)
@@ -626,10 +613,7 @@ fun SingleStreamingScreen(
                 ToolkitTabs(
                     tab = ui.tab,
                     onTab = {
-                        ui.selectTab(
-                            it,
-                            if (settings.keyboardDefault == "system") ImeMode.SYSTEM else ImeMode.BUILTIN,
-                        )
+                        ui.selectTab(it)
                     },
                     onSystemIme = openSystemIme,
                     compact = true,
@@ -730,7 +714,7 @@ fun SingleStreamingScreen(
             }
         }
         if (ui.imeMode != ImeMode.HIDDEN) {
-            ImeOverlay(ui, settings, session) { ui.imeMode = ImeMode.HIDDEN }
+            ImeOverlay(session) { ui.imeMode = ImeMode.HIDDEN }
         }
         if (ui.localMenu) {
             LocalMenuOverlay(
@@ -872,7 +856,6 @@ private fun handleToolkitPadKey(
     ui: StreamingUiState,
     session: SessionController,
     event: KeyEvent,
-    keyboardDefault: ImeMode,
     onSystemIme: () -> Unit,
     onActivateBody: () -> Unit,
 ): Boolean {
@@ -882,14 +865,14 @@ private fun handleToolkitPadKey(
         KeyEvent.KEYCODE_BUTTON_L1 -> {
             session.releaseAllKeys()
             session.releaseAllMouseButtons()
-            ui.moveTab(-1, keyboardDefault)
+            ui.moveTab(-1)
             true
         }
 
         KeyEvent.KEYCODE_BUTTON_R1 -> {
             session.releaseAllKeys()
             session.releaseAllMouseButtons()
-            ui.moveTab(1, keyboardDefault)
+            ui.moveTab(1)
             true
         }
 
@@ -915,7 +898,7 @@ private fun handleToolkitPadKey(
 
         KeyEvent.KEYCODE_BUTTON_A -> {
             if (ui.toolkitFocusRow == 0) {
-                ui.activateToolkitFocus(onSystemIme, keyboardDefault)
+                ui.activateToolkitFocus(onSystemIme)
             } else {
                 onActivateBody()
             }

@@ -58,23 +58,13 @@ class StreamingUiStateTest {
     }
 
     @Test
-    fun keyboardDefaultOpensSystemImeOnlyWhenSelected() {
+    fun keyboardTabOpensSystemIme() {
         val ui = StreamingUiState()
-        ui.selectTab(ToolTab.TOUCHPAD, ImeMode.SYSTEM)
+        ui.selectTab(ToolTab.TOUCHPAD)
         assertEquals(ImeMode.HIDDEN, ui.imeMode)
-        ui.selectTab(ToolTab.KEYBOARD, ImeMode.SYSTEM)
+        ui.selectTab(ToolTab.KEYBOARD)
         assertEquals(ImeMode.SYSTEM, ui.imeMode)
-        ui.selectTab(ToolTab.TOUCHPAD, ImeMode.SYSTEM)
+        ui.selectTab(ToolTab.TOUCHPAD)
         assertEquals(ImeMode.HIDDEN, ui.imeMode)
-        ui.selectTab(ToolTab.KEYBOARD, ImeMode.BUILTIN)
-        assertEquals(ImeMode.HIDDEN, ui.imeMode)
-    }
-
-    @Test
-    fun symbolPageResetsWithSession() {
-        val ui = StreamingUiState()
-        ui.symbolPage = true
-        ui.resetForNewSession()
-        assertFalse(ui.symbolPage)
     }
 }

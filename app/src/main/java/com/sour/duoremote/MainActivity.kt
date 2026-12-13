@@ -3001,23 +3001,18 @@ class MainActivity : ComponentActivity() {
             return sessionController?.handleGamepadKey(code, event.action) == true
         }
         if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-        val keyboardDefault = if (duoSettings.keyboardDefault == "system") {
-            ImeMode.SYSTEM
-        } else {
-            ImeMode.BUILTIN
-        }
         return when (code) {
             KeyEvent.KEYCODE_BUTTON_L1 -> {
                 sessionController?.releaseAllKeys()
                 sessionController?.releaseAllMouseButtons()
-                streamingUi.moveTab(-1, keyboardDefault)
+                streamingUi.moveTab(-1)
                 true
             }
 
             KeyEvent.KEYCODE_BUTTON_R1 -> {
                 sessionController?.releaseAllKeys()
                 sessionController?.releaseAllMouseButtons()
-                streamingUi.moveTab(1, keyboardDefault)
+                streamingUi.moveTab(1)
                 true
             }
 
@@ -3047,7 +3042,6 @@ class MainActivity : ComponentActivity() {
                     sessionController?.releaseAllMouseButtons()
                     streamingUi.activateToolkitFocus(
                         onSystemIme = { openSystemIme() },
-                        keyboardDefault = keyboardDefault,
                     )
                 } else {
                     activateToolkitBody(

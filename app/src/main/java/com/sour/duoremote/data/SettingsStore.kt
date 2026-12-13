@@ -36,8 +36,6 @@ data class DuoSettings(
     val gamepadDeadzone: Float = 0.16f,
     val invertLeftY: Boolean = false,
     val invertRightY: Boolean = false,
-    val keyboardDefault: String = "builtin",
-    val candidateCount: Int = 7,
     val clipboardSync: Boolean = false,
     val viewOnly: Boolean = false,
     val hapticFeedback: Boolean = true,
@@ -85,8 +83,6 @@ class SettingsStore(private val context: Context) {
                 gamepadDeadzone = prefs[KEY_GAMEPAD_DEADZONE] ?: 0.16f,
                 invertLeftY = prefs[KEY_INVERT_LEFT_Y] ?: false,
                 invertRightY = prefs[KEY_INVERT_RIGHT_Y] ?: false,
-                keyboardDefault = prefs[KEY_KEYBOARD_DEFAULT] ?: "builtin",
-                candidateCount = (prefs[KEY_CANDIDATE_COUNT] ?: 7).coerceIn(5, 9),
                 clipboardSync = prefs[KEY_CLIPBOARD_SYNC] ?: false,
                 viewOnly = prefs[KEY_VIEW_ONLY] ?: false,
                 hapticFeedback = prefs[KEY_HAPTIC] ?: true,
@@ -122,8 +118,6 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_GAMEPAD_DEADZONE] = settings.gamepadDeadzone.coerceIn(0f, 0.9f)
             prefs[KEY_INVERT_LEFT_Y] = settings.invertLeftY
             prefs[KEY_INVERT_RIGHT_Y] = settings.invertRightY
-            prefs[KEY_KEYBOARD_DEFAULT] = settings.keyboardDefault
-            prefs[KEY_CANDIDATE_COUNT] = settings.candidateCount
             prefs[KEY_CLIPBOARD_SYNC] = settings.clipboardSync
             prefs[KEY_VIEW_ONLY] = settings.viewOnly
             prefs[KEY_HAPTIC] = settings.hapticFeedback
@@ -204,8 +198,6 @@ class SettingsStore(private val context: Context) {
         val KEY_GAMEPAD_DEADZONE = floatPreferencesKey("gamepad_deadzone")
         val KEY_INVERT_LEFT_Y = booleanPreferencesKey("invert_left_y")
         val KEY_INVERT_RIGHT_Y = booleanPreferencesKey("invert_right_y")
-        val KEY_KEYBOARD_DEFAULT = stringPreferencesKey("keyboard_default")
-        val KEY_CANDIDATE_COUNT = intPreferencesKey("candidate_count")
         val KEY_CLIPBOARD_SYNC = booleanPreferencesKey("clipboard_sync")
         val KEY_VIEW_ONLY = booleanPreferencesKey("view_only")
         val KEY_HAPTIC = booleanPreferencesKey("haptic_feedback")

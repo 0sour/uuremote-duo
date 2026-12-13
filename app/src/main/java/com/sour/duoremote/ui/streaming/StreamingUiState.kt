@@ -14,7 +14,6 @@ enum class ToolTab(val label: String) {
 
 enum class ImeMode {
     HIDDEN,
-    BUILTIN,
     SYSTEM,
 }
 
@@ -31,13 +30,6 @@ class StreamingUiState {
     var drawerFraction by mutableStateOf(0.42f)
     var muted by mutableStateOf(false)
     var dragLock by mutableStateOf(false)
-    var englishMode by mutableStateOf(false)
-    var symbolPage by mutableStateOf(false)
-    var composition by mutableStateOf("")
-    var candidates by mutableStateOf<List<String>>(emptyList())
-    var candidateIndex by mutableStateOf(0)
-    var previewText by mutableStateOf("")
-    var modifiers by mutableStateOf<Set<Int>>(emptySet())
     var cursorX by mutableStateOf(0.5f)
     var cursorY by mutableStateOf(0.5f)
 
@@ -57,21 +49,17 @@ class StreamingUiState {
         cursorY = y.coerceIn(0f, 1f)
     }
 
-    fun selectTab(next: ToolTab, keyboardDefault: ImeMode = ImeMode.BUILTIN) {
+    fun selectTab(next: ToolTab) {
         tab = next
         toolkitFocusIndex = next.ordinal
         toolkitFocusRow = 0
         toolkitBodyIndex = 0
-        imeMode = when {
-            next != ToolTab.KEYBOARD -> ImeMode.HIDDEN
-            imeMode == ImeMode.HIDDEN && keyboardDefault == ImeMode.SYSTEM -> ImeMode.SYSTEM
-            else -> imeMode
-        }
+        imeMode = if (next == ToolTab.KEYBOARD) ImeMode.SYSTEM else ImeMode.HIDDEN
     }
 
-    fun moveTab(delta: Int, keyboardDefault: ImeMode = ImeMode.BUILTIN) {
+    fun moveTab(delta: Int) {
         val values = ToolTab.entries
-        selectTab(values[(tab.ordinal + delta + values.size) % values.size], keyboardDefault)
+        selectTab(values[(tab.ordinal + delta + values.size) % values.size])
     }
 
     fun bodyItemCount(next: ToolTab = tab): Int = when (next) {
@@ -106,22 +94,11 @@ class StreamingUiState {
         return false
     }
 
-    fun activateToolkitFocus(
-        onSystemIme: () -> Unit,
-        keyboardDefault: ImeMode = ImeMode.BUILTIN,
-    ) {
+    fun activateToolkitFocus(onSystemIme: () -> Unit) {
         when (val index = toolkitFocusIndex) {
-            in 0..3 -> selectTab(ToolTab.entries[index], keyboardDefault)
+            in 0..3 -> selectTab(ToolTab.entries[index])
             else -> onSystemIme()
         }
-    }
-
-    fun resetText() {
-        composition = ""
-        candidates = emptyList()
-        candidateIndex = 0
-        previewText = ""
-        symbolPage = false
     }
 
     fun resetForNewSession() {
@@ -134,8 +111,6 @@ class StreamingUiState {
         localMenuIndex = 0
         drawerExpanded = true
         dragLock = false
-        resetText()
-        modifiers = emptySet()
         cursorX = 0.5f
         cursorY = 0.5f
     }

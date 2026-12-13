@@ -812,22 +812,6 @@ internal fun settingsRows(
                 "触摸画面即移动鼠标；默认关闭",
                 settings.directTouch,
             ) { onChange(settings.copy(directTouch = it)) },
-            choiceRow(
-                "默认输入",
-                "内置拼音或系统 IME",
-                if (settings.keyboardDefault == "system") "系统 IME" else "内置拼音",
-                listOf("builtin", "system"),
-                settings.keyboardDefault,
-                { if (it == "system") "系统 IME" else "内置拼音" },
-            ) { onChange(settings.copy(keyboardDefault = it)) },
-            choiceRow(
-                "候选数",
-                "5–9 个候选",
-                "${settings.candidateCount}",
-                (5..9).toList(),
-                settings.candidateCount,
-                { "$it" },
-            ) { onChange(settings.copy(candidateCount = it)) },
             boolRow(
                 "音频",
                 "播放电脑声音",
