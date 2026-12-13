@@ -153,7 +153,12 @@ class SessionController(
     private var appControlId: String? = null
     private var closing = false
     private val earlySoac = ArrayDeque<JsonObject>()
-    private var protocolReady = false
+    /**
+     * True once the host answered the FTP handshake. File listing/transfers fail before
+     * this, so the shell waits for it before opening the file page after auto-connect.
+     */
+    var protocolReady by mutableStateOf(false)
+        private set
     private var handshakeJob: Job? = null
     private var protocolSequence = 1L
     private var uploadBatch: List<UploadSource>? = null
@@ -519,6 +524,13 @@ class SessionController(
     fun cancelFileTransfer() {
         fileTransfer.cancel()
         clearTransferBatch()
+    }
+
+    /** Drops a completed/failed transfer from the queue view. */
+    fun clearFileTransferRecord() {
+        if (hasActiveTransfer()) return
+        clearTransferBatch()
+        fileTransfer.clearRecord()
     }
 
     private fun onFileTransferState(next: FileTransferState) {

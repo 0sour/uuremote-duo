@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文件传输 · 方向 B · 命令坞</title>
+<style>
+  :root{
+    --bg:#0B0D10; --s1:#15191F; --s2:#1C222B; --s3:#222932; --s4:#2B3440;
+    --line:#2E3742; --line2:#3A4552;
+    --text:#E8EDF4; --muted:#A7B3C2; --faint:#6F7C8C; --off:#4A4A55;
+    --accent:#6CCBFF; --soft:rgba(108,203,255,.12); --on:#00243A;
+    --ring:#EAF6FF; --ok:#6BE3A4; --warn:#FFC46B;
+    --font:"Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:20px;line-height:1.5;overflow:hidden;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  svg{display:block}
+  .ico{width:24px;height:24px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .screen{width:1280px;height:960px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg)}
+  .focusable{outline:none;border-radius:10px}
+  .focusable.focused{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ring)}
+
+  .topbar{height:96px;flex:none;display:flex;align-items:center;gap:14px;padding:0 18px;background:var(--s1);border-bottom:1px solid var(--line)}
+  .back{width:54px;height:54px;display:grid;place-items:center;color:var(--muted)}
+  .back.focused{color:var(--ring)}
+  .titles{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .titles h1{margin:0;font-size:32px;line-height:1.1;font-weight:600;letter-spacing:-.01em}
+  .titles .path{font-size:19px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .titles .path b{color:var(--muted);font-weight:400}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .seg{display:flex;gap:5px;padding:5px;background:var(--s2);border:1px solid var(--line);border-radius:11px}
+  .seg button{height:42px;padding:0 18px;border-radius:8px;color:var(--faint);font-size:17px}
+  .seg button.active{background:var(--s3);color:var(--text)}
+  .seg .k{font-size:12px;color:var(--faint);margin-left:5px;letter-spacing:.06em}
+  .live{display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border:1px solid var(--line);border-radius:9px;background:var(--s2);font-size:15px;color:var(--muted)}
+  .live .bar{width:58px;height:4px;background:var(--s4);border-radius:2px;overflow:hidden}
+  .live .bar i{display:block;height:100%;width:62%;background:var(--accent)}
+  .live b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+
+  .main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 16px 0}
+  .headrow{display:grid;grid-template-columns:minmax(0,1fr) 110px 148px;gap:14px;padding:0 18px 8px;font-size:14px;letter-spacing:.05em;color:var(--faint)}
+  .headrow span:nth-child(2),.headrow span:nth-child(3){text-align:right}
+  .list{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding:0 6px 4px}
+  .list::-webkit-scrollbar{display:none}
+  .row{
+    display:grid;grid-template-columns:54px minmax(0,1fr) 110px 148px 34px;gap:12px;align-items:center;
+    height:68px;padding:0 14px;margin:2px 0;border-radius:12px;position:relative;color:var(--muted);
+  }
+  .row .fileicon{width:36px;height:36px;stroke:currentColor;fill:none;stroke-width:1.7;color:var(--faint)}
+  .row .name{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .row .labelrow{display:flex;align-items:center;gap:8px;min-width:0}
+  .row .label{font-size:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .meta{font-size:14px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .size,.row .time{font-size:16px;color:var(--faint);text-align:right;font-variant-numeric:tabular-nums}
+  .row .chev{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;color:var(--off);justify-self:end}
+  .row.folder .fileicon{color:var(--accent)}
+  .row.folder .chev{color:var(--faint)}
+  .row.cursor{background:var(--s2)}
+  .row.cursor::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:4px;border-radius:0 3px 3px 0;background:var(--accent)}
+  .row.focused{background:var(--s2)}
+  .row.marked .label{color:var(--accent)}
+  .row .flag{font-size:11px;letter-spacing:.06em;color:var(--accent);background:var(--soft);border-radius:5px;padding:1px 6px;flex:none}
+  .queuewrap{padding:4px 2px}
+  .qcard{display:grid;grid-template-columns:1fr auto;gap:8px 18px;padding:18px;margin:6px 0;background:var(--s2);border:1px solid var(--line);border-radius:12px}
+  .qcard .qname{font-size:20px}
+  .qcard .qmeta{font-size:14px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .qcard .qstate{font-size:16px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .qcard .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--s4);overflow:hidden}
+  .qcard .bar i{display:block;height:100%;background:var(--accent)}
+  .qcard.done .bar i{background:var(--ok)}
+
+  .selstrip{
+    margin:10px 0 0;height:64px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;
+    background:var(--s1);border:1px solid var(--line);border-radius:11px;
+  }
+  .selstrip .bigicon{width:40px;height:40px;border-radius:9px;background:var(--s2);display:grid;place-items:center;color:var(--accent)}
+  .selstrip .bigicon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.7}
+  .selstrip .nm{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .selstrip .nm small{display:block;font-size:14px;color:var(--faint);font-weight:400}
+  .selstrip .sep{width:1px;height:30px;background:var(--line);flex:none}
+  .selstrip .stat{font-size:15px;color:var(--faint);white-space:nowrap}
+  .selstrip .stat b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+  .selstrip .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .selstrip .markbtn{height:38px;padding:0 14px;border-radius:8px;background:var(--s2);border:1px solid var(--line);font-size:15px;color:var(--muted)}
+
+  .dock{
+    flex:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;padding:12px 18px 14px;
+    background:var(--s1);border-top:1px solid var(--line);margin-top:10px;
+  }
+  .cmd{
+    height:78px;border-radius:12px;border:1px solid var(--line);background:var(--s2);
+    display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:0 14px;
+    position:relative;text-align:left;
+  }
+  .cmd .iconrow{display:flex;align-items:center;gap:9px;font-size:18px;color:var(--text);letter-spacing:.02em}
+  .cmd .iconrow .ico{width:22px;height:22px;color:var(--muted)}
+  .cmd .sub{font-size:13px;color:var(--faint);padding-left:31px;letter-spacing:.02em}
+  .cmd .keycap{
+    position:absolute;right:12px;top:12px;min-width:26px;height:24px;padding:0 6px;border-radius:6px;
+    background:var(--s4);color:var(--muted);font-size:12px;display:grid;place-items:center;letter-spacing:.05em;
+  }
+  .cmd.primary{background:var(--accent);border-color:var(--accent)}
+  .cmd.primary .iconrow,.cmd.primary .iconrow .ico{color:var(--on)}
+  .cmd.primary .sub{color:rgba(0,36,58,.62)}
+  .cmd.primary .keycap{background:rgba(0,36,58,.16);color:rgba(0,36,58,.72)}
+  .cmd:disabled{opacity:.45}
+
+  .hints{height:38px;flex:none;display:flex;align-items:center;gap:18px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line);font-size:14px;color:var(--faint)}
+  .key{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:5px;background:var(--s3);color:var(--muted);font-size:12px;letter-spacing:.04em;margin-right:6px}
+  .hints .right{margin-left:auto}
+
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.66);display:none;place-items:center;z-index:20}
+  .scrim.open{display:grid}
+  .dialog{width:620px;background:var(--s2);border:1px solid var(--line);border-radius:14px;padding:22px}
+  .dialog h3{margin:0;font-size:24px;font-weight:600}
+  .dialog p{margin:6px 0 16px;font-size:15px;color:var(--faint)}
+  .dialog input{width:100%;height:56px;border-radius:9px;border:1px solid var(--line);background:var(--s1);color:var(--text);font:inherit;font-size:18px;padding:0 14px;outline:none;font-variant-numeric:tabular-nums}
+  .dialog input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+  .dialog .row2{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+  .toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%) translateY(10px);background:var(--s3);border:1px solid var(--line2);border-radius:999px;padding:11px 20px;font-size:16px;opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;z-index:30;white-space:nowrap}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l2 2.2h7.8A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6.5 3.5z"/><path d="M13 3.5V9h5"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6.5 3.5z"/><path d="M13 3.5V9h5"/><path d="M8 17h8M8 13h4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-path" viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v9.5A1.5 1.5 0 0 1 18.5 20h-13A1.5 1.5 0 0 1 4 18.5z"/><path d="M8 15h8"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4h14"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10M7.5 10.5L12 15l4.5-4.5M5 19h14"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5 10-11"/></symbol>
+</svg>
+
+<div class="screen">
+  <header class="topbar">
+    <button class="back focusable" id="backBtn" aria-label="返回上级"><svg class="ico" viewBox="0 0 24 24"><use href="#i-back"/></svg></button>
+    <div class="titles">
+      <h1>文件传输</h1>
+      <div class="path"><b id="pathText">C:\Users\Public\Documents</b></div>
+    </div>
+    <div class="topright">
+      <div class="seg" role="tablist" aria-label="文件视图">
+        <button class="focusable active" data-tab="browse">浏览<span class="k">L1</span></button>
+        <button class="focusable" data-tab="queue">队列<span class="k">R1</span></button>
+      </div>
+      <div class="live"><span>1 项传输中</span><span class="bar"><i></i></span><b>62%</b></div>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="headrow" id="headrow"><span>名称</span><span>大小</span><span>修改时间</span></div>
+    <div class="list" id="list" role="listbox" aria-label="远端文件"></div>
+
+    <div class="selstrip">
+      <div class="bigicon"><svg viewBox="0 0 24 24"><use href="#i-pdf"/></svg></div>
+      <div class="nm" id="selName">需求说明.pdf<small id="selMeta">PDF 文档 · 2.4 MB · 今天 14:32</small></div>
+      <div class="sep"></div>
+      <div class="stat">已标记 <b id="markCount">2</b> 个 · <b>3.2 MB</b></div>
+      <div class="right">
+        <button class="markbtn focusable" id="markBtn"><svg class="ico" viewBox="0 0 24 24" style="width:16px;height:16px;display:inline-block;vertical-align:-3px;margin-right:5px"><use href="#i-mark"/></svg>标记 L2</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="dock" id="dock" aria-label="文件操作">
+    <button class="cmd focusable" data-act="parent"><span class="iconrow"><svg class="ico" viewBox="0 0 24 24"><use href="#i-up"/></svg>上级目录</span><span class="sub">返回上一级</span><span class="keycap">A</span></button>
+    <button class="cmd focusable" data-act="refresh"><span class="iconrow"><svg class="ico" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>刷新</span><span class="sub">重新读取当前目录</span></button>
+    <button class="cmd focusable" data-act="path"><span class="iconrow"><svg class="ico" viewBox="0 0 24 24"><use href="#i-path"/></svg>跳转路径</span><span class="sub">绝对 / UNC / 相对</span><span class="keycap">R2</span></button>
+    <button class="cmd focusable" data-act="mark"><span class="iconrow"><svg class="ico" viewBox="0 0 24 24"><use href="#i-mark"/></svg>标记文件</span><span class="sub">多选后批量下载</span><span class="keycap">L2</span></button>
+    <button class="cmd primary focusable" data-act="upload"><span class="iconrow"><svg class="ico" viewBox="0 0 24 24"><use href="#i-upload"/></svg>上传文件</span><span class="sub">从本机选择</span><span class="keycap">X</span></button>
+    <button class="cmd focusable" data-act="download"><span class="iconrow"><svg class="ico" viewBox="0 0 24 24"><use href="#i-download"/></svg>下载</span><span class="sub">当前项或已标记</span><span class="keycap">Y</span></button>
+  </nav>
+
+  <footer class="hints">
+    <span><span class="key">B</span>打开</span>
+    <span><span class="key">A</span>返回</span>
+    <span><span class="key">X</span>上传</span>
+    <span><span class="key">Y</span>下载</span>
+    <span><span class="key">R2</span>路径</span>
+    <span><span class="key">L2</span>多选</span>
+    <span><span class="key">L1/R1</span>切换</span>
+    <span class="right">方向 B · 命令坞 · ↓ 进入操作坞</span>
+  </footer>
+</div>
+
+<div class="scrim" id="scrim">
+  <div class="dialog" role="dialog" aria-modal="true">
+    <h3>跳转路径</h3>
+    <p>支持绝对路径、UNC 共享和相对路径；回车前往，Esc 关闭。</p>
+    <input id="pathInput" value="C:\Users\Public\Documents" spellcheck="false">
+    <div class="row2">
+      <button class="cmd focusable" id="dlgCancel" style="height:48px;padding:0 18px"><span class="iconrow">取消</span></button>
+      <button class="cmd primary focusable" id="dlgGo" style="height:48px;padding:0 20px"><span class="iconrow">前往</span></button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (s,r=document)=>r.querySelector(s);
+  const $$ = (s,r=document)=>Array.from(r.querySelectorAll(s));
+  const files = [
+    {name:"项目资料", folder:true, meta:"文件夹 · 8 项", size:"—", time:"今天 09:12"},
+    {name:"截图", folder:true, meta:"文件夹 · 24 项", size:"—", time:"今天 08:40"},
+    {name:"需求说明.pdf", folder:false, pdf:true, meta:"PDF 文档", size:"2.4 MB", time:"今天 14:32"},
+    {name:"会议记录.docx", folder:false, meta:"Word 文档", size:"860 KB", time:"昨天 18:05"},
+    {name:"演示视频.mp4", folder:false, meta:"视频 · 4K", size:"128 MB", time:"12-11 21:10"},
+    {name:"素材包.zip", folder:false, meta:"压缩包", size:"29.6 MB", time:"12-11 16:22"},
+    {name:"账单.xlsx", folder:false, meta:"表格", size:"48 KB", time:"12-10 10:03"},
+    {name:"客户反馈.txt", folder:false, meta:"文本", size:"12 KB", time:"12-09 15:47"}
+  ];
+  const state={tab:"browse",region:"list",index:2,tabIndex:0,dockIndex:4,marked:new Set(["需求说明.pdf","会议记录.docx"]),path:"C:\\Users\\Public\\Documents"};
+
+  function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),1600);}
+  function icon(f){return f.folder?"#i-folder":(f.pdf?"#i-pdf":"#i-file");}
+
+  function renderList(){
+    const list=$("#list");
+    if(state.tab==="queue"){
+      $("#headrow").style.visibility="hidden";
+      list.innerHTML=`
+        <div class="queuewrap">
+          <div class="qcard"><div><div class="qname">素材包.zip</div><div class="qmeta">上传 · 18.4 / 29.6 MB/s · 约 4 秒</div></div><div class="qstate">62%</div><div class="bar"><i></i></div></div>
+          <div class="qcard"><div><div class="qname">会议记录.docx</div><div class="qmeta">等待中 · 第 2 位</div></div><div class="qstate">等待</div><div class="bar"><i style="width:0"></i></div></div>
+          <div class="qcard done"><div><div class="qname">截图.zip</div><div class="qmeta">下载完成 · 8.2 MB</div></div><div class="qstate" style="color:var(--ok)">完成</div><div class="bar"><i style="width:100%"></i></div></div>
+        </div>`;
+      return;
+    }
+    $("#headrow").style.visibility="visible";
+    list.innerHTML=files.map((f,i)=>`
+      <div class="row focusable ${f.folder?"folder":""} ${state.marked.has(f.name)?"marked":""}" data-i="${i}" role="option" aria-selected="${i===state.index}">
+        <svg class="fileicon" viewBox="0 0 24 24"><use href="${icon(f)}"/></svg>
+        <div class="name"><span class="labelrow"><span class="label">${f.name}</span>${state.marked.has(f.name)?'<span class="flag">已标记</span>':''}</span><span class="meta">${f.meta}</span></div>
+        <span class="size">${f.size}</span><span class="time">${f.time}</span>
+        <svg class="chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg>
+      </div>`).join("");
+  }
+
+  function renderSel(){
+    if(state.tab==="queue"){
+      $("#selName").textContent="传输队列";$("#selMeta").textContent="1 项进行中 · 1 项等待 · 1 项完成";return;
+    }
+    const f=files[state.index]||files[0];
+    $("#selName").childNodes[0].nodeValue=f.name;
+    $("#selMeta").textContent=(f.folder?"文件夹":f.meta)+" · "+(f.folder?"8 项":f.size)+" · "+f.time;
+    $("#markCount").textContent=state.marked.size;
+    $("#pathText").textContent=state.path;
+  }
+
+  function renderFocus(){
+    $$(".focusable").forEach(el=>el.classList.remove("focused"));
+    $$(".row").forEach(el=>el.classList.toggle("cursor",Number(el.dataset.i)===state.index));
+    $$(".seg button").forEach(el=>el.classList.toggle("active",el.dataset.tab===state.tab));
+    let target=null;
+    if(state.region==="tabs") target=$$(".seg button")[state.tabIndex];
+    else if(state.region==="dock") target=$$("#dock .cmd")[state.dockIndex];
+    else target=$$(".row")[state.index];
+    if(target) target.classList.add("focused");
+    $("#markCount").textContent=state.marked.size;
+  }
+
+  function render(){renderList();renderSel();renderFocus();}
+
+  function setTab(t){state.tab=t;state.region=t==="queue"?"dock":"list";state.dockIndex=4;render();}
+
+  function doAction(act){
+    const f=files[state.index];
+    if(act==="parent")toast("返回上级目录");
+    else if(act==="refresh")toast("已刷新列表");
+    else if(act==="path")openDialog();
+    else if(act==="mark"){
+      if(!f||f.folder){toast("文件夹不支持标记");return;}
+      state.marked.has(f.name)?state.marked.delete(f.name):state.marked.add(f.name);render();
+      toast(state.marked.has(f.name)?"已标记 "+f.name:"取消标记 "+f.name);
+    }
+    else if(act==="upload")toast("打开本机文件选择器");
+    else if(act==="download")toast(f?"加入下载队列 · "+f.name:"请选择一个文件");
+  }
+
+  function openDialog(){$("#scrim").classList.add("open");$("#pathInput").value=state.path;setTimeout(()=>$("#pathInput").focus(),30);}
+  function closeDialog(){$("#scrim").classList.remove("open");}
+
+  document.addEventListener("keydown",e=>{
+    if($("#scrim").classList.contains("open")){
+      if(e.key==="Escape"){closeDialog();e.preventDefault();}
+      if(e.key==="Enter"){state.path=$("#pathInput").value.trim()||state.path;closeDialog();render();toast("打开 "+state.path);e.preventDefault();}
+      return;
+    }
+    const k=e.key;
+    if(k==="ArrowDown"){
+      e.preventDefault();
+      if(state.region==="tabs"){state.region="list";}
+      else if(state.region==="list"&&state.tab==="browse"){ if(state.index===files.length-1){state.region="dock";state.dockIndex=0;} else state.index++; }
+      else if(state.region==="dock"){state.dockIndex=(state.dockIndex+1)%6;}
+      renderFocus();
+    }else if(k==="ArrowUp"){
+      e.preventDefault();
+      if(state.region==="list"&&state.index>0)state.index--;
+      else if(state.region==="list"&&state.index===0){state.region="tabs";state.tabIndex=state.tab==="browse"?0:1;}
+      else if(state.region==="dock"){ if(state.dockIndex===0){state.region="list";state.index=Math.max(0,files.length-1);} else state.dockIndex--; }
+      renderFocus();
+    }else if(k==="ArrowRight"){
+      e.preventDefault();
+      if(state.region==="dock")state.dockIndex=(state.dockIndex+1)%6;
+      else if(state.region==="tabs")state.tabIndex=(state.tabIndex+1)%2;
+      renderFocus();
+    }else if(k==="ArrowLeft"){
+      e.preventDefault();
+      if(state.region==="dock")state.dockIndex=(state.dockIndex+5)%6;
+      else if(state.region==="tabs")state.tabIndex=(state.tabIndex+1)%2;
+      renderFocus();
+    }else if(k==="Enter"){
+      e.preventDefault();
+      if(state.region==="tabs")setTab($$(".seg button")[state.tabIndex].dataset.tab);
+      else if(state.region==="dock")doAction($$("#dock .cmd")[state.dockIndex].dataset.act);
+      else if(state.region==="list"){
+        const f=files[state.index]; if(f)f.folder?toast("打开文件夹 "+f.name):toast(f.name+" · 已选中");
+      }
+    }else if(k==="Backspace"){e.preventDefault();toast("返回上级目录");}
+    else if(k==="q"||k==="Q")setTab("browse");
+    else if(k==="e"||k==="E")setTab("queue");
+    else if(k==="x"||k==="X")toast("打开本机文件选择器");
+    else if(k==="y"||k==="Y")doAction("download");
+    else if(k==="r"||k==="R")openDialog();
+    else if(k==="Shift")doAction("mark");
+  });
+
+  $("#list").addEventListener("click",e=>{const row=e.target.closest(".row");if(!row)return;state.region="list";state.index=Number(row.dataset.i);renderFocus();});
+  $("#list").addEventListener("dblclick",e=>{const row=e.target.closest(".row");if(!row)return;const f=files[Number(row.dataset.i)];state.index=Number(row.dataset.i);if(f)f.folder?toast("打开文件夹 "+f.name):toast("打开 "+f.name);});
+  $$(".seg button").forEach((el,i)=>el.addEventListener("click",()=>{state.tabIndex=i;setTab(el.dataset.tab);}));
+  $("#dock").addEventListener("click",e=>{const b=e.target.closest(".cmd");if(!b)return;state.region="dock";state.dockIndex=$$("#dock .cmd").indexOf(b);doAction(b.dataset.act);});
+  $("#markBtn").addEventListener("click",()=>{state.region="list";doAction("mark");});
+  $("#backBtn").addEventListener("click",()=>{state.region="tabs";state.tabIndex=0;renderFocus();toast("返回上级目录");});
+  $("#dlgCancel").addEventListener("click",closeDialog);
+  $("#dlgGo").addEventListener("click",()=>{state.path=$("#pathInput").value.trim()||state.path;closeDialog();render();toast("打开 "+state.path);});
+
+  render();
+})();
+</script>
+</body>
+</html>

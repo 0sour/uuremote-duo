@@ -35,6 +35,7 @@ data class ActiveTransfer(
 data class FileTransferState(
     val path: String = "C:\\",
     val entries: List<FileEntry> = emptyList(),
+    val drives: List<String> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
@@ -81,9 +82,13 @@ class FileTransferEngine(
     private var operationId = 900_000_000L
     private var listStartedAt = 0L
     private var lastActivityAt = 0L
+    private val driveProbeIds = HashMap<Int, String>()
+    private val probedDrives = sortedSetOf<String>()
+    private var driveProbeStarted = false
 
     @Synchronized
     fun list(path: String = state.path): Boolean {
+        if (!driveProbeStarted) probeDrives()
         val target = path.trim().ifBlank { state.path }
         val id = if (pendingListId != null) pendingListId!! else nextTaskId()
         pendingListId = id
@@ -106,6 +111,23 @@ class FileTransferEngine(
             publish(state.copy(loading = false, error = "文件通道未就绪"))
         }
         return sent
+    }
+
+    /**
+     * Probes A:\–Z:\ once per session. The host has no "list drives" RPC, so an existing
+     * drive answers ReadDir and a missing one returns FT_FILE_NOT_FOUND. Each response is a
+     * small directory listing, so a full sweep costs only a few dozen milliseconds.
+     */
+    @Synchronized
+    fun probeDrives() {
+        if (driveProbeStarted) return
+        driveProbeStarted = true
+        for (letter in 'A'..'Z') {
+            val path = "$letter:\\"
+            val id = nextTaskId()
+            driveProbeIds[id] = path
+            sendRequest(FileRequest.ReadDir(TaskId(id, 1), path))
+        }
     }
 
     @Synchronized
@@ -342,6 +364,13 @@ class FileTransferEngine(
         )
     }
 
+    /** Removes a finished transfer from the queue view; active transfers must be cancelled first. */
+    @Synchronized
+    fun clearRecord() {
+        if (state.transfer?.status in ACTIVE_STATUSES) return
+        publish(state.copy(transfer = null, error = null, notice = null))
+    }
+
     @Synchronized
     fun reset() {
         closeUpload()
@@ -349,6 +378,9 @@ class FileTransferEngine(
         closeFolderDownload()
         folderCreate = null
         pendingListId = null
+        driveProbeIds.clear()
+        probedDrives.clear()
+        driveProbeStarted = false
         publish(FileTransferState())
     }
 
@@ -834,6 +866,14 @@ class FileTransferEngine(
     }
 
     private fun handleDirectory(response: FileResponse.Directory) {
+        val probedDrive = driveProbeIds.remove(response.id.taskId)
+        if (probedDrive != null) {
+            if (response.fileError != FileTransferCodec.FILE_TRANSFER_ERROR_FILE_NOT_FOUND) {
+                probedDrives += probedDrive
+                publish(state.copy(drives = probedDrives.toList()))
+            }
+            return
+        }
         val pending = pendingListId ?: return
         if (response.id.taskId != pending) return
         pendingListId = null

@@ -32,6 +32,18 @@ class ConnectOptionsTest {
     }
 
     @Test
+    fun encodesFileTransferCaptureType() {
+        val top = fields(
+            ConnectOptions.encode(
+                captureType = ConnectOptions.CAPTURE_FILE_TRANSFER,
+                typeValue = 0,
+            ),
+        )
+        assertEquals(5uL, top.single(1).long)
+        assertEquals(0uL, top.single(2).long)
+    }
+
+    @Test
     fun usesThirtyFpsClass() {
         val top = fields(ConnectOptions.encode(width = 1280, height = 720, fps = 30, quality = 2))
         val capture = fields(top.single(3).bytes)

@@ -51,3 +51,41 @@ fun Modifier.gamepadFocusRing(
         )
     }
 }
+
+/**
+ * Fractional variant used where the cursor may move every key press: the ring stays centred on
+ * the new item immediately, but this lets it fade in/out instead of snapping (file lists).
+ */
+@Composable
+fun Modifier.gamepadFocusRing(
+    amount: Float,
+    radius: Dp = DuoRadius.lg,
+    color: Color = LocalDuoColors.current.focusRing,
+): Modifier {
+    val glow = LocalDuoColors.current.focusRingGlow
+    val progress = amount.coerceIn(0f, 1f)
+    return drawWithContent {
+        drawContent()
+        if (progress <= 0.001f) return@drawWithContent
+
+        val gap = 2.dp.toPx()
+        val ring = 2.dp.toPx()
+        val expand = gap + ring
+        if (glow) {
+            drawRoundRect(
+                color = color.copy(alpha = 0.24f * progress),
+                topLeft = Offset(-expand, -expand),
+                size = Size(size.width + expand * 2, size.height + expand * 2),
+                cornerRadius = CornerRadius(radius.toPx() + expand),
+                style = Stroke(width = ring),
+            )
+        }
+        drawRoundRect(
+            color = color.copy(alpha = color.alpha * progress),
+            topLeft = Offset(-gap, -gap),
+            size = Size(size.width + gap * 2, size.height + gap * 2),
+            cornerRadius = CornerRadius(radius.toPx() + gap),
+            style = Stroke(width = ring),
+        )
+    }
+}

@@ -422,7 +422,7 @@ fun LoginBottomPane(
                         Text(
                             when {
                                 controller.qrError != null -> "获取失败，可重试或改用短信登录。"
-                                controller.expired -> "二维码已过期，按 Y 或点下方按钮刷新。"
+                                controller.expired -> "二维码已过期，按 ${keys.action} 或点下方按钮刷新。"
                                 controller.qrStatus == 2 -> "已扫码，请在手机上确认登录。"
                                 else -> "扫码后手机端会显示“登录确认”，点确认即可。"
                             },

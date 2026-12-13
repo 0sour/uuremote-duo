@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文件传输 · 方向 A · 三栏指挥台</title>
+<style>
+  :root{
+    --bg:#0B0D10;
+    --s1:#15191F;
+    --s2:#1C222B;
+    --s3:#222932;
+    --s4:#2B3440;
+    --line:#2E3742;
+    --line-strong:#3A4552;
+    --text:#E8EDF4;
+    --muted:#A7B3C2;
+    --faint:#6F7C8C;
+    --disabled:#4A4A55;
+    --accent:#6CCBFF;
+    --accent-soft:rgba(108,203,255,.12);
+    --on-accent:#00243A;
+    --ring:#EAF6FF;
+    --success:#6BE3A4;
+    --warn:#FFC46B;
+    --danger:#FF8A80;
+    --radius:10px;
+    --font:"Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--font);
+    font-size:20px;
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    overflow:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  svg{display:block}
+  .ico{width:26px;height:26px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .screen{
+    width:1280px;height:960px;margin:0 auto;
+    display:flex;flex-direction:column;
+    background:var(--bg);
+  }
+
+  /* focus: white ring outside, dark separator keeps it readable on any fill */
+  .focusable{outline:none;border-radius:var(--radius)}
+  .focusable.focused{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ring)}
+
+  /* top bar */
+  .topbar{
+    height:76px;flex:none;display:flex;align-items:center;gap:14px;
+    padding:0 16px;background:var(--s1);
+    border-bottom:1px solid var(--line);
+  }
+  .back{
+    width:52px;height:52px;display:grid;place-items:center;
+    color:var(--muted);border-radius:10px;
+  }
+  .back.focused{color:var(--ring)}
+  .titleblock{min-width:0;display:flex;align-items:baseline;gap:14px}
+  .titleblock h1{font-size:30px;line-height:1.1;margin:0;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+  .path{
+    font-size:19px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    font-variant-numeric:tabular-nums;
+  }
+  .path b{color:var(--muted);font-weight:400}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .chip{
+    display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;
+    background:var(--s2);border:1px solid var(--line);border-radius:999px;
+    color:var(--muted);font-size:16px;white-space:nowrap;
+  }
+  .chip .pulse{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+  .chip b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .chip .mini{width:64px;height:4px;border-radius:2px;background:var(--s4);overflow:hidden}
+  .chip .mini i{display:block;height:100%;width:62%;background:var(--accent)}
+
+  /* body */
+  .body{
+    flex:1;min-height:0;display:grid;grid-template-columns:222px minmax(0,1fr) 322px;
+    gap:14px;padding:14px;
+  }
+
+  /* rail */
+  .rail{display:flex;flex-direction:column;min-height:0;gap:10px}
+  .tabs{display:flex;gap:6px;background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:5px;width:300px;flex:none}
+  .tab{
+    flex:1;height:44px;border-radius:8px;color:var(--faint);
+    font-size:17px;font-weight:500;letter-spacing:.02em;
+  }
+  .tab.active{background:var(--s3);color:var(--text)}
+  .tab .k{font-size:13px;color:var(--faint);margin-left:4px;font-variant-numeric:tabular-nums}
+  .railcard{
+    flex:1;min-height:0;background:var(--s1);border:1px solid var(--line);
+    border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;overflow:hidden;
+  }
+  .raillabel{
+    font-size:14px;color:var(--faint);letter-spacing:.06em;text-transform:uppercase;
+    padding:6px 8px 2px;
+  }
+  .loc{
+    display:flex;align-items:center;gap:12px;height:50px;padding:0 10px;border-radius:8px;
+    color:var(--muted);text-align:left;font-size:17px;
+  }
+  .loc .ico{width:22px;height:22px;color:var(--faint)}
+  .loc.active{background:var(--s3);color:var(--text)}
+  .loc.active .ico{color:var(--accent)}
+  .loc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .markbox{
+    margin-top:auto;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:12px;
+  }
+  .markbox .k{font-size:14px;color:var(--faint);letter-spacing:.05em}
+  .markbox .v{font-size:18px;color:var(--text);margin-top:2px;font-variant-numeric:tabular-nums}
+  .markbox .v b{color:var(--accent);font-weight:600}
+
+  /* list */
+  .listpane{min-width:0;display:flex;flex-direction:column;min-height:0}
+  .listtop{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex:none}
+  .listmeta{margin-left:auto;display:flex;align-items:center;gap:12px;color:var(--faint);font-size:14px}
+  .topact{
+    height:44px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--s2);
+    display:flex;align-items:center;gap:8px;font-size:16px;color:var(--muted);
+  }
+  .topact .ico{width:19px;height:19px}
+  .listcard{
+    flex:1;min-height:0;background:var(--s1);border:1px solid var(--line);
+    border-radius:12px;display:flex;flex-direction:column;overflow:hidden;
+  }
+  .listhead{
+    display:grid;grid-template-columns:minmax(0,1fr) 104px 132px;gap:12px;
+    padding:12px 18px 10px;border-bottom:1px solid var(--line);
+    font-size:14px;color:var(--faint);letter-spacing:.05em;
+  }
+  .listhead span:last-child{text-align:right}
+  .rows{flex:1;min-height:0;overflow:auto;padding:6px 8px 10px;scrollbar-width:none}
+  .rows::-webkit-scrollbar{display:none}
+  .row{
+    display:grid;grid-template-columns:44px minmax(0,1fr) 104px 132px;gap:12px;
+    align-items:center;height:66px;padding:0 10px;margin:2px 0;
+    border-radius:10px;color:var(--muted);position:relative;
+  }
+  .row .fileicon{width:34px;height:34px;stroke:currentColor;fill:none;stroke-width:1.7;color:var(--faint)}
+  .row .name{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .row .name .label{font-size:19px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .name .meta{font-size:14px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .size,.row .time{font-size:16px;color:var(--faint);font-variant-numeric:tabular-nums;text-align:right}
+  .row .time{text-align:right}
+  .row.cursor{background:var(--s2)}
+  .row.cursor::before{
+    content:"";position:absolute;left:-6px;top:14px;bottom:14px;width:3px;border-radius:3px;
+    background:var(--accent);
+  }
+  .row.focused{background:var(--s2)}
+  .row .markdot{
+    display:none;position:absolute;right:8px;top:8px;width:20px;height:20px;border-radius:50%;
+    background:var(--accent);color:var(--on-accent);align-items:center;justify-content:center;
+  }
+  .row .markdot svg{width:12px;height:12px;stroke-width:3}
+  .row.marked .markdot{display:flex}
+  .row.folder .fileicon{color:var(--accent)}
+  .empty{padding:40px;text-align:center;color:var(--faint);font-size:18px}
+  .qrow{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;
+    padding:14px 14px 12px;margin:2px 0;border-radius:10px;
+    border:1px solid transparent;position:relative;
+  }
+  .qrow.cursor{background:var(--s2);border-color:var(--line)}
+  .qrow.cursor::before{
+    content:"";position:absolute;left:-6px;top:14px;bottom:14px;width:3px;border-radius:3px;
+    background:var(--accent);
+  }
+  .qrow .qname{font-size:19px;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .qrow .qmeta{font-size:14px;color:var(--faint)}
+  .qrow .qstate{font-size:16px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .qrow .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--s4);overflow:hidden;margin-top:4px}
+  .qrow .bar i{display:block;height:100%;background:var(--accent)}
+  .qrow.done .bar i{background:var(--success)}
+  .qrow.done .qstate{color:var(--success)}
+
+  /* detail */
+  .detail{
+    min-width:0;background:var(--s1);border:1px solid var(--line);border-radius:12px;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .detailhead{padding:18px 18px 14px;border-bottom:1px solid var(--line)}
+  .detailhead .eyebrow{font-size:14px;color:var(--faint);letter-spacing:.06em;text-transform:uppercase}
+  .dtitle{display:flex;gap:14px;align-items:flex-start;margin-top:10px}
+  .dtitle .bigicon{width:54px;height:54px;flex:none;border-radius:12px;background:var(--s2);display:grid;place-items:center;color:var(--accent)}
+  .dtitle .bigicon svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.7}
+  .dtitle h2{margin:0;font-size:23px;line-height:1.25;font-weight:600;word-break:break-all}
+  .dtitle .sub{font-size:15px;color:var(--faint);margin-top:3px;font-variant-numeric:tabular-nums}
+  .facts{padding:14px 18px;display:flex;flex-direction:column;gap:9px;border-bottom:1px solid var(--line)}
+  .fact{display:flex;justify-content:space-between;gap:12px;font-size:16px}
+  .fact .k{color:var(--faint)}
+  .fact .v{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .detailacts{padding:14px;display:flex;flex-direction:column;gap:8px}
+  .dact{
+    height:48px;border-radius:9px;border:1px solid var(--line);background:var(--s2);
+    display:flex;align-items:center;gap:10px;padding:0 14px;font-size:17px;color:var(--text);
+    letter-spacing:.02em;
+  }
+  .dact .ico{width:20px;height:20px;color:var(--muted)}
+  .dact.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .dact.primary .ico{color:var(--on-accent)}
+  .dact .key{margin-left:auto;font-size:13px;color:var(--faint);letter-spacing:.06em}
+  .dact.primary .key{color:rgba(0,36,58,.6)}
+  .minitransfer{margin:0 14px 14px;margin-top:auto;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .minitransfer .mt-top{display:flex;justify-content:space-between;font-size:15px;color:var(--muted)}
+  .minitransfer .mt-top b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+  .minitransfer .bar{height:5px;border-radius:3px;background:var(--s4);overflow:hidden;margin-top:9px}
+  .minitransfer .bar i{display:block;height:100%;width:62%;background:var(--accent)}
+  .minitransfer .mt-bottom{display:flex;justify-content:space-between;font-size:13px;color:var(--faint);margin-top:7px;font-variant-numeric:tabular-nums}
+
+  /* hints */
+  .hints{
+    height:38px;flex:none;display:flex;align-items:center;gap:18px;padding:0 18px;
+    background:var(--bg);border-top:1px solid var(--line);color:var(--faint);font-size:14px;
+  }
+  .hints .key{
+    display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:5px;
+    background:var(--s3);color:var(--muted);font-size:12px;letter-spacing:.04em;margin-right:6px;
+  }
+  .hintleft{display:flex;align-items:center;gap:18px}
+  .hints .right{margin-left:auto;color:var(--faint)}
+
+  /* dialog + toast */
+  .scrim{
+    position:fixed;inset:0;background:rgba(0,0,0,.66);display:none;place-items:center;z-index:20;
+  }
+  .scrim.open{display:grid}
+  .dialog{
+    width:600px;background:var(--s2);border:1px solid var(--line);border-radius:14px;padding:22px;
+  }
+  .dialog h3{margin:0;font-size:24px;font-weight:600}
+  .dialog p{margin:6px 0 16px;color:var(--faint);font-size:15px}
+  .dialog input{
+    width:100%;height:54px;background:var(--s1);border:1px solid var(--line);border-radius:9px;
+    color:var(--text);font:inherit;font-size:18px;padding:0 14px;outline:none;
+    font-variant-numeric:tabular-nums;
+  }
+  .dialog input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .dialog .row2{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+  .toast{
+    position:fixed;left:50%;bottom:76px;transform:translateX(-50%) translateY(10px);
+    background:var(--s3);border:1px solid var(--line-strong);border-radius:999px;
+    padding:11px 20px;font-size:16px;color:var(--text);opacity:0;pointer-events:none;
+    transition:opacity .16s ease,transform .16s ease;z-index:30;white-space:nowrap;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l2 2.2h7.8A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6.5 3.5z"/><path d="M13 3.5V9h5"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6.5 3.5z"/><path d="M13 3.5V9h5"/><path d="M8 17h8"/><path d="M8 13h4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-path" viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v9.5A1.5 1.5 0 0 1 18.5 20h-13A1.5 1.5 0 0 1 4 18.5z"/><path d="M8 15h8"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9"/><path d="M7.5 13.5L12 9l4.5 4.5"/><path d="M5 4h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5 10-11"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4L10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h4"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14"/><path d="M9 7V4h6v3"/><path d="M7 7l1 13h8l1-13"/><path d="M10 11v5M14 11v5"/></symbol>
+</svg>
+
+<div class="screen">
+  <header class="topbar">
+    <button class="back focusable" id="backBtn" aria-label="返回上级">
+      <svg class="ico" viewBox="0 0 24 24"><use href="#i-back"/></svg>
+    </button>
+    <div class="titleblock">
+      <h1>文件传输</h1>
+      <div class="path"><b id="pathText">C:\Users\Public\Documents</b></div>
+    </div>
+    <div class="topright">
+      <button class="chip focusable" id="queueChip" aria-label="查看传输队列">
+        <span class="pulse"></span>
+        <span>1 项传输中</span>
+        <span class="mini"><i></i></span>
+        <b>62%</b>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="rail">
+      <div class="railcard">
+        <div class="raillabel">位置</div>
+        <button class="loc focusable" data-parent="1">
+          <svg class="ico" viewBox="0 0 24 24"><use href="#i-up"/></svg><span>上级目录</span>
+        </button>
+        <button class="loc focusable active" data-path="C:\Users\Public\Documents">
+          <svg class="ico" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>Documents</span>
+        </button>
+        <button class="loc focusable" data-path="C:\Users\Public\Desktop">
+          <svg class="ico" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>Desktop</span>
+        </button>
+        <button class="loc focusable" data-path="C:\Users\Public\Downloads">
+          <svg class="ico" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>Downloads</span>
+        </button>
+        <button class="loc focusable" data-path="D:\Media">
+          <svg class="ico" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>D:\Media</span>
+        </button>
+        <button class="loc focusable" data-local="1">
+          <svg class="ico" viewBox="0 0 24 24"><use href="#i-upload"/></svg><span>本机文件</span>
+        </button>
+        <div class="markbox">
+          <div class="k">已标记</div>
+          <div class="v"><b id="markCount">2</b> 个文件 · 3.2 MB</div>
+        </div>
+      </div>
+    </aside>
+
+    <section class="listpane">
+      <div class="listtop">
+        <div class="tabs" role="tablist" aria-label="文件视图">
+          <button class="tab active" data-tab="browse" role="tab" aria-selected="true">浏览<span class="k">L1</span></button>
+          <button class="tab" data-tab="queue" role="tab" aria-selected="false">队列<span class="k">R1</span></button>
+        </div>
+        <div class="listmeta">
+          <span id="listCount">8 项</span>
+          <button class="topact" id="refreshBtn" aria-label="刷新列表">
+            <svg class="ico" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>刷新
+          </button>
+        </div>
+      </div>
+      <div class="listcard">
+        <div class="listhead" id="listHead">
+          <span>名称</span><span style="text-align:right">大小</span><span style="text-align:right">修改时间</span>
+        </div>
+        <div class="rows" id="rows" role="listbox" aria-label="远端文件"></div>
+      </div>
+    </section>
+
+    <aside class="detail">
+      <div class="detailhead">
+        <div class="eyebrow" id="dEyebrow">当前焦点</div>
+        <div class="dtitle">
+          <div class="bigicon"><svg class="ico" viewBox="0 0 24 24"><use href="#i-pdf"/></svg></div>
+          <div>
+            <h2 id="dName">需求说明.pdf</h2>
+            <div class="sub" id="dSub">PDF 文档 · 2.4 MB</div>
+          </div>
+        </div>
+      </div>
+      <div class="facts">
+        <div class="fact"><span class="k">位置</span><span class="v" id="dPath">Documents</span></div>
+        <div class="fact"><span class="k">修改时间</span><span class="v" id="dTime">今天 14:32</span></div>
+        <div class="fact"><span class="k">传输</span><span class="v" id="dState">未开始</span></div>
+      </div>
+      <div class="detailacts" id="detailActs"></div>
+      <div class="minitransfer" id="miniTransfer">
+        <div class="mt-top"><b>素材包.zip</b><span>62%</span></div>
+        <div class="bar"><i></i></div>
+        <div class="mt-bottom"><span>18.4 / 29.6 MB/s</span><span>约 4 秒</span></div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="hints">
+    <div class="hintleft" id="hintLeft"></div>
+    <span class="right">右侧只读 · 功能用按钮或快捷键触发</span>
+  </footer>
+</div>
+
+<div class="scrim" id="scrim">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <h3 id="dlgTitle">跳转路径</h3>
+    <p>支持绝对路径、UNC 共享和相对路径；回车前往，Esc 关闭。</p>
+    <input id="pathInput" value="C:\Users\Public\Documents" spellcheck="false">
+    <div class="row2">
+      <button class="dact focusable" id="dlgCancel" style="height:46px">取消</button>
+      <button class="dact primary focusable" id="dlgGo" style="height:46px">前往</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+
+  const files = [
+    {name:"项目资料", folder:true, meta:"文件夹 · 8 项", size:"—", time:"今天 09:12"},
+    {name:"截图", folder:true, meta:"文件夹 · 24 项", size:"—", time:"今天 08:40"},
+    {name:"需求说明.pdf", folder:false, type:"PDF", meta:"PDF 文档", size:"2.4 MB", time:"今天 14:32"},
+    {name:"会议记录.docx", folder:false, type:"DOC", meta:"Word 文档", size:"860 KB", time:"昨天 18:05"},
+    {name:"演示视频.mp4", folder:false, type:"VID", meta:"视频 · 4K", size:"128 MB", time:"12-11 21:10"},
+    {name:"素材包.zip", folder:false, type:"ZIP", meta:"压缩包", size:"29.6 MB", time:"12-11 16:22"},
+    {name:"账单.xlsx", folder:false, type:"XLS", meta:"表格", size:"48 KB", time:"12-10 10:03"},
+    {name:"客户反馈.txt", folder:false, type:"TXT", meta:"文本", size:"12 KB", time:"12-09 15:47"}
+  ];
+  const queue = [
+    {name:"素材包.zip", kind:"上传", meta:"18.4 / 29.6 MB/s", state:"62%", progress:62, done:false},
+    {name:"会议记录.docx", kind:"下载", meta:"等待中 · 已排在第 2 位", state:"等待", progress:0, done:false},
+    {name:"截图.zip", kind:"下载", meta:"下载完成 · 8.2 MB", state:"完成", progress:100, done:true}
+  ];
+  const state = {
+    tab:"browse", region:"list", listIndex:2, railIndex:0, queueIndex:0,
+    marked:new Set(["需求说明.pdf","会议记录.docx"]), path:"C:\\Users\\Public\\Documents"
+  };
+  if (new URLSearchParams(location.search).get("tab") === "queue") state.tab = "queue";
+
+  const iconFor = f => f.folder ? "#i-folder" : (f.type==="PDF" ? "#i-pdf" : "#i-file");
+  const fmtMarked = () => state.marked.size + " 个文件";
+
+  function toast(msg){
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast.t);
+    toast.t = setTimeout(()=>t.classList.remove("show"), 1600);
+  }
+
+  function renderRows(){
+    const box = $("#rows");
+    $("#listCount").textContent = state.tab === "queue" ? `${queue.length} 项` : `${files.length} 项`;
+    if (state.tab === "queue") {
+      if (!queue.length) {
+        box.innerHTML = `<div class="empty">暂无传输任务</div>`;
+        $("#listHead").style.visibility = "hidden";
+        return;
+      }
+      box.innerHTML = queue.map((q,i)=>`
+        <div class="qrow focusable ${q.done?"done":""}" data-i="${i}" role="option" aria-selected="${i===state.queueIndex}">
+          <div><div class="qname">${q.name}</div><div class="qmeta">${q.kind} · ${q.meta}</div></div>
+          <div class="qstate">${q.state}</div>
+          <div class="bar"><i style="width:${q.progress}%"></i></div>
+        </div>`).join("");
+      $("#listHead").style.visibility = "hidden";
+      return;
+    }
+    $("#listHead").style.visibility = "visible";
+    box.innerHTML = files.map((f,i)=>`
+      <div class="row focusable ${f.folder?"folder":""} ${state.marked.has(f.name)?"marked":""}" data-i="${i}" role="option" aria-selected="${i===state.listIndex}">
+        <svg class="fileicon" viewBox="0 0 24 24"><use href="${iconFor(f)}"/></svg>
+        <div class="name"><span class="label">${f.name}</span><span class="meta">${f.meta}</span></div>
+        <span class="size">${f.size}</span>
+        <span class="time">${f.time}</span>
+        <span class="markdot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg></span>
+      </div>`).join("");
+  }
+
+  const actButton = (act, icon, label, key, primary=false, disabled=false) => `
+    <button class="dact ${primary?"primary":""}" data-act="${act}" ${disabled?"disabled":""}>
+      <svg class="ico" viewBox="0 0 24 24"><use href="#i-${icon}"/></svg>${label}<span class="key">${key}</span>
+    </button>`;
+
+  function renderDetail(){
+    const icon = $(".dtitle .bigicon use");
+    if (state.tab === "queue") {
+      const q = queue[state.queueIndex] || queue[0];
+      $("#dEyebrow").textContent = "传输详情";
+      $("#miniTransfer").style.display = "none";
+      if (!q) {
+        $("#dName").textContent = "队列为空";
+        $("#dSub").textContent = "暂无传输任务";
+        $("#dPath").textContent = "后台传输";
+        $("#dTime").textContent = "—";
+        $("#dState").textContent = "—";
+        icon.setAttribute("href", "#i-file");
+        $("#detailActs").innerHTML = "";
+        return;
+      }
+      icon.setAttribute("href", q.kind === "上传" ? "#i-upload" : "#i-download");
+      $("#dName").textContent = q.name;
+      $("#dSub").textContent = q.kind + " · " + q.meta;
+      $("#dPath").textContent = "后台传输";
+      $("#dTime").textContent = "不阻塞浏览";
+      $("#dState").textContent = q.state;
+      $("#detailActs").innerHTML =
+        actButton("openqueue", "open", "打开", "B") +
+        actButton("delete", "trash", "删除记录", "X");
+      return;
+    }
+    const f = files[state.listIndex] || files[0];
+    $("#dEyebrow").textContent = "当前焦点";
+    $("#miniTransfer").style.display = "block";
+    icon.setAttribute("href", f.folder ? "#i-folder" : iconFor(f));
+    $("#dName").textContent = f.name;
+    $("#dSub").textContent = (f.folder ? "文件夹" : f.meta) + " · " + (f.folder ? "8 项" : f.size);
+    $("#dPath").textContent = "Documents";
+    $("#dTime").textContent = f.time;
+    $("#dState").textContent = state.marked.has(f.name) ? "已标记，待下载" : "未开始";
+    const marked = state.marked.has(f.name);
+    $("#detailActs").innerHTML = f.folder
+      ? actButton("open", "open", "打开此文件夹", "B") +
+        actButton("download", "download", "下载整个文件夹", "X") +
+        actButton("upload", "upload", "上传到当前目录", "L2")
+      : actButton("download", "download", "下载到本机", "X", true) +
+        actButton("mark", "mark", marked ? "取消多选" : "标记多选", "Y") +
+        actButton("upload", "upload", "上传到当前目录", "L2");
+  }
+
+  function renderFocus(){
+    $$(".focusable").forEach(el=>el.classList.remove("focused"));
+    $$(".loc").forEach(el=>el.classList.remove("active"));
+    $$(".tab").forEach(el=>el.classList.toggle("active", el.dataset.tab===state.tab));
+    $$(".row").forEach(el=>el.classList.toggle("cursor", Number(el.dataset.i)===state.listIndex));
+    $$(".qrow").forEach(el=>el.classList.toggle("cursor", Number(el.dataset.i)===state.queueIndex));
+
+    let target = null;
+    if (state.region === "rail") target = $$(".loc")[state.railIndex] || $$(".loc")[0];
+    else if (state.tab === "queue") target = $$(".qrow")[state.queueIndex];
+    else target = $$(".row")[state.listIndex];
+    if (target) target.classList.add("focused");
+    $("#markCount").textContent = state.marked.size;
+    $("#pathText").textContent = state.path;
+  }
+
+  function renderFooter(){
+    const hints = state.tab === "queue"
+      ? [["B","打开"],["A","返回"],["X","删除记录"],["L1/R1","切换"]]
+      : [["B","打开"],["A","返回"],["X","下载"],["Y","多选"],["L2","上传"],["R2","路径"],["L1/R1","切换"]];
+    $("#hintLeft").innerHTML = hints
+      .map(([k,v])=>`<span><span class="key">${k}</span>${v}</span>`).join("");
+  }
+
+  function render(){ renderRows(); renderDetail(); renderFocus(); renderFooter(); }
+
+  function setTab(tab){
+    state.tab = tab; state.region = "list";
+    state.listIndex = Math.min(state.listIndex, files.length-1);
+    state.queueIndex = Math.min(state.queueIndex, Math.max(0, queue.length-1));
+    render();
+  }
+
+  function activate(){
+    if (state.region === "rail") {
+      const el = $$(".loc")[state.railIndex];
+      if (!el) return;
+      if (el.dataset.local) toast("打开本机文件选择器");
+      else if (el.dataset.parent) toast("返回上级目录");
+      else { state.path = el.dataset.path; toast("打开 " + state.path); }
+      return;
+    }
+    if (state.tab === "queue") {
+      const q = queue[state.queueIndex];
+      if (q) toast("打开 " + q.name);
+      return;
+    }
+    const f = files[state.listIndex];
+    if (!f) return;
+    if (f.folder) toast("打开文件夹 " + f.name);
+    else toast((state.marked.has(f.name)?"已标记 · ":"") + f.name);
+  }
+
+  function doAction(act){
+    if (act === "refresh") { toast("已刷新列表"); return; }
+    if (act === "path") { openDialog(); return; }
+    if (act === "upload") { toast("打开本机文件选择器"); return; }
+    if (act === "openqueue") {
+      const q = queue[state.queueIndex];
+      if (q) toast("打开 " + q.name);
+      return;
+    }
+    if (act === "delete") {
+      const q = queue[state.queueIndex];
+      if (!q) return;
+      queue.splice(state.queueIndex, 1);
+      state.queueIndex = Math.min(state.queueIndex, Math.max(0, queue.length-1));
+      render();
+      toast("已删除记录 · " + q.name);
+      return;
+    }
+    const f = files[state.listIndex];
+    if (act === "download") toast(f ? "加入下载队列 · " + f.name : "请选择一个文件");
+    else if (act === "open") {
+      if (!f) return;
+      toast(f.folder ? "打开文件夹 " + f.name : "打开 " + f.name);
+    }
+    else if (act === "mark") {
+      if (!f || f.folder) { toast("文件夹不支持标记"); return; }
+      state.marked.has(f.name) ? state.marked.delete(f.name) : state.marked.add(f.name);
+      render();
+      toast(state.marked.has(f.name) ? "已标记 " + f.name : "取消标记 " + f.name);
+    }
+  }
+
+  function openDialog(){
+    $("#scrim").classList.add("open");
+    $("#pathInput").value = state.path;
+    setTimeout(()=>$("#pathInput").focus(), 30);
+  }
+  function closeDialog(){ $("#scrim").classList.remove("open"); }
+
+  function moveRegion(dir){
+    state.region = dir > 0 ? "list" : "rail";
+    renderFocus();
+  }
+
+  document.addEventListener("keydown", e => {
+    if ($("#scrim").classList.contains("open")) {
+      if (e.key === "Escape") { closeDialog(); e.preventDefault(); }
+      if (e.key === "Enter") { state.path = $("#pathInput").value.trim() || state.path; closeDialog(); render(); toast("打开 " + state.path); e.preventDefault(); }
+      return;
+    }
+    const k = e.key;
+    if (k === "ArrowDown") {
+      e.preventDefault();
+      if (state.region === "rail") { const n=$$(".loc").length; state.railIndex=(state.railIndex+1)%n; }
+      else if (state.tab === "queue") { if (queue.length) state.queueIndex=(state.queueIndex+1)%queue.length; render(); return; }
+      else if (state.listIndex < files.length-1) state.listIndex++;
+      renderFocus();
+    } else if (k === "ArrowUp") {
+      e.preventDefault();
+      if (state.region === "rail") { const n=$$(".loc").length; state.railIndex=(state.railIndex-1+n)%n; }
+      else if (state.tab === "queue") { if (queue.length) state.queueIndex=(state.queueIndex-1+queue.length)%queue.length; render(); return; }
+      else if (state.listIndex > 0) state.listIndex--;
+      renderFocus();
+    } else if (k === "ArrowRight") {
+      e.preventDefault(); moveRegion(1);
+    } else if (k === "ArrowLeft") {
+      e.preventDefault(); moveRegion(-1);
+    } else if (k === "Enter") {
+      e.preventDefault(); activate();
+    } else if (k === "Backspace") {
+      e.preventDefault(); toast("返回上级目录");
+    } else if (k === "q" || k === "Q") { setTab("browse"); }
+    else if (k === "e" || k === "E") { setTab("queue"); }
+    else if (k === "x" || k === "X") {
+      doAction(state.tab === "queue" ? "delete" : "download");
+    }
+    else if (k === "y" || k === "Y") { if (state.tab === "browse") doAction("mark"); }
+    else if (k === "r" || k === "R") { openDialog(); }
+    else if (k === "Shift") { doAction("upload"); }
+  });
+
+  $$(".tab").forEach(el=>el.addEventListener("click", ()=>setTab(el.dataset.tab)));
+  $$(".loc").forEach(el=>el.addEventListener("click", ()=>{
+    state.region="rail";
+    state.railIndex=$$(".loc").indexOf(el);
+    if (el.dataset.parent) toast("返回上级目录");
+    else if (el.dataset.local) toast("打开本机文件选择器");
+    else { state.path=el.dataset.path||state.path; render(); toast("打开 "+state.path); }
+    renderFocus();
+  }));
+  $("#rows").addEventListener("click", e=>{
+    const q = e.target.closest(".qrow");
+    if (q) { state.region="list"; state.queueIndex=Number(q.dataset.i); render(); return; }
+    const row = e.target.closest(".row"); if(!row) return;
+    state.region="list"; state.listIndex=Number(row.dataset.i); render();
+  });
+  $("#rows").addEventListener("dblclick", e=>{
+    const q = e.target.closest(".qrow");
+    if (q) {
+      state.region="list"; state.queueIndex=Number(q.dataset.i); render(); activate(); return;
+    }
+    const row = e.target.closest(".row"); if(!row) return;
+    state.region="list"; state.listIndex=Number(row.dataset.i); activate();
+  });
+  $("#detailActs").addEventListener("click", e=>{
+    const b=e.target.closest(".dact"); if(!b || b.disabled) return;
+    doAction(b.dataset.act);
+  });
+  $("#refreshBtn").addEventListener("click", ()=>doAction("refresh"));
+  $("#backBtn").addEventListener("click", ()=>{ state.region="rail"; state.railIndex=0; renderFocus(); toast("返回上级目录"); });
+  $("#queueChip").addEventListener("click", ()=>setTab("queue"));
+  $("#dlgCancel").addEventListener("click", closeDialog);
+  $("#dlgGo").addEventListener("click", ()=>{ state.path=$("#pathInput").value.trim()||state.path; closeDialog(); render(); toast("打开 "+state.path); });
+  $("#scrim").addEventListener("click", e=>{ if(e.target===$("#scrim")) closeDialog(); });
+
+  render();
+})();
+</script>
+</body>
+</html>

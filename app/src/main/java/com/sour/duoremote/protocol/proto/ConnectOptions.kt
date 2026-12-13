@@ -13,6 +13,9 @@ package com.sour.duoremote.protocol.proto
  */
 object ConnectOptions {
 
+    const val CAPTURE_DESKTOP = 1
+    const val CAPTURE_FILE_TRANSFER = 5
+
     fun encode(
         width: Int = 1920,
         height: Int = 1080,
@@ -21,6 +24,8 @@ object ConnectOptions {
         maxBitrateMbps: Int = 0,
         followLocal: Boolean = false,
         features: FeatureFlags = FeatureFlags(),
+        captureType: Int = CAPTURE_DESKTOP,
+        typeValue: Int = -1,
     ): ByteArray {
         require(width in 16..7680 && height in 16..4320) { "Invalid resolution" }
         require(fps in 1..240) { "Invalid fps" }
@@ -52,8 +57,8 @@ object ConnectOptions {
         }.toByteArray()
 
         return ProtoWriter().apply {
-            integer(1, 1)
-            integer(2, -1L)
+            integer(1, captureType.toLong())
+            integer(2, typeValue.toLong())
             message(3, capture)
             message(4, decoder)
             integer(8, 2)

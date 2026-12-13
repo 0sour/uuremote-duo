@@ -1,22 +1,31 @@
 package com.sour.duoremote.ui.files
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
 /**
  * Local storage access for the in-app browser.
  *
- * Two roots are supported:
+ * Three roots are supported:
  *  - APP: the app-specific external files directory, writable with no runtime permission.
  *  - AUTHORIZED: one folder chosen once through ACTION_OPEN_DOCUMENT_TREE and kept through a
  *    persisted read/write grant. All later browsing uses DocumentsContract directly, so the
  *    system file manager is never opened per transfer.
+ *  - DOWNLOADS: public Download/DuoRemote, created through MediaStore on Android 10+ so downloads
+ *    survive uninstall and are visible to file managers without a storage permission.
  */
 object LocalFileAccess {
 
@@ -24,6 +33,7 @@ object LocalFileAccess {
     private const val MIME_FALLBACK = "application/octet-stream"
     private const val MAX_TREE_DEPTH = 64
     private const val MAX_TREE_FILES = 5_000
+    private val PUBLIC_DOWNLOAD_RELATIVE = Environment.DIRECTORY_DOWNLOADS + "/$APP_FOLDER/"
 
     fun appRoot(context: Context): LocalLocation {
         val base = context.getExternalFilesDir(null) ?: context.filesDir
@@ -34,6 +44,33 @@ object LocalFileAccess {
             path = dir.absolutePath,
         )
     }
+
+    /**
+     * Public Download/DuoRemote. On Android 10+ the folder is virtual until the first insert;
+     * MediaStore creates it together with the file. Older releases fall back to the legacy path,
+     * which needs the storage permission to be writable.
+     */
+    fun downloadsRoot(): LocalLocation? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return LocalLocation(
+                root = LocalRootKind.DOWNLOADS,
+                label = "下载 / $APP_FOLDER",
+                path = PUBLIC_DOWNLOAD_RELATIVE,
+            )
+        }
+        val dir = legacyDownloadDir()
+        if (!dir.isDirectory && !dir.mkdirs()) return null
+        return LocalLocation(
+            root = LocalRootKind.DOWNLOADS,
+            label = "下载 / $APP_FOLDER",
+            path = dir.absolutePath,
+        )
+    }
+
+    private fun legacyDownloadDir(): File = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        APP_FOLDER,
+    )
 
     fun hasTreePermission(context: Context, treeUri: Uri): Boolean =
         context.contentResolver.persistedUriPermissions.any {
@@ -60,6 +97,11 @@ object LocalFileAccess {
         val entries = when (location.root) {
             LocalRootKind.APP -> listApp(File(location.path))
             LocalRootKind.AUTHORIZED -> listTree(context, location)
+            LocalRootKind.DOWNLOADS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                listMediaDownloads(context)
+            } else {
+                listApp(legacyDownloadDir())
+            }
         }
         return entries.sortedWith(
             compareByDescending<LocalEntry> { it.isDirectory }
@@ -199,6 +241,11 @@ object LocalFileAccess {
             when (location.root) {
                 LocalRootKind.APP -> createAppOutput(File(location.path), safeName)
                 LocalRootKind.AUTHORIZED -> createTreeOutput(context, location, safeName)
+                LocalRootKind.DOWNLOADS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    createMediaOutput(context, PUBLIC_DOWNLOAD_RELATIVE, safeName)
+                } else {
+                    createAppOutput(legacyDownloadDir(), safeName)
+                }
             }
         }.getOrNull()
     }
@@ -214,6 +261,41 @@ object LocalFileAccess {
                 path = file.absolutePath,
             )
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun listMediaDownloads(context: Context): List<LocalEntry> {
+        val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Downloads._ID,
+            MediaStore.Downloads.DISPLAY_NAME,
+            MediaStore.Downloads.SIZE,
+            MediaStore.Downloads.DATE_MODIFIED,
+        )
+        val entries = mutableListOf<LocalEntry>()
+        context.contentResolver.query(
+            uri,
+            projection,
+            "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.IS_PENDING} = 0",
+            arrayOf(PUBLIC_DOWNLOAD_RELATIVE),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val name = cursor.getString(1) ?: continue
+                val size = if (cursor.isNull(2)) -1L else cursor.getLong(2)
+                val modified = if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                entries += LocalEntry(
+                    name = name,
+                    isDirectory = false,
+                    size = size,
+                    modifiedTime = modified,
+                    path = ContentUris.withAppendedId(uri, id).toString(),
+                    documentId = "media:$id",
+                )
+            }
+        }
+        return entries
     }
 
     private fun listTree(context: Context, location: LocalLocation): List<LocalEntry> {
@@ -267,6 +349,55 @@ object LocalFileAccess {
         )
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun createMediaOutput(
+        context: Context,
+        relativePath: String,
+        requestedName: String,
+    ): LocalOutput? {
+        val resolver = context.contentResolver
+        val name = uniqueName(mediaNames(context, relativePath), requestedName)
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mimeFor(name))
+            put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return null
+        val raw = runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() ?: run {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+        val stream = PendingDownloadStream(resolver, uri, raw)
+        return LocalOutput(
+            name = name,
+            stream = stream,
+            delete = {
+                runCatching { stream.close() }
+                runCatching { resolver.delete(uri, null, null) }
+            },
+            openUri = uri.toString(),
+            mime = mimeFor(name),
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    internal fun mediaNames(context: Context, relativePath: String): Set<String> {
+        val names = mutableSetOf<String>()
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Downloads.DISPLAY_NAME),
+            "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.IS_PENDING} = 0",
+            arrayOf(relativePath),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) cursor.getString(0)?.let(names::add)
+        }
+        return names
+    }
+
     private fun createTreeOutput(
         context: Context,
         location: LocalLocation,
@@ -300,6 +431,8 @@ object LocalFileAccess {
                 runCatching { stream.close() }
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, created) }
             },
+            openUri = created.toString(),
+            mime = mimeFor(displayName),
         )
     }
 
@@ -328,6 +461,33 @@ object LocalFileAccess {
     internal fun mimeFor(name: String): String {
         val extension = name.substringAfterLast('.', "").lowercase()
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: MIME_FALLBACK
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun uniqueMediaFolder(
+        context: Context,
+        baseRelative: String,
+        requestedName: String,
+    ): String {
+        var name = requestedName
+        var counter = 1
+        while (mediaFolderHasFiles(context, baseRelative + name + "/")) {
+            name = "$requestedName ($counter)"
+            counter += 1
+        }
+        return name
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun mediaFolderHasFiles(context: Context, relativePath: String): Boolean {
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.RELATIVE_PATH} = ?",
+            arrayOf(relativePath),
+            null,
+        )?.use { cursor -> return cursor.moveToFirst() }
+        return false
     }
 
     /**
@@ -370,28 +530,58 @@ object LocalFileAccess {
                     val docId = DocumentsContract.getDocumentId(created)
                     LocalFolderWriter.tree(context, treeUri, docId, name)
                 }
+
+                LocalRootKind.DOWNLOADS -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val name = uniqueMediaFolder(context, PUBLIC_DOWNLOAD_RELATIVE, folderName)
+                        LocalFolderWriter.media(
+                            context,
+                            PUBLIC_DOWNLOAD_RELATIVE + name + "/",
+                            name,
+                        )
+                    } else {
+                        val parent = legacyDownloadDir()
+                        if (!parent.isDirectory && !parent.mkdirs()) return null
+                        val name = uniqueName(parent.list()?.toSet().orEmpty(), folderName)
+                        val root = File(parent, name)
+                        if (!root.mkdirs()) return null
+                        LocalFolderWriter.app(root, name)
+                    }
+                }
             }
         }.getOrNull()
     }
 }
 
-/** Writes one remote folder tree into either the app directory or the authorized SAF tree. */
+/** Writes one remote folder tree into the app directory, public Downloads, or a SAF tree. */
 class LocalFolderWriter private constructor(
     val folderName: String,
     private val appRoot: File?,
     private val context: Context?,
     private val treeUri: Uri?,
     private val rootDocId: String?,
+    private val mediaRoot: String? = null,
 ) {
 
     fun open(relativePath: String): LocalOutput? {
         val segments = safePath(relativePath) ?: return null
         return runCatching {
-            if (appRoot != null) openApp(segments) else openTree(segments)
+            when {
+                mediaRoot != null -> openMedia(segments)
+                appRoot != null -> openApp(segments)
+                else -> openTree(segments)
+            }
         }.getOrNull()
     }
 
     fun deleteRoot() {
+        val media = mediaRoot
+        if (media != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context?.let { deleteMediaTree(it, media) }
+            }
+            return
+        }
         val localRoot = appRoot
         if (localRoot != null) {
             runCatching { localRoot.deleteRecursively() }
@@ -404,6 +594,67 @@ class LocalFolderWriter private constructor(
                 context!!.contentResolver,
                 DocumentsContract.buildDocumentUriUsingTree(uri, docId),
             )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun openMedia(segments: List<String>): LocalOutput? {
+        val ctx = context ?: return null
+        val root = mediaRoot ?: return null
+        val dir = if (segments.size > 1) {
+            segments.dropLast(1).joinToString("/") + "/"
+        } else {
+            ""
+        }
+        val relative = root + dir
+        val name = LocalFileAccess.uniqueName(
+            LocalFileAccess.mediaNames(ctx, relative),
+            segments.last(),
+        )
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, LocalFileAccess.mimeFor(name))
+            put(MediaStore.Downloads.RELATIVE_PATH, relative)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = ctx.contentResolver
+        val uri = runCatching {
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return null
+        val raw = runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() ?: run {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+        val stream = PendingDownloadStream(resolver, uri, raw)
+        return LocalOutput(
+            name = name,
+            stream = stream,
+            delete = {
+                runCatching { stream.close() }
+                runCatching { resolver.delete(uri, null, null) }
+            },
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun deleteMediaTree(context: Context, relativeRoot: String) {
+        val resolver = context.contentResolver
+        val projection = arrayOf(MediaStore.Downloads._ID)
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            arrayOf("$relativeRoot%"),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val uri = ContentUris.withAppendedId(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    cursor.getLong(0),
+                )
+                runCatching { resolver.delete(uri, null, null) }
+            }
         }
     }
 
@@ -536,6 +787,48 @@ class LocalFolderWriter private constructor(
             treeUri = treeUri,
             rootDocId = rootDocId,
         )
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        internal fun media(context: Context, rootRelative: String, name: String) = LocalFolderWriter(
+            folderName = name,
+            appRoot = null,
+            context = context,
+            treeUri = null,
+            rootDocId = null,
+            mediaRoot = rootRelative,
+        )
+    }
+}
+
+/**
+ * MediaStore keeps a freshly inserted row pending (hidden from file managers) until the write
+ * finishes. Closing the transfer stream publishes it.
+ */
+private class PendingDownloadStream(
+    private val resolver: android.content.ContentResolver,
+    private val uri: Uri,
+    base: OutputStream,
+) : FilterOutputStream(base) {
+
+    private var published = false
+
+    override fun close() {
+        try {
+            super.close()
+        } finally {
+            publish()
+        }
+    }
+
+    private fun publish() {
+        if (published) return
+        published = true
+        runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }
+            resolver.update(uri, values, null, null)
+        }
     }
 }
 
@@ -570,4 +863,7 @@ data class LocalOutput(
     val name: String,
     val stream: OutputStream,
     val delete: () -> Unit,
+    /** Content URI that can be handed to ACTION_VIEW; null for app-private files. */
+    val openUri: String? = null,
+    val mime: String = "application/octet-stream",
 )

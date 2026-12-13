@@ -1,6 +1,7 @@
 package com.sour.duoremote
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -93,17 +94,24 @@ import com.sour.duoremote.ui.controlcenter.controlRows
 import com.sour.duoremote.ui.devices.DeviceManageAction
 import com.sour.duoremote.ui.devices.DeviceManageScreen
 import com.sour.duoremote.ui.devices.DeviceManageUiState
+import com.sour.duoremote.ui.files.FilesDetailAction
+import com.sour.duoremote.ui.files.FilesRailItem
+import com.sour.duoremote.ui.files.FilesRegion
 import com.sour.duoremote.ui.files.FilesScreen
 import com.sour.duoremote.ui.files.FilesTab
 import com.sour.duoremote.ui.files.FilesTopPreview
 import com.sour.duoremote.ui.files.FilesUiState
+import com.sour.duoremote.ui.files.filesDetailActions
+import com.sour.duoremote.ui.files.filesRailItems
 import com.sour.duoremote.ui.files.LocalEntry
 import com.sour.duoremote.ui.files.LocalFileAccess
 import com.sour.duoremote.ui.files.LocalFilesUiState
 import com.sour.duoremote.ui.files.LocalLocation
 import com.sour.duoremote.ui.files.LocalPickerMode
+import com.sour.duoremote.ui.files.LocalPickerRegion
 import com.sour.duoremote.ui.files.LocalPickerScreen
 import com.sour.duoremote.ui.files.LocalRootKind
+import com.sour.duoremote.ui.files.localRootsForMode
 import com.sour.duoremote.ui.files.PendingDownload
 import com.sour.duoremote.ui.files.normalizeRemotePath
 import com.sour.duoremote.ui.home.BlackHost
@@ -181,10 +189,15 @@ class MainActivity : ComponentActivity() {
     private var controlCenterPaywall by mutableStateOf(false)
     private val filesUi = FilesUiState()
     private val localFilesUi = LocalFilesUiState()
+    private var lastDownloadOpenUri: String? = null
+    private var lastDownloadOpenMime: String? = null
+    private var lastDownloadWasFolder = false
     private val deviceManage = DeviceManageUiState()
     private var deviceManageOpen by mutableStateOf(false)
     /** Device id waiting for a session so the file page can open automatically. */
     private var pendingFilesDeviceId by mutableStateOf<String?>(null)
+    /** True while the session was opened only for the file page; closing it disconnects. */
+    private var fileOnlySession = false
     private val selectedId = mutableStateOf("")
     private var duoSettings by mutableStateOf(DuoSettings())
 
@@ -486,16 +499,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // "文件传输" from device management may need to connect first. Once the
-                // video channel is up, jump straight to the file page; surface failures.
+                // "文件传输" from device management may need to connect first. Wait for the
+                // FTP handshake rather than a video track: file-only sessions never request
+                // capture, so no video track arrives and the host stays usable.
                 LaunchedEffect(
                     sessionController?.videoTrack,
+                    sessionController?.protocolReady,
                     sessionController?.stage,
                     pendingFilesDeviceId,
                 ) {
                     val target = pendingFilesDeviceId ?: return@LaunchedEffect
                     val client = sessionController
-                    if (client?.videoTrack != null && activeDeviceId == target) {
+                    if (client?.protocolReady == true && activeDeviceId == target) {
                         pendingFilesDeviceId = null
                         openFiles()
                         return@LaunchedEffect
@@ -506,6 +521,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (client?.stage == SessionStage.FAILED) {
                         pendingFilesDeviceId = null
+                        fileOnlySession = false
                         val reason = client.message?.takeIf { it.isNotBlank() } ?: "连接失败"
                         shellNotice = "文件传输：$reason"
                         deviceError = "文件传输连接失败：$reason"
@@ -516,6 +532,7 @@ class MainActivity : ComponentActivity() {
                     kotlinx.coroutines.delay(30_000)
                     if (pendingFilesDeviceId == target) {
                         pendingFilesDeviceId = null
+                        fileOnlySession = false
                         shellNotice = "文件传输：连接超时"
                     }
                 }
@@ -540,11 +557,12 @@ class MainActivity : ComponentActivity() {
                             ui = previewUi,
                             onList = {},
                             onConfirmPath = { previewUi.closePathEditor() },
-                            onCancel = {},
                             onClose = {},
                             onUpload = {},
                             onDownload = {},
                             onDownloadFolder = {},
+                            onOpenTransfer = {},
+                            onDeleteTransfer = {},
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -871,11 +889,12 @@ class MainActivity : ComponentActivity() {
                     filesUi.select(0)
                 },
                 onConfirmPath = ::confirmFilePath,
-                onCancel = { client.cancelFileTransfer() },
                 onClose = ::closeFiles,
                 onUpload = ::openLocalUpload,
                 onDownload = ::openLocalDownload,
                 onDownloadFolder = ::openLocalFolderDownload,
+                onOpenTransfer = ::openTransferRecord,
+                onDeleteTransfer = ::deleteTransferRecord,
                 modifier = modifier,
             )
         }
@@ -1115,7 +1134,20 @@ class MainActivity : ComponentActivity() {
         when (root) {
             LocalRootKind.APP -> showAppRoot()
             LocalRootKind.AUTHORIZED -> showAuthorizedRoot()
+            LocalRootKind.DOWNLOADS -> showDownloadsRoot()
         }
+    }
+
+    private fun showDownloadsRoot() {
+        localFilesUi.updateTreeAvailable(authorizedTreeUri() != null)
+        val root = LocalFileAccess.downloadsRoot()
+        if (root == null) {
+            localFilesUi.reportError("无法访问下载文件夹，已改用应用目录")
+            showAppRoot()
+            return
+        }
+        localFilesUi.beginAt(root)
+        loadLocal(root)
     }
 
     private fun loadLocal(location: LocalLocation) {
@@ -1162,6 +1194,12 @@ class MainActivity : ComponentActivity() {
                     documentId = documentId,
                 )
             }
+
+            LocalRootKind.DOWNLOADS -> LocalLocation(
+                root = LocalRootKind.DOWNLOADS,
+                label = entry.name,
+                path = entry.path,
+            )
         }
         localFilesUi.push(next)
         loadLocal(next)
@@ -1226,7 +1264,7 @@ class MainActivity : ComponentActivity() {
             pending = pending,
         )
         filesUi.clearMarked()
-        if (authorizedTreeUri() != null) showAuthorizedRoot() else showAppRoot()
+        showDownloadsRoot()
     }
 
     private fun openLocalFolderDownload(entry: FileEntry) {
@@ -1254,7 +1292,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         filesUi.clearMarked()
-        if (authorizedTreeUri() != null) showAuthorizedRoot() else showAppRoot()
+        showDownloadsRoot()
     }
 
     private fun confirmLocalPicker() {
@@ -1355,6 +1393,9 @@ class MainActivity : ComponentActivity() {
             localFilesUi.reportError("会话未连接")
             return
         }
+        lastDownloadOpenUri = null
+        lastDownloadOpenMime = null
+        lastDownloadWasFolder = false
         val marked = localFilesUi.markedEntries
         val selected = localFilesUi.selected
         val entries = if (marked.isNotEmpty()) marked else listOfNotNull(selected)
@@ -1402,6 +1443,9 @@ class MainActivity : ComponentActivity() {
         }
         val folder = pending.singleOrNull()?.takeIf { it.isFolder }
         if (folder != null) {
+            lastDownloadOpenUri = null
+            lastDownloadOpenMime = null
+            lastDownloadWasFolder = true
             val writer = LocalFileAccess.createFolderWriter(this, location, folder.name)
             if (writer == null) {
                 localFilesUi.reportError("无法创建目标文件夹")
@@ -1429,6 +1473,9 @@ class MainActivity : ComponentActivity() {
                 size = item.size,
                 openOutput = {
                     LocalFileAccess.createOutput(this, location, item.name)?.let { output ->
+                        lastDownloadOpenUri = output.openUri
+                        lastDownloadOpenMime = output.mime
+                        lastDownloadWasFolder = false
                         DownloadTarget(
                             stream = output.stream,
                             abort = output.delete,
@@ -1442,6 +1489,59 @@ class MainActivity : ComponentActivity() {
         filesUi.tab = FilesTab.QUEUE
         val started = client.downloadFiles(sources)
         if (!started) filesUi.error = client.fileState.error ?: "无法开始下载"
+    }
+
+    private fun openTransferRecord() {
+        val client = sessionController ?: return
+        val transfer = client.fileState.transfer ?: return
+        filesUi.error = null
+        when {
+            transfer.status != TransferStatus.COMPLETED -> {
+                filesUi.error = "传输尚未完成"
+                return
+            }
+
+            transfer.kind != TransferKind.DOWNLOAD -> {
+                filesUi.error = "上传记录没有本地文件"
+                return
+            }
+
+            lastDownloadWasFolder -> {
+                filesUi.error = "文件夹已保存到 Download/DuoRemote"
+                return
+            }
+
+            lastDownloadOpenUri == null -> {
+                filesUi.error = "文件保存在应用目录，暂不支持直接打开"
+                return
+            }
+        }
+        val openUri = lastDownloadOpenUri ?: return
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                Uri.parse(openUri),
+                lastDownloadOpenMime ?: "application/octet-stream",
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val options = ActivityOptions.makeBasic()
+        presentation?.display?.let { options.setLaunchDisplayId(it.displayId) }
+        runCatching { startActivity(intent, options.toBundle()) }
+            .onFailure { filesUi.error = "没有可打开此文件的应用" }
+    }
+
+    private fun deleteTransferRecord() {
+        val client = sessionController ?: return
+        val transfer = client.fileState.transfer ?: return
+        val active = transfer.status == TransferStatus.PREPARING ||
+            transfer.status == TransferStatus.TRANSFERRING ||
+            transfer.status == TransferStatus.WAITING
+        if (active) client.cancelFileTransfer()
+        client.clearFileTransferRecord()
+        lastDownloadOpenUri = null
+        lastDownloadOpenMime = null
+        lastDownloadWasFolder = false
+        filesUi.queueIndex = 0
     }
 
     private fun rememberRecentDevice(id: String) {
@@ -1460,6 +1560,8 @@ class MainActivity : ComponentActivity() {
         rememberRecentDevice(device.id)
         activeDeviceId = device.id
         activeDeviceName = device.name
+        fileOnlySession = false
+        pendingFilesDeviceId = null
         route = AppRoute.Home
         showHelp = false
         streamingUi.resetForNewSession()
@@ -1470,10 +1572,33 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * File transfer must not request desktop capture: the host would engage its privacy screen
+     * and block the local user. CT_FILETRANSFER keeps the data channels while capture stays off.
+     */
+    private fun connectForFiles(device: DemoDevice) {
+        rememberRecentDevice(device.id)
+        activeDeviceId = device.id
+        activeDeviceName = device.name
+        fileOnlySession = true
+        pendingFilesDeviceId = device.id
+        shellNotice = "正在连接 ${device.name}…"
+        route = AppRoute.Home
+        showHelp = false
+        streamingUi.resetForNewSession()
+        controlCenter.close()
+        sessionController?.connect(
+            device.id,
+            memberState.effective(duoSettings).toConnectOptions(fileTransfer = true),
+        )
+    }
+
     private fun disconnectSession() {
         sessionController?.disconnect()
         activeDeviceId = null
         activeDeviceName = null
+        fileOnlySession = false
+        pendingFilesDeviceId = null
         route = AppRoute.Home
         settingsReturnRoute = AppRoute.Home
         filesReturnRoute = AppRoute.Home
@@ -1488,7 +1613,7 @@ class MainActivity : ComponentActivity() {
         val id = activeDeviceId ?: return
         sessionController?.connect(
             id,
-            memberState.effective(duoSettings).toConnectOptions(),
+            memberState.effective(duoSettings).toConnectOptions(fileTransfer = fileOnlySession),
         )
     }
 
@@ -1598,12 +1723,13 @@ class MainActivity : ComponentActivity() {
                 true
             }
 
-            KeyEvent.KEYCODE_BUTTON_X -> {
+            // Secondary hint (top button) is ButtonY, action hint (left) is ButtonX.
+            KeyEvent.KEYCODE_BUTTON_Y -> {
                 beginDeviceAction(DeviceManageAction.RENAME)
                 true
             }
 
-            KeyEvent.KEYCODE_BUTTON_Y -> {
+            KeyEvent.KEYCODE_BUTTON_X -> {
                 beginDeviceAction(DeviceManageAction.REBOOT)
                 true
             }
@@ -1964,21 +2090,22 @@ class MainActivity : ComponentActivity() {
                 DeviceManageOverlay(
                     device = managed,
                     ui = deviceManage,
-                    filesAvailable = sessionController?.videoTrack != null &&
-                        activeDeviceId == managed.id,
+                    filesAvailable = activeDeviceId == managed.id &&
+                        (sessionController?.protocolReady == true ||
+                            sessionController?.videoTrack != null),
                     onBeginAction = ::beginDeviceAction,
                     onConfirm = ::confirmDeviceAction,
                     onCancelAction = deviceManage::cancelAction,
                     onFiles = {
                         deviceManageOpen = false
-                        if (sessionController?.videoTrack != null &&
-                            activeDeviceId == managed.id
+                        val client = sessionController
+                        if (activeDeviceId == managed.id &&
+                            client?.protocolReady == true &&
+                            client.stage != SessionStage.FAILED
                         ) {
                             openFiles()
                         } else {
-                            pendingFilesDeviceId = managed.id
-                            shellNotice = "正在连接 ${managed.name}…"
-                            connectSession(managed)
+                            connectForFiles(managed)
                         }
                     },
                     onDismiss = ::closeDeviceManage,
@@ -2089,7 +2216,12 @@ class MainActivity : ComponentActivity() {
 
     private fun openFiles() {
         val client = sessionController ?: return
-        if (client.videoTrack == null || route == AppRoute.Files || duoSettings.viewOnly) return
+        if ((client.videoTrack == null && !client.protocolReady) ||
+            route == AppRoute.Files ||
+            duoSettings.viewOnly
+        ) {
+            return
+        }
         filesReturnRoute = if (route == AppRoute.ControlCenter) AppRoute.ControlCenter else AppRoute.Home
         filesUi.reset()
         localFilesUi.close()
@@ -2099,6 +2231,10 @@ class MainActivity : ComponentActivity() {
 
     private fun closeFiles() {
         localFilesUi.close()
+        if (fileOnlySession) {
+            disconnectSession()
+            return
+        }
         route = filesReturnRoute
         filesReturnRoute = AppRoute.Home
     }
@@ -2344,7 +2480,7 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    private fun DuoSettings.toConnectOptions(): ByteArray {
+    private fun DuoSettings.toConnectOptions(fileTransfer: Boolean = false): ByteArray {
         val width: Int
         val height: Int
         when (resolution) {
@@ -2371,6 +2507,12 @@ class MainActivity : ComponentActivity() {
             quality = qualityValue,
             maxBitrateMbps = bitrateMbps,
             followLocal = resolution == "window",
+            captureType = if (fileTransfer) {
+                ConnectOptions.CAPTURE_FILE_TRANSFER
+            } else {
+                ConnectOptions.CAPTURE_DESKTOP
+            },
+            typeValue = if (fileTransfer) 0 else -1,
         )
     }
 
@@ -2642,22 +2784,28 @@ class MainActivity : ComponentActivity() {
         // hand it to the bottom Compose tree instead of dropping it via shellOwnsInput().
         val bottomOwnsUi = host.layout != HostLayout.SINGLE_TOP && presentation?.isShowing == true
         if (bottomOwnsUi) {
-            // Shell pages are plain Compose clickables; Compose activates them from
-            // DPAD_CENTER/Enter. Pads differ: some send BUTTON_A, some send DPAD_CENTER (the Duo
-            // also synthesizes it as a ghost), so both funnel through one debounced confirm.
-            if (shellOwnsInput()) {
-                if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A ||
-                    event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER
-                ) {
-                    if (event.action == KeyEvent.ACTION_UP) shellConfirm()
+            // The file page draws its own focus rings and scrolls itself; letting Compose also
+            // see the pad makes its hidden internal focus scroll the list while the rail ring
+            // moves. Keep pad keys away from Compose on that route only.
+            val filePageOwnsPad = route == AppRoute.Files && isFilesPadKey(event.keyCode)
+            if (!filePageOwnsPad) {
+                // Shell pages are plain Compose clickables; Compose activates them from
+                // DPAD_CENTER/Enter. Pads differ: some send BUTTON_A, some send DPAD_CENTER (the Duo
+                // also synthesizes it as a ghost), so both funnel through one debounced confirm.
+                if (shellOwnsInput()) {
+                    if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A ||
+                        event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                    ) {
+                        if (event.action == KeyEvent.ACTION_UP) shellConfirm()
+                        return true
+                    }
+                }
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
+                    if (presentation?.dispatchToContent(event) == true) return true
                     return true
                 }
-            }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
                 if (presentation?.dispatchToContent(event) == true) return true
-                return true
             }
-            if (presentation?.dispatchToContent(event) == true) return true
         }
         if (hasKey && hasToken && !shellOwnsInput()) {
             val handled = when (route) {
@@ -2937,6 +3085,14 @@ class MainActivity : ComponentActivity() {
             code == KeyEvent.KEYCODE_BUTTON_L2 ||
             code == KeyEvent.KEYCODE_BUTTON_R2
 
+    /** Keys the file page/local picker consume itself; Compose must not scroll or focus on them. */
+    private fun isFilesPadKey(code: Int): Boolean =
+        isPadKey(code) ||
+            code == KeyEvent.KEYCODE_DPAD_CENTER ||
+            code == KeyEvent.KEYCODE_ENTER ||
+            code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            code == KeyEvent.KEYCODE_BACK
+
     private fun openSystemIme() {
         streamingUi.tab = ToolTab.KEYBOARD
         streamingUi.imeMode = ImeMode.SYSTEM
@@ -2956,13 +3112,14 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
+        // Positions stay fixed like BiliDuo: left = action/refresh, top = account.
         if (code == KeyEvent.KEYCODE_BUTTON_X) {
-            openAccount()
+            refreshDevices()
             return true
         }
 
         if (code == KeyEvent.KEYCODE_BUTTON_Y) {
-            refreshDevices()
+            openAccount()
             return true
         }
 
@@ -3180,7 +3337,9 @@ class MainActivity : ComponentActivity() {
         )
         val pending = controlCenter.pendingCount(duoSettings)
         return when (event.keyCode) {
-            KeyEvent.KEYCODE_BUTTON_X -> {
+            // Labels come from the style (X/Y); handlers stay on physical positions:
+            // ButtonY = top face button (secondary), ButtonX = left face button (action).
+            KeyEvent.KEYCODE_BUTTON_Y -> {
                 if (pending > 0) {
                     applyControlCenter()
                     true
@@ -3189,7 +3348,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            KeyEvent.KEYCODE_BUTTON_Y -> {
+            KeyEvent.KEYCODE_BUTTON_X -> {
                 if (pending > 0) {
                     cancelControlCenter()
                     true
@@ -3260,7 +3419,7 @@ class MainActivity : ComponentActivity() {
         if (event.action != KeyEvent.ACTION_UP) return isPadKey(event.keyCode)
         if (filesUi.pathEditorOpen) {
             return when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_B,
+                KeyEvent.KEYCODE_BUTTON_A,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER,
                 KeyEvent.KEYCODE_DPAD_CENTER,
@@ -3269,7 +3428,7 @@ class MainActivity : ComponentActivity() {
                     true
                 }
 
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BACK -> {
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
                     filesUi.closePathEditor()
                     true
                 }
@@ -3278,28 +3437,314 @@ class MainActivity : ComponentActivity() {
             }
         }
         filesUi.error = null
-        if (filesUi.tab == FilesTab.QUEUE) {
-            return when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_X -> {
-                    client.cancelFileTransfer()
+        val parent = client.fileState.parentPath()
+        val entries = client.fileState.entries
+        val selected = entries.getOrNull(filesUi.index)
+        val railItems = filesRailItems(client.fileState.drives)
+
+        fun openRemote(path: String) {
+            client.listFiles(path)
+            filesUi.select(0)
+        }
+
+        fun downloadSelected() {
+            when {
+                filesUi.markedEntries.isNotEmpty() -> openLocalDownload(filesUi.markedEntries)
+                selected == null -> filesUi.error = "请选择一个文件"
+                selected.isDirectory -> openLocalFolderDownload(selected)
+                else -> openLocalDownload(listOf(selected))
+            }
+        }
+
+        fun toggleMark() {
+            when {
+                selected == null -> filesUi.error = "请选择一个文件"
+                selected.isDirectory -> filesUi.error = "只能多选文件"
+                else -> filesUi.toggleMarked(selected)
+            }
+        }
+
+        fun runRail(item: FilesRailItem) {
+            when (item) {
+                is FilesRailItem.Drive -> openRemote(item.path)
+                FilesRailItem.Local -> openLocalUpload()
+                FilesRailItem.Path -> filesUi.openPathEditor(client.fileState.path)
+            }
+        }
+
+        fun switchTab(tab: FilesTab) {
+            filesUi.tab = tab
+            filesUi.tabCursor = if (tab == FilesTab.BROWSE) 0 else 1
+            filesUi.actionIndex = 0
+            if (tab == FilesTab.QUEUE) filesUi.queueIndex = 0
+        }
+
+        fun actionCount(): Int = if (filesUi.tab == FilesTab.QUEUE) {
+            if (client.fileState.transfer == null) 0 else 2
+        } else {
+            filesDetailActions(selected).size
+        }
+
+        fun runAction(index: Int) {
+            if (filesUi.tab == FilesTab.QUEUE) {
+                when (index) {
+                    0 -> openTransferRecord()
+                    1 -> deleteTransferRecord()
+                }
+                return
+            }
+            when (filesDetailActions(selected).getOrNull(index)) {
+                FilesDetailAction.OPEN -> when {
+                    selected == null -> client.listFiles(client.fileState.path)
+                    selected.isDirectory -> openRemote(
+                        selected.fullPath.ifBlank {
+                            FileTransferState.childOf(client.fileState.path, selected.name)
+                        },
+                    )
+
+                    else -> Unit
+                }
+
+                FilesDetailAction.DOWNLOAD -> downloadSelected()
+                FilesDetailAction.MARK -> toggleMark()
+                FilesDetailAction.UPLOAD -> openLocalUpload()
+                null -> Unit
+            }
+        }
+
+        fun refreshCurrent() {
+            client.listFiles(client.fileState.path)
+            filesUi.select(0)
+        }
+
+        // Multi-select is the only action that keeps its own button; everything else runs with
+        // confirm from the focus ring. L1/R1 remain optional accelerators for the tab row.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_X &&
+            filesUi.tab == FilesTab.BROWSE &&
+            filesUi.region == FilesRegion.LIST
+        ) {
+            toggleMark()
+            return true
+        }
+
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1 ||
+            event.keyCode == KeyEvent.KEYCODE_BUTTON_R1
+        ) {
+            switchTab(if (filesUi.tab == FilesTab.BROWSE) FilesTab.QUEUE else FilesTab.BROWSE)
+            filesUi.region = FilesRegion.TABS
+            return true
+        }
+
+        fun isConfirm(key: Int): Boolean = key == KeyEvent.KEYCODE_BUTTON_A ||
+            key == KeyEvent.KEYCODE_DPAD_CENTER ||
+            key == KeyEvent.KEYCODE_ENTER ||
+            key == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+        fun isBack(key: Int): Boolean = key == KeyEvent.KEYCODE_BUTTON_B ||
+            key == KeyEvent.KEYCODE_BACK
+
+        when (filesUi.region) {
+            FilesRegion.RAIL -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    filesUi.clampRail(client.fileState.drives)
+                    filesUi.moveRail(-1, client.fileState.drives)
                     true
                 }
 
-                KeyEvent.KEYCODE_BUTTON_A,
-                KeyEvent.KEYCODE_BUTTON_B,
-                KeyEvent.KEYCODE_BACK,
-                -> {
-                    filesUi.tab = FilesTab.BROWSE
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    filesUi.clampRail(client.fileState.drives)
+                    filesUi.moveRail(1, client.fileState.drives)
                     true
                 }
 
-                KeyEvent.KEYCODE_BUTTON_L1 -> {
-                    filesUi.moveTab(-1)
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    filesUi.region = FilesRegion.LIST
                     true
                 }
 
-                KeyEvent.KEYCODE_BUTTON_R1 -> {
-                    filesUi.moveTab(1)
+                isConfirm(event.keyCode) -> {
+                    filesUi.clampRail(client.fileState.drives)
+                    runRail(railItems[filesUi.railIndex])
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    if (parent != null) openRemote(parent) else closeFiles()
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
+            }
+
+            FilesRegion.TABS -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    filesUi.moveTabCursor(-1)
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    filesUi.moveTabCursor(1)
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    filesUi.region = FilesRegion.PATH
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    when (filesUi.tabCursor) {
+                        0 -> switchTab(FilesTab.BROWSE)
+                        1 -> switchTab(FilesTab.QUEUE)
+                        else -> refreshCurrent()
+                    }
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    filesUi.region = FilesRegion.LIST
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
+            }
+
+            FilesRegion.PATH -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    filesUi.region = FilesRegion.TABS
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    filesUi.region = FilesRegion.LIST
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    filesUi.openPathEditor(client.fileState.path)
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    filesUi.region = FilesRegion.LIST
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
+            }
+
+            FilesRegion.LIST -> when {
+                filesUi.tab == FilesTab.QUEUE -> when {
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                        filesUi.region = FilesRegion.PATH
+                        true
+                    }
+
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> true
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        filesUi.region = FilesRegion.RAIL
+                        true
+                    }
+
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (actionCount() > 0) {
+                            filesUi.actionIndex = 0
+                            filesUi.region = FilesRegion.ACTIONS
+                        }
+                        true
+                    }
+
+                    isConfirm(event.keyCode) -> {
+                        if (client.fileState.transfer != null) openTransferRecord()
+                        true
+                    }
+
+                    isBack(event.keyCode) -> {
+                        switchTab(FilesTab.BROWSE)
+                        filesUi.region = FilesRegion.LIST
+                        true
+                    }
+
+                    else -> isPadKey(event.keyCode)
+                }
+
+                else -> when {
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (filesUi.index > 0) filesUi.index -= 1
+                        else filesUi.region = FilesRegion.PATH
+                        true
+                    }
+
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (filesUi.index < entries.lastIndex) filesUi.index += 1
+                        true
+                    }
+
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        filesUi.region = FilesRegion.RAIL
+                        true
+                    }
+
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (actionCount() > 0) {
+                            filesUi.actionIndex = 0
+                            filesUi.region = FilesRegion.ACTIONS
+                        }
+                        true
+                    }
+
+                    isConfirm(event.keyCode) -> {
+                        when {
+                            selected == null -> filesUi.error = "请选择一个文件"
+                            selected.isDirectory -> openRemote(
+                                selected.fullPath.ifBlank {
+                                    FileTransferState.childOf(client.fileState.path, selected.name)
+                                },
+                            )
+
+                            else -> {
+                                filesUi.actionIndex = 0
+                                filesUi.region = FilesRegion.ACTIONS
+                            }
+                        }
+                        true
+                    }
+
+                    isBack(event.keyCode) -> {
+                        if (parent != null) openRemote(parent) else closeFiles()
+                        true
+                    }
+
+                    else -> isPadKey(event.keyCode)
+                }
+            }
+
+            FilesRegion.ACTIONS -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    filesUi.clampAction(actionCount())
+                    filesUi.moveAction(-1, actionCount())
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    filesUi.clampAction(actionCount())
+                    filesUi.moveAction(1, actionCount())
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    filesUi.region = FilesRegion.LIST
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    filesUi.clampAction(actionCount())
+                    runAction(filesUi.actionIndex)
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    filesUi.region = FilesRegion.LIST
                     true
                 }
 
@@ -3307,104 +3752,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val entries = client.fileState.entries
-        return when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                filesUi.moveIndex(-1, entries.size)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                filesUi.moveIndex(1, entries.size)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                client.fileState.parentPath()?.let {
-                    client.listFiles(it)
-                    filesUi.select(0)
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_BUTTON_A,
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER,
-            -> {
-                val entry = entries.getOrNull(filesUi.index)
-                when {
-                    entry == null -> filesUi.error = "请选择一个文件"
-                    entry.isDirectory -> {
-                        client.listFiles(
-                            entry.fullPath.ifBlank {
-                                FileTransferState.childOf(client.fileState.path, entry.name)
-                            },
-                        )
-                        filesUi.select(0)
-                    }
-
-                    else -> openLocalDownload(
-                        filesUi.markedEntries.ifEmpty { listOf(entry) },
-                    )
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                val parent = client.fileState.parentPath()
-                if (parent != null) {
-                    client.listFiles(parent)
-                    filesUi.select(0)
-                } else {
-                    closeFiles()
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_X -> {
-                openLocalUpload()
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                val entry = entries.getOrNull(filesUi.index)
-                when {
-                    filesUi.markedEntries.isNotEmpty() -> openLocalDownload(filesUi.markedEntries)
-                    entry == null -> filesUi.error = "请选择一个文件"
-                    entry.isDirectory -> openLocalFolderDownload(entry)
-                    else -> openLocalDownload(listOf(entry))
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_L2 -> {
-                val entry = entries.getOrNull(filesUi.index)
-                when {
-                    entry == null -> filesUi.error = "请选择一个文件"
-                    entry.isDirectory -> filesUi.error = "只能多选文件"
-                    else -> filesUi.toggleMarked(entry)
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_R2 -> {
-                filesUi.openPathEditor(client.fileState.path)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_L1 -> {
-                filesUi.moveTab(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_R1 -> {
-                filesUi.moveTab(1)
-                true
-            }
-
-            else -> isPadKey(event.keyCode)
-        }
+        return isPadKey(event.keyCode)
     }
 
     private fun confirmFilePath() {
@@ -3425,20 +3773,35 @@ class MainActivity : ComponentActivity() {
         localFilesUi.reportError(null)
         if (localFilesUi.authPrompt) {
             return when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_B,
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_LEFT,
                 -> {
-                    grantLocalFolder()
+                    localFilesUi.moveAuthChoice(-1)
                     true
                 }
 
-                KeyEvent.KEYCODE_BUTTON_X -> {
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                -> {
+                    localFilesUi.moveAuthChoice(1)
+                    true
+                }
+
+                KeyEvent.KEYCODE_BUTTON_A,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                -> {
+                    if (localFilesUi.authChoice == 0) grantLocalFolder() else showAppRoot()
+                    true
+                }
+
+                // Secondary hint is the top face button (printed X / Y).
+                KeyEvent.KEYCODE_BUTTON_Y -> {
                     showAppRoot()
                     true
                 }
 
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BACK -> {
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
                     localFilesUi.close()
                     true
                 }
@@ -3446,71 +3809,216 @@ class MainActivity : ComponentActivity() {
                 else -> isPadKey(event.keyCode)
             }
         }
-        val entries = localFilesUi.entries
-        return when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                localFilesUi.moveIndex(-1, entries.size)
-                true
-            }
 
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                localFilesUi.moveIndex(1, entries.size)
-                true
-            }
+        val roots = localRootsForMode(localFilesUi.mode)
+        val currentRootIndex = roots.indexOf(localFilesUi.current?.root).coerceAtLeast(0)
 
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                localBack()
-                true
-            }
+        fun activateRoot(index: Int) {
+            val safe = index.coerceIn(0, roots.lastIndex)
+            localFilesUi.region = LocalPickerRegion.RAIL
+            localFilesUi.railIndex = safe
+            selectLocalRoot(roots[safe])
+        }
 
-            KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_BUTTON_B,
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER,
-            -> {
-                val entry = localFilesUi.selected
-                when {
-                    entry != null && entry.isDirectory -> openLocalEntry(entry)
-                    localFilesUi.mode == LocalPickerMode.UPLOAD -> confirmLocalUpload()
-                    else -> confirmLocalDownload()
+        fun primaryAction() {
+            val entry = localFilesUi.selected
+            if (localFilesUi.mode == LocalPickerMode.UPLOAD &&
+                localFilesUi.markedEntries.isEmpty() &&
+                entry?.isDirectory == true
+            ) {
+                uploadLocalFolder(entry)
+            } else {
+                confirmLocalPicker()
+            }
+        }
+
+        fun actionCount(): Int = when {
+            localFilesUi.mode == LocalPickerMode.DOWNLOAD -> 1
+            localFilesUi.selected == null -> 0
+            else -> 2
+        }
+
+        fun runAction(index: Int) {
+            if (localFilesUi.mode == LocalPickerMode.DOWNLOAD) {
+                confirmLocalPicker()
+                return
+            }
+            val entry = localFilesUi.selected ?: return
+            if (entry.isDirectory) {
+                if (index == 0) openLocalEntry(entry) else uploadLocalFolder(entry)
+            } else {
+                if (index == 0) localFilesUi.toggleMarked(entry) else primaryAction()
+            }
+        }
+
+        fun isConfirm(key: Int): Boolean = key == KeyEvent.KEYCODE_BUTTON_A ||
+            key == KeyEvent.KEYCODE_DPAD_CENTER ||
+            key == KeyEvent.KEYCODE_ENTER
+
+        fun isBack(key: Int): Boolean = key == KeyEvent.KEYCODE_BUTTON_B ||
+            key == KeyEvent.KEYCODE_BACK
+
+        // Multi-select is the only function with its own button; everything else uses the ring.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_X &&
+            localFilesUi.mode == LocalPickerMode.UPLOAD &&
+            localFilesUi.region == LocalPickerRegion.LIST
+        ) {
+            val entry = localFilesUi.selected
+            if (entry != null && !entry.isDirectory) localFilesUi.toggleMarked(entry)
+            return true
+        }
+
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1 ||
+            event.keyCode == KeyEvent.KEYCODE_BUTTON_R1
+        ) {
+            val step = if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+            activateRoot((currentRootIndex + step + roots.size) % roots.size)
+            return true
+        }
+
+        return when (localFilesUi.region) {
+            LocalPickerRegion.RAIL -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    localFilesUi.clampRail(roots.size)
+                    localFilesUi.moveRail(-1, roots.size)
+                    true
                 }
-                true
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    localFilesUi.clampRail(roots.size)
+                    localFilesUi.moveRail(1, roots.size)
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    localFilesUi.region = LocalPickerRegion.LIST
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    localFilesUi.clampRail(roots.size)
+                    activateRoot(localFilesUi.railIndex)
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    localFilesUi.close()
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
             }
 
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BACK -> {
-                localBack()
-                true
+            LocalPickerRegion.PATH -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    localFilesUi.region = LocalPickerRegion.LIST
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    localFilesUi.region = LocalPickerRegion.RAIL
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (actionCount() > 0) {
+                        localFilesUi.actionIndex = 0
+                        localFilesUi.region = LocalPickerRegion.ACTIONS
+                    }
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    refreshLocal()
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    localFilesUi.region = LocalPickerRegion.LIST
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
             }
 
-            KeyEvent.KEYCODE_BUTTON_X -> {
-                refreshLocal()
-                true
-            }
+            LocalPickerRegion.LIST -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (localFilesUi.index > 0) localFilesUi.select(localFilesUi.index - 1)
+                    else localFilesUi.region = LocalPickerRegion.PATH
+                    true
+                }
 
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                if (localFilesUi.mode == LocalPickerMode.UPLOAD) {
-                    localFilesUi.selected?.let { entry ->
-                        if (entry.isDirectory) {
-                            uploadLocalFolder(entry)
-                        } else {
-                            localFilesUi.toggleMarked(entry)
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (localFilesUi.index < localFilesUi.entries.lastIndex) {
+                        localFilesUi.select(localFilesUi.index + 1)
+                    }
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    localFilesUi.region = LocalPickerRegion.RAIL
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (actionCount() > 0) {
+                        localFilesUi.actionIndex = 0
+                        localFilesUi.region = LocalPickerRegion.ACTIONS
+                    }
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    val entry = localFilesUi.selected
+                    when {
+                        entry?.isDirectory == true -> openLocalEntry(entry)
+                        entry != null -> {
+                            localFilesUi.actionIndex = 0
+                            localFilesUi.region = LocalPickerRegion.ACTIONS
                         }
                     }
-                } else {
-                    refreshLocal()
+                    true
                 }
-                true
+
+                isBack(event.keyCode) -> {
+                    localBack()
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
             }
 
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> {
-                when (localFilesUi.current?.root ?: LocalRootKind.APP) {
-                    LocalRootKind.APP -> showAuthorizedRoot()
-                    LocalRootKind.AUTHORIZED -> showAppRoot()
+            LocalPickerRegion.ACTIONS -> when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    localFilesUi.clampAction(actionCount())
+                    localFilesUi.moveAction(-1, actionCount())
+                    true
                 }
-                true
-            }
 
-            else -> isPadKey(event.keyCode)
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    localFilesUi.clampAction(actionCount())
+                    localFilesUi.moveAction(1, actionCount())
+                    true
+                }
+
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    localFilesUi.region = LocalPickerRegion.LIST
+                    true
+                }
+
+                isConfirm(event.keyCode) -> {
+                    localFilesUi.clampAction(actionCount())
+                    runAction(localFilesUi.actionIndex)
+                    true
+                }
+
+                isBack(event.keyCode) -> {
+                    localFilesUi.region = LocalPickerRegion.LIST
+                    true
+                }
+
+                else -> isPadKey(event.keyCode)
+            }
         }
     }
 
@@ -3555,12 +4063,13 @@ class MainActivity : ComponentActivity() {
                 true
             }
 
-            KeyEvent.KEYCODE_BUTTON_Y -> {
+            // Refresh is the left (action) hint; SMS/QR toggle is the top (secondary) hint.
+            KeyEvent.KEYCODE_BUTTON_X -> {
                 if (controller.mode == LoginMode.QR) controller.refreshQr()
                 true
             }
 
-            KeyEvent.KEYCODE_BUTTON_X -> {
+            KeyEvent.KEYCODE_BUTTON_Y -> {
                 controller.toggleMode()
                 true
             }

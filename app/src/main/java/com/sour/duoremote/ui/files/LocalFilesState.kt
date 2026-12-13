@@ -6,7 +6,17 @@ import androidx.compose.runtime.setValue
 
 enum class LocalPickerMode { UPLOAD, DOWNLOAD }
 
-enum class LocalRootKind { APP, AUTHORIZED }
+enum class LocalRootKind { APP, AUTHORIZED, DOWNLOADS }
+
+/** Local picker focus zones; every action is reachable with the D-pad and confirm. */
+enum class LocalPickerRegion { RAIL, PATH, LIST, ACTIONS }
+
+fun localRootsForMode(mode: LocalPickerMode): List<LocalRootKind> =
+    if (mode == LocalPickerMode.DOWNLOAD) {
+        listOf(LocalRootKind.DOWNLOADS, LocalRootKind.APP, LocalRootKind.AUTHORIZED)
+    } else {
+        listOf(LocalRootKind.APP, LocalRootKind.AUTHORIZED)
+    }
 
 /**
  * One entry in the in-app local browser.
@@ -62,6 +72,10 @@ class LocalFilesUiState {
         private set
     var index by mutableStateOf(0)
         private set
+    var region by mutableStateOf(LocalPickerRegion.LIST)
+    var railIndex by mutableStateOf(0)
+    /** Index into the right-hand action list while [region] is ACTIONS. */
+    var actionIndex by mutableStateOf(0)
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -77,6 +91,9 @@ class LocalFilesUiState {
     var treeAvailable by mutableStateOf(false)
         private set
     var authPrompt by mutableStateOf(false)
+        private set
+    /** 0 = grant a folder, 1 = use the app directory; drives the visible focus ring. */
+    var authChoice by mutableStateOf(0)
         private set
 
     /** Incremented on every navigation/load so a slow tree listing cannot replace a newer one. */
@@ -116,6 +133,10 @@ class LocalFilesUiState {
         error = null
         notice = null
         authPrompt = false
+        authChoice = 0
+        region = LocalPickerRegion.LIST
+        actionIndex = 0
+        railIndex = 0
         loadToken++
     }
 
@@ -127,10 +148,12 @@ class LocalFilesUiState {
         stack = listOf(location)
         entries = emptyList()
         index = 0
+        railIndex = localRootsForMode(mode).indexOf(location.root).coerceAtLeast(0)
         loading = true
         error = null
         notice = null
         authPrompt = false
+        authChoice = 0
         loadToken++
     }
 
@@ -142,6 +165,7 @@ class LocalFilesUiState {
         error = null
         notice = null
         authPrompt = false
+        authChoice = 0
         loadToken++
     }
 
@@ -155,6 +179,7 @@ class LocalFilesUiState {
         error = null
         notice = null
         authPrompt = false
+        authChoice = 0
         loadToken++
         return stack.lastOrNull()
     }
@@ -177,7 +202,12 @@ class LocalFilesUiState {
         error = null
         notice = message
         authPrompt = true
+        authChoice = 0
         loadToken++
+    }
+
+    fun moveAuthChoice(delta: Int) {
+        authChoice = if (authChoice + delta < 0) 1 else if (authChoice + delta > 1) 0 else authChoice + delta
     }
 
     fun loaded(token: Int, location: LocalLocation, list: List<LocalEntry>) {
@@ -212,6 +242,30 @@ class LocalFilesUiState {
         index = index.coerceIn(0, maxOf(0, count - 1))
     }
 
+    fun clampRail(count: Int) {
+        railIndex = railIndex.coerceIn(0, maxOf(0, count - 1))
+    }
+
+    fun moveRail(delta: Int, count: Int) {
+        if (count <= 0) {
+            railIndex = 0
+            return
+        }
+        railIndex = (railIndex + delta + count) % count
+    }
+
+    fun clampAction(count: Int) {
+        actionIndex = actionIndex.coerceIn(0, maxOf(0, count - 1))
+    }
+
+    fun moveAction(delta: Int, count: Int) {
+        if (count <= 0) {
+            actionIndex = 0
+            return
+        }
+        actionIndex = (actionIndex + delta + count) % count
+    }
+
     fun reportError(message: String?) {
         error = message
     }
@@ -230,6 +284,9 @@ class LocalFilesUiState {
         error = null
         notice = null
         authPrompt = false
+        authChoice = 0
+        region = LocalPickerRegion.LIST
+        actionIndex = 0
         remoteDir = ""
         pendingDownloads = emptyList()
         loadToken++

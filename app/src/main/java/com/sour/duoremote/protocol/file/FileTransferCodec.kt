@@ -140,6 +140,7 @@ object FileTransferCodec {
 
     const val FILE_TRANSFER_ERROR_OK = 1
     const val FILE_TRANSFER_ERROR_CANCELED = 7
+    const val FILE_TRANSFER_ERROR_FILE_NOT_FOUND = 9
 
     sealed interface Incoming {
         data class Action(

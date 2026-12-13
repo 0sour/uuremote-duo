@@ -12,6 +12,31 @@ enum class FilesTab(val label: String) {
     QUEUE("队列"),
 }
 
+/** Directional focus zones; every action is reachable with the D-pad and confirm. */
+enum class FilesRegion {
+    RAIL,
+    TABS,
+    PATH,
+    LIST,
+    ACTIONS,
+}
+
+/**
+ * Focusable destinations in the left rail, top to bottom. Tabs live above the list.
+ * Drives are fixed buttons and never mirror the current folder path; going up is B/back.
+ */
+sealed interface FilesRailItem {
+    data class Drive(val path: String) : FilesRailItem
+    data object Local : FilesRailItem
+    data object Path : FilesRailItem
+}
+
+fun filesRailItems(drives: List<String>): List<FilesRailItem> = buildList {
+    drives.forEach { add(FilesRailItem.Drive(it)) }
+    add(FilesRailItem.Local)
+    add(FilesRailItem.Path)
+}
+
 /**
  * Activity-scoped focus/tab state for the file page. The remote listing and transfer progress
  * live in [com.sour.duoremote.session.FileTransferState]; only presentation state lives here so
@@ -20,6 +45,13 @@ enum class FilesTab(val label: String) {
 class FilesUiState {
     var tab by mutableStateOf(FilesTab.BROWSE)
     var index by mutableStateOf(0)
+    var region by mutableStateOf(FilesRegion.LIST)
+    var railIndex by mutableStateOf(0)
+    /** 0 = browse tab, 1 = queue tab, 2 = refresh; only used while [region] is TABS. */
+    var tabCursor by mutableStateOf(0)
+    /** Index into the right-hand action list while [region] is ACTIONS. */
+    var actionIndex by mutableStateOf(0)
+    var queueIndex by mutableStateOf(0)
     var error by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
     var pathEditorOpen by mutableStateOf(false)
@@ -53,6 +85,11 @@ class FilesUiState {
     fun reset() {
         tab = FilesTab.BROWSE
         index = 0
+        region = FilesRegion.LIST
+        railIndex = 0
+        tabCursor = 0
+        actionIndex = 0
+        queueIndex = 0
         error = null
         notice = null
         pathEditorOpen = false
@@ -64,14 +101,6 @@ class FilesUiState {
         if (index >= 0) this.index = index
     }
 
-    fun moveIndex(delta: Int, count: Int) {
-        if (count <= 0) {
-            index = 0
-            return
-        }
-        index = (index + delta + count) % count
-    }
-
     fun moveTab(delta: Int) {
         val values = FilesTab.entries
         tab = values[(tab.ordinal + delta + values.size) % values.size]
@@ -80,6 +109,60 @@ class FilesUiState {
     fun clamp(count: Int) {
         index = index.coerceIn(0, maxOf(0, count - 1))
     }
+
+    /** Keeps the rail cursor valid when the drive list changes. */
+    fun clampRail(drives: List<String>) {
+        railIndex = railIndex.coerceIn(0, filesRailItems(drives).lastIndex)
+    }
+
+    fun moveRail(delta: Int, drives: List<String>) {
+        val count = filesRailItems(drives).size
+        railIndex = (railIndex + delta + count) % count
+    }
+
+    fun clampQueue(count: Int) {
+        queueIndex = queueIndex.coerceIn(0, maxOf(0, count - 1))
+    }
+
+    /** Three tab-row targets: browse, queue, refresh. */
+    fun moveTabCursor(delta: Int) {
+        tabCursor = (tabCursor + delta + 3) % 3
+    }
+
+    fun clampAction(count: Int) {
+        actionIndex = actionIndex.coerceIn(0, maxOf(0, count - 1))
+    }
+
+    fun moveAction(delta: Int, count: Int) {
+        if (count <= 0) {
+            actionIndex = 0
+            return
+        }
+        actionIndex = (actionIndex + delta + count) % count
+    }
+}
+
+/** Right-hand detail actions, triggered by their shortcut keys or touch. */
+enum class FilesDetailAction {
+    OPEN,
+    DOWNLOAD,
+    MARK,
+    UPLOAD,
+}
+
+fun filesDetailActions(selected: FileEntry?): List<FilesDetailAction> = when {
+    selected == null -> listOf(FilesDetailAction.UPLOAD)
+    selected.isDirectory -> listOf(
+        FilesDetailAction.OPEN,
+        FilesDetailAction.DOWNLOAD,
+        FilesDetailAction.UPLOAD,
+    )
+
+    else -> listOf(
+        FilesDetailAction.DOWNLOAD,
+        FilesDetailAction.MARK,
+        FilesDetailAction.UPLOAD,
+    )
 }
 
 private val drivePrefix = Regex("""^[A-Za-z]:""")
