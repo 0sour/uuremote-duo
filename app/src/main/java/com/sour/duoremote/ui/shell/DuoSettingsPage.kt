@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Monitor
@@ -35,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +50,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sour.duoremote.data.DuoSettings
@@ -57,9 +61,11 @@ import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.settings.SettingChoice
 import com.sour.duoremote.ui.settings.SettingRow
 import com.sour.duoremote.ui.settings.SettingsCategory
 import com.sour.duoremote.ui.settings.settingsRows
+import kotlinx.coroutines.delay
 
 data class DuoSettingsTop(
     val label: String,
@@ -107,6 +113,7 @@ fun DuoSettingsPage(
     val category = SettingsCategory.entries[categoryIndex.coerceIn(0, SettingsCategory.entries.lastIndex)]
     var confirmReset by remember { mutableStateOf(false) }
     var lockedFeature by remember { mutableStateOf<String?>(null) }
+    var pickerRow by remember { mutableStateOf<SettingRow?>(null) }
     val optionEntryFocus = remember { FocusRequester() }
     val categoryFocus = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
@@ -128,6 +135,7 @@ fun DuoSettingsPage(
 
     BackHandler {
         when {
+            pickerRow != null -> pickerRow = null
             lockedFeature != null -> lockedFeature = null
             confirmReset -> confirmReset = false
             else -> onBack()
@@ -138,8 +146,20 @@ fun DuoSettingsPage(
         modifier
             .fillMaxSize()
             .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && pickerRow != null) {
+                    // The picker requests focus on its first frame. Until that request
+                    // lands, swallow navigation here so the page ring cannot flash or
+                    // move behind the dialog.
+                    when (event.key) {
+                        Key.DirectionUp, Key.DirectionDown,
+                        Key.DirectionLeft, Key.DirectionRight,
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA
+                        -> return@onPreviewKeyEvent true
+                    }
+                }
                 if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonB) {
                     when {
+                        pickerRow != null -> pickerRow = null
                         lockedFeature != null -> lockedFeature = null
                         confirmReset -> confirmReset = false
                         else -> onBack()
@@ -165,6 +185,9 @@ fun DuoSettingsPage(
                         .padding(vertical = 2.dp),
                     cornerRadius = 8.dp,
                     focusRequester = if (index == 0) entryFocus else categoryFocus[entry],
+                    // A ring outside the pill reads larger than the old inset ring, matching
+                    // the device filters.
+                    outerRing = true,
                     extraFocusProperties = {
                         // Always enter at the top option instead of the row that happens to
                         // share this category's vertical position.
@@ -252,12 +275,6 @@ fun DuoSettingsPage(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (member.known) {
-                            DuoChip(
-                                member.label,
-                                if (member.isVip) LumaColors.Vip else LumaColors.Accent,
-                            )
-                        }
                     }
                     if (cat == SettingsCategory.PICTURE && member.known) {
                         val effective = member.effective(settings)
@@ -296,7 +313,7 @@ fun DuoSettingsPage(
                     ) {
                         val firstSelectable = catRows.indexOfFirst { it.enabled }
                         val upToCategory = if (cat == SettingsCategory.PICTURE) {
-                            entryFocus
+                            entryFocus ?: categoryFocus[cat]
                         } else {
                             categoryFocus[cat]
                         }
@@ -304,12 +321,13 @@ fun DuoSettingsPage(
                             val isEntry = cat == category && rowIndex == firstSelectable
                             SettingRowView(
                                 row = row,
-                                settings = settings,
                                 member = member,
-                                onSettingsChange = onSettingsChange,
-                                onLocked = { lockedFeature = it },
+                                onPick = { pickerRow = it },
                                 focusRequester = if (isEntry) optionEntryFocus else null,
                                 upFocus = if (isEntry) upToCategory else null,
+                                // Left always returns to the category tab shown on screen,
+                                // instead of letting spatial search pick a neighbour.
+                                leftFocus = upToCategory,
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -395,73 +413,178 @@ fun DuoSettingsPage(
             }
         }
     }
+
+    val picker = pickerRow
+    if (picker != null) {
+        val choices = picker.choices.orEmpty()
+        val choiceFocus = remember(picker) { List(choices.size) { FocusRequester() } }
+        val initialIndex = choices.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
+        val view = LocalView.current
+        // Opening the picker grabs focus on the first frame; a direction key pressed at
+        // the same time as Confirm can still land just after that and move the highlight.
+        // Ignore navigation for a short settle window so the first visible state is stable.
+        val openedAt = remember(picker) { android.os.SystemClock.uptimeMillis() }
+        LaunchedEffect(picker) {
+            withFrameNanos { }
+            runCatching { view.requestFocus() }
+            runCatching { choiceFocus.getOrNull(initialIndex)?.requestFocus() }
+            delay(80)
+            runCatching { choiceFocus.getOrNull(initialIndex)?.requestFocus() }
+        }
+        DuoOverlay(onDismiss = { pickerRow = null }) {
+            Column(
+                Modifier.onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                        val navigating = event.key == Key.DirectionUp ||
+                            event.key == Key.DirectionDown ||
+                            event.key == Key.DirectionLeft ||
+                            event.key == Key.DirectionRight
+                        if (navigating &&
+                            android.os.SystemClock.uptimeMillis() - openedAt < 120
+                        ) {
+                            return@onPreviewKeyEvent true
+                        }
+                        if (event.key == Key.ButtonB) {
+                            pickerRow = null
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
+                },
+            ) {
+                Text(picker.title, style = LumaType.titleM, color = LumaColors.Text)
+                if (picker.description.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        picker.description,
+                        style = LumaType.micro,
+                        color = LumaColors.Tertiary,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                choices.forEachIndexed { index, choice ->
+                    PickerChoiceRow(
+                        choice = choice,
+                        focusRequester = choiceFocus[index],
+                        upFocus = choiceFocus[if (index == 0) index else index - 1],
+                        downFocus = choiceFocus[if (index == choices.lastIndex) index else index + 1],
+                        onActivate = {
+                            pickerRow = null
+                            if (choice.vip && member.known && !member.isVip) {
+                                lockedFeature = lockedFeatureName(picker.title)
+                            } else {
+                                choice.apply()
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerChoiceRow(
+    choice: SettingChoice,
+    focusRequester: FocusRequester?,
+    upFocus: FocusRequester?,
+    downFocus: FocusRequester?,
+    onActivate: () -> Unit,
+) {
+    LumaFocusable(
+        onClick = onActivate,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .padding(vertical = 2.dp),
+        cornerRadius = 8.dp,
+        focusRequester = focusRequester,
+        outerRing = true,
+        extraFocusProperties = {
+            // Closed loop: the ring can never leave the option list for the settings page
+            // behind the dialog.
+            if (upFocus != null) up = upFocus
+            if (downFocus != null) down = downFocus
+            if (focusRequester != null) {
+                left = focusRequester
+                right = focusRequester
+            }
+        },
+    ) { focused ->
+        val background by animateColorAsState(
+            targetValue = when {
+                // Keep the blue "current value" fill while the ring sits on it, and while
+                // the ring moves away. Replacing it with the focus fill made the current
+                // option flash grey on every focus change.
+                choice.selected -> LumaColors.AccentSoft
+                focused -> LumaColors.Surface3
+                else -> Color.Transparent
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "picker-bg",
+        )
+        Row(
+            Modifier
+                .fillMaxSize()
+                .clip(LumaShapes.control)
+                .background(background)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                choice.label,
+                style = LumaType.bodyM,
+                color = if (choice.selected) LumaColors.Accent else LumaColors.Text,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (choice.vip) {
+                DuoChip("VIP", LumaColors.Vip)
+                Spacer(Modifier.width(6.dp))
+            }
+            // Always reserve the check slot. If it only existed on the selected row, the
+            // trailing mark would push that row's VIP chip left and break the column.
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                if (choice.selected) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "当前",
+                        tint = LumaColors.Accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun lockedFeatureName(title: String): String = when (title) {
+    "帧率" -> "60 / 90 / 144 帧"
+    "画质" -> "原画"
+    "码率上限" -> "自定义码率"
+    else -> title
 }
 
 @Composable
 private fun SettingRowView(
     row: SettingRow,
-    settings: DuoSettings,
     member: MemberState,
-    onSettingsChange: (DuoSettings) -> Unit,
-    onLocked: (String) -> Unit,
+    onPick: (SettingRow) -> Unit,
     focusRequester: FocusRequester? = null,
     upFocus: FocusRequester? = null,
+    leftFocus: FocusRequester? = null,
 ) {
     val requiresReconnect = row.title in setOf("分辨率", "帧率", "画质", "码率上限")
-    val lockedNow = member.known && !member.isVip && when (row.title) {
-        "帧率" -> settings.fps > 30
-        "画质" -> settings.quality == "bluray"
-        "码率上限" -> settings.bitrateMbps > 0
-        else -> false
-    }
+    val hasVipChoice = row.choices?.any { it.vip } == true
+    val selectedVip = row.choices?.any { it.selected && it.vip } == true
+    val lockedNow = selectedVip && member.known && !member.isVip
     val lockLabel = when {
         !member.known || member.isVip -> null
         row.title == "帧率" -> "免费 30"
         row.title == "画质" -> "免费高清"
-        row.title == "码率上限" -> "VIP"
         else -> null
-    }
-
-    fun adjust(delta: Int) {
-        if (member.known && !member.isVip) {
-            when (row.title) {
-                "帧率" -> {
-                    if (settings.fps > 30) {
-                        onSettingsChange(settings.copy(fps = 30))
-                    } else if (delta > 0) {
-                        onLocked("60 / 90 / 144 帧")
-                    }
-                    return
-                }
-
-                "画质" -> {
-                    if (settings.quality == "bluray") {
-                        onSettingsChange(settings.copy(quality = "hd"))
-                        return
-                    }
-                    val values = listOf("smooth", "standard", "hd", "bluray")
-                    val index = values.indexOf(settings.quality).let { if (it < 0) 0 else it }
-                    val step = if (delta == 0) 1 else delta
-                    val next = values[(index + step + values.size) % values.size]
-                    if (next == "bluray") {
-                        onLocked("原画")
-                    } else {
-                        row.adjust?.invoke(delta)
-                    }
-                    return
-                }
-
-                "码率上限" -> {
-                    if (settings.bitrateMbps > 0) {
-                        onSettingsChange(settings.copy(bitrateMbps = 0))
-                    } else if (delta > 0) {
-                        onLocked("自定义码率")
-                    }
-                    return
-                }
-            }
-        }
-        row.adjust?.invoke(delta)
     }
 
     DuoSettingRow(
@@ -472,13 +595,18 @@ private fun SettingRowView(
         requiresReconnect = requiresReconnect,
         locked = lockedNow,
         lockLabel = lockLabel,
+        paid = hasVipChoice,
         danger = row.danger,
         tag = row.tag,
+        isSubpage = row.choices != null,
+        outerRing = true,
         focusRequester = focusRequester,
-        extraFocusProperties = { if (upFocus != null) up = upFocus },
-        onActivate = {
-            if (row.adjust != null) adjust(1) else row.action()
+        extraFocusProperties = {
+            if (upFocus != null) up = upFocus
+            if (leftFocus != null) left = leftFocus
         },
-        onAdjust = row.adjust?.let { { delta: Int -> adjust(delta) } },
+        onActivate = {
+            if (row.choices != null) onPick(row) else row.action()
+        },
     )
 }

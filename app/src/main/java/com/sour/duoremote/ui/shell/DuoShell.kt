@@ -56,6 +56,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sour.duoremote.R
 import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
@@ -149,6 +150,10 @@ fun LumaDuoShell(
     suspend fun claimShellFocus() {
         view.requestFocus()
         delay(50)
+        // A control may already own focus: the user switched pages from the rail and kept
+        // moving, or a previous request landed. Stealing focus back to the rail item of the
+        // now-selected page would snap the ring backwards (e.g. Settings -> Account).
+        if ((focusMemory?.focusCount ?: 0) > 0) return
         requesters[destination]?.requestFocus()
         if ((focusMemory?.focusCount ?: 0) > 0) return
         contentFocus?.requestFocus()
@@ -222,13 +227,13 @@ fun LumaDuoShell(
                     requesters = requesters,
                     compact = compact,
                     contentFocus = contentFocus,
+                    memberLabel = memberLabel,
+                    memberTone = memberTone,
                 )
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     DuoAppBar(
                         title = title,
                         subtitle = subtitle,
-                        memberLabel = memberLabel,
-                        memberTone = memberTone,
                         actions = actions,
                         compact = compact,
                     )
@@ -254,11 +259,16 @@ private fun DuoRail(
     requesters: Map<DuoDestination, FocusRequester>,
     compact: Boolean,
     contentFocus: FocusRequester?,
+    memberLabel: String?,
+    memberTone: Color,
 ) {
     val focusManager = LocalFocusManager.current
     Column(
         Modifier
-            .width(if (compact) 52.dp else LumaMetrics.RailWidth)
+            // A focused rail item now draws its ring outside the pill, so the rail gets a
+            // few extra dp on the right and a wider inset to keep the halo off the screen
+            // edge instead of clipping it.
+            .width(if (compact) 52.dp else LumaMetrics.RailWidth + 4.dp)
             .fillMaxHeight()
             .background(LumaColors.Surface2)
             .drawBehind {
@@ -269,7 +279,7 @@ private fun DuoRail(
                     strokeWidth = 1f,
                 )
             }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 8.dp, horizontal = if (compact) 5.dp else 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
@@ -300,6 +310,9 @@ private fun DuoRail(
                     .padding(vertical = 2.dp),
                 cornerRadius = 8.dp,
                 focusRequester = selfFocus,
+                // Hug the pill instead of drawing inside it; padding above keeps it clear
+                // of the screen edge.
+                outerRing = true,
                 // Right must enter the page content, not the top-right refresh action:
                 // spatial search otherwise picks the app bar when the two share a row.
                 extraFocusProperties = {
@@ -363,6 +376,25 @@ private fun DuoRail(
                             maxLines = 1,
                         )
                     }
+                    // The membership badge used to sit top-right of the app bar. Tuck it into
+                    // the account button instead: an overlay does not change the button size.
+                    if (item == DuoDestination.ACCOUNT && memberLabel != null) {
+                        Text(
+                            text = memberLabel,
+                            style = LumaType.micro.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 8.sp,
+                            ),
+                            color = memberTone,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 3.dp)
+                                .clip(LumaShapes.chip)
+                                .background(LumaColors.Surface1.copy(alpha = 0.92f))
+                                .padding(horizontal = 3.dp, vertical = 1.dp),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -373,8 +405,6 @@ private fun DuoRail(
 private fun DuoAppBar(
     title: String,
     subtitle: String?,
-    memberLabel: String?,
-    memberTone: Color,
     actions: List<DuoAction>,
     compact: Boolean,
 ) {
@@ -415,19 +445,6 @@ private fun DuoAppBar(
                     contentAlignment = Alignment.CenterStart,
                 )
             }
-        }
-        if (memberLabel != null) {
-            Text(
-                text = memberLabel,
-                style = LumaType.micro.copy(fontWeight = FontWeight.SemiBold),
-                color = memberTone,
-                modifier = Modifier
-                    .padding(end = 6.dp)
-                    .clip(LumaShapes.chip)
-                    .background(memberTone.copy(alpha = 0.12f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                maxLines = 1,
-            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             actions.forEach { action ->

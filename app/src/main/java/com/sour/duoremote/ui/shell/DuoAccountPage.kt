@@ -25,8 +25,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,8 +63,8 @@ fun accountInitial(name: String): String {
 }
 
 /**
- * Account + membership page. It uses the same shell grammar as the device page:
- * a plan card on the left and account facts/actions on the right.
+ * Account + membership page. Three regions like the device page: plan card with the
+ * primary actions on the left, account facts on the right, refresh in the app bar.
  */
 @Composable
 fun DuoAccountPage(
@@ -78,10 +78,25 @@ fun DuoAccountPage(
     onLogout: () -> Unit,
     onBack: () -> Unit,
     entryFocus: FocusRequester? = null,
+    refreshFocus: FocusRequester? = null,
+    actionFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
     var confirmLogout by remember { mutableStateOf(false) }
+    val fallbackLeft = remember { FocusRequester() }
+    val leftFocus = entryFocus ?: fallbackLeft
+    val fallbackRight = remember { FocusRequester() }
+    val rightTopFocus = actionFocus ?: fallbackRight
+    val refreshButtonFocus = remember { FocusRequester() }
+    val logoutButtonFocus = remember { FocusRequester() }
+    // Left from the facts panel returns to whichever left-hand button was used last.
+    var lastLeftIndex by remember { mutableIntStateOf(0) }
+    val rightPanelLeftFocus = when (lastLeftIndex) {
+        1 -> refreshButtonFocus
+        2 -> logoutButtonFocus
+        else -> leftFocus
+    }
 
     BoxWithConstraints(
         modifier
@@ -110,13 +125,18 @@ fun DuoAccountPage(
                 PlanCard(
                     accountName = accountName,
                     member = member,
-                    onRefresh = onRefresh,
-                    onLogout = { confirmLogout = true },
                     onOpenMembership = {
                         uriHandler.openUri("https://uuyc.163.com/membership/")
                     },
-                    entryFocus = entryFocus,
-                    modifier = Modifier.weight(1.15f).fillMaxSize(),
+                    onRefresh = onRefresh,
+                    onLogout = { confirmLogout = true },
+                    focusRequester = leftFocus,
+                    refreshFocus = refreshButtonFocus,
+                    logoutFocus = logoutButtonFocus,
+                    onLeftFocused = { lastLeftIndex = it },
+                    rightFocus = rightTopFocus,
+                    upFocus = refreshFocus,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
                 )
                 AccountFacts(
                     member = member,
@@ -127,7 +147,10 @@ fun DuoAccountPage(
                     onOpenMembership = {
                         uriHandler.openUri("https://uuyc.163.com/membership/")
                     },
-                    modifier = Modifier.weight(0.85f).fillMaxSize(),
+                    linkFocus = rightTopFocus,
+                    leftFocus = rightPanelLeftFocus,
+                    upFocus = refreshFocus,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
                 )
             }
         } else {
@@ -141,13 +164,18 @@ fun DuoAccountPage(
                 PlanCard(
                     accountName = accountName,
                     member = member,
-                    onRefresh = onRefresh,
-                    onLogout = { confirmLogout = true },
                     onOpenMembership = {
                         uriHandler.openUri("https://uuyc.163.com/membership/")
                     },
+                    onRefresh = onRefresh,
+                    onLogout = { confirmLogout = true },
                     fillHeight = false,
-                    entryFocus = entryFocus,
+                    focusRequester = leftFocus,
+                    refreshFocus = refreshButtonFocus,
+                    logoutFocus = logoutButtonFocus,
+                    onLeftFocused = { lastLeftIndex = it },
+                    rightFocus = rightTopFocus,
+                    upFocus = refreshFocus,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AccountFacts(
@@ -160,6 +188,9 @@ fun DuoAccountPage(
                         uriHandler.openUri("https://uuyc.163.com/membership/")
                     },
                     fillHeight = false,
+                    linkFocus = rightTopFocus,
+                    leftFocus = rightPanelLeftFocus,
+                    upFocus = refreshFocus,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -199,23 +230,19 @@ fun DuoAccountPage(
 private fun PlanCard(
     accountName: String,
     member: MemberState,
+    onOpenMembership: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
-    onOpenMembership: () -> Unit,
     fillHeight: Boolean = true,
-    entryFocus: FocusRequester? = null,
+    focusRequester: FocusRequester? = null,
+    refreshFocus: FocusRequester? = null,
+    logoutFocus: FocusRequester? = null,
+    onLeftFocused: (Int) -> Unit = {},
+    rightFocus: FocusRequester? = null,
+    upFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val tone = if (member.isVip) LumaColors.Vip else LumaColors.Accent
-    val refreshFocus = remember { FocusRequester() }
-    LaunchedEffect(entryFocus) {
-        // When the shell owns navigation, the rail enters this page through entryFocus;
-        // only the standalone host needs a delayed self-focus.
-        if (entryFocus == null) {
-            kotlinx.coroutines.delay(180)
-            runCatching { refreshFocus.requestFocus() }
-        }
-    }
     Column(
         modifier
             .clip(LumaShapes.card)
@@ -328,6 +355,12 @@ private fun PlanCard(
             onClick = onOpenMembership,
             accent = !member.isVip,
             modifier = Modifier.fillMaxWidth(),
+            focusRequester = focusRequester,
+            onFocused = { if (it) onLeftFocused(0) },
+            extraFocusProperties = {
+                if (rightFocus != null) right = rightFocus
+                if (upFocus != null) up = upFocus
+            },
         )
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -335,13 +368,21 @@ private fun PlanCard(
                 "刷新账号",
                 onClick = onRefresh,
                 modifier = Modifier.weight(1f),
-                focusRequester = entryFocus ?: refreshFocus,
+                focusRequester = refreshFocus,
+                onFocused = { if (it) onLeftFocused(1) },
+                extraFocusProperties = { if (logoutFocus != null) right = logoutFocus },
             )
             DuoTextButton(
                 "退出登录",
                 onClick = onLogout,
                 danger = true,
                 modifier = Modifier.weight(1f),
+                focusRequester = logoutFocus,
+                onFocused = { if (it) onLeftFocused(2) },
+                extraFocusProperties = {
+                    if (refreshFocus != null) left = refreshFocus
+                    if (rightFocus != null) right = rightFocus
+                },
             )
         }
     }
@@ -356,6 +397,9 @@ private fun AccountFacts(
     status: String?,
     onOpenMembership: () -> Unit,
     fillHeight: Boolean = true,
+    linkFocus: FocusRequester? = null,
+    leftFocus: FocusRequester? = null,
+    upFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -407,6 +451,11 @@ private fun AccountFacts(
                     onClick = onOpenMembership,
                     modifier = Modifier.height(34.dp),
                     cornerRadius = 8.dp,
+                    focusRequester = linkFocus,
+                    extraFocusProperties = {
+                        if (leftFocus != null) left = leftFocus
+                        if (upFocus != null) up = upFocus
+                    },
                 ) { focused ->
                     Row(
                         Modifier

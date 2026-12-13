@@ -165,8 +165,8 @@ fun DuoInfoPanel(
 }
 
 /**
- * One settings row. The whole row is a focus target; A activates, left/right adjusts
- * in place, and switches are represented by their current value.
+ * One settings row. The whole row is a focus target; A opens the value picker, and
+ * switches are represented by their current value.
  */
 @Composable
 fun DuoSettingRow(
@@ -181,8 +181,11 @@ fun DuoSettingRow(
     requiresReconnect: Boolean = false,
     locked: Boolean = false,
     lockLabel: String? = null,
+    /** The row offers at least one paid option; mark the card itself. */
+    paid: Boolean = false,
     danger: Boolean = false,
     tag: String? = null,
+    outerRing: Boolean = false,
     focusRequester: FocusRequester? = null,
     onFocused: ((Boolean) -> Unit)? = null,
     extraFocusProperties: FocusProperties.() -> Unit = {},
@@ -218,6 +221,7 @@ fun DuoSettingRow(
             .height(52.dp)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         cornerRadius = 8.dp,
+        outerRing = outerRing,
     ) { focused ->
         val rowBackground by animateColorAsState(
             targetValue = if (focused) LumaColors.Surface3 else Color.Transparent,
@@ -252,6 +256,9 @@ fun DuoSettingRow(
                     if (locked) {
                         Spacer(Modifier.width(6.dp))
                         DuoChip(lockLabel ?: "VIP", LumaColors.Vip)
+                    } else if (paid) {
+                        Spacer(Modifier.width(6.dp))
+                        DuoChip("VIP", LumaColors.Vip)
                     }
                     if (tag != null) {
                         Spacer(Modifier.width(6.dp))
@@ -477,6 +484,7 @@ fun DuoTextButton(
     danger: Boolean = false,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
+    onFocused: ((Boolean) -> Unit)? = null,
     extraFocusProperties: FocusProperties.() -> Unit = {},
 ) {
     LumaFocusable(
@@ -487,6 +495,7 @@ fun DuoTextButton(
         // visibly outside the button on the device filters.
         cornerRadius = 8.dp,
         focusRequester = focusRequester,
+        onFocused = onFocused,
         outerRing = true,
         extraFocusProperties = extraFocusProperties,
     ) { focused ->

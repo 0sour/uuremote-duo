@@ -70,6 +70,14 @@ import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
 import java.util.Locale
 
+internal data class SettingChoice(
+    val label: String,
+    val selected: Boolean,
+    /** Requires a paid plan; the shell marks it and blocks free accounts. */
+    val vip: Boolean = false,
+    val apply: () -> Unit,
+)
+
 internal data class SettingRow(
     val title: String,
     val description: String,
@@ -79,6 +87,8 @@ internal data class SettingRow(
     val danger: Boolean = false,
     val enabled: Boolean = true,
     val tag: String? = null,
+    /** Discrete values offered by the shell's confirm-key picker. */
+    val choices: List<SettingChoice>? = null,
 )
 
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
@@ -581,6 +591,7 @@ internal fun settingsRows(
         tag: String? = null,
         adjust: ((Int) -> Unit)? = null,
         action: (() -> Unit)? = null,
+        choices: List<SettingChoice>? = null,
     ): SettingRow {
         val effectiveAdjust = adjust
         val effectiveAction: () -> Unit = action ?: { effectiveAdjust?.invoke(1) }
@@ -593,14 +604,61 @@ internal fun settingsRows(
             tag = tag,
             action = effectiveAction,
             adjust = effectiveAdjust,
+            choices = choices,
         )
     }
 
-    fun stringCycle(values: List<String>, current: String, apply: (String) -> Unit): (Int) -> Unit = { delta ->
-        val step = if (delta == 0) 1 else delta
+    /** Cycles values for the legacy screens and exposes the same values to the picker. */
+    fun <T> pick(
+        values: List<T>,
+        current: T,
+        label: (T) -> String,
+        vip: (T) -> Boolean = { false },
+        apply: (T) -> Unit,
+    ): Pair<(Int) -> Unit, List<SettingChoice>> {
         val index = values.indexOf(current).let { if (it < 0) 0 else it }
-        apply(values[(index + step + values.size) % values.size])
+        val adjust: (Int) -> Unit = { delta ->
+            val step = if (delta == 0) 1 else delta
+            apply(values[(index + step + values.size) % values.size])
+        }
+        val choices = values.map { value ->
+            SettingChoice(
+                label = label(value),
+                selected = value == current,
+                vip = vip(value),
+            ) { apply(value) }
+        }
+        return adjust to choices
     }
+
+    fun <T> choiceRow(
+        title: String,
+        description: String,
+        value: String,
+        values: List<T>,
+        current: T,
+        label: (T) -> String,
+        vip: (T) -> Boolean = { false },
+        apply: (T) -> Unit,
+    ): SettingRow {
+        val (adjust, choices) = pick(values, current, label, vip, apply)
+        return row(title, description, value, adjust = adjust, choices = choices)
+    }
+
+    fun boolRow(
+        title: String,
+        description: String,
+        current: Boolean,
+        apply: (Boolean) -> Unit,
+    ): SettingRow = choiceRow(
+        title = title,
+        description = description,
+        value = if (current) "开" else "关",
+        values = listOf(true, false),
+        current = current,
+        label = { if (it) "开" else "关" },
+        apply = apply,
+    )
 
     fun boolToggle(current: Boolean, apply: (Boolean) -> Unit): (Int) -> Unit = {
         apply(!current)
@@ -608,228 +666,191 @@ internal fun settingsRows(
 
     return when (category) {
         SettingsCategory.PICTURE -> listOf(
-            row(
+            choiceRow(
                 "分辨率",
                 "修改后需重连视频",
                 resolutionLabel(settings.resolution),
-                adjust = stringCycle(listOf("1920x1080", "1280x720", "window"), settings.resolution) {
-                    onChange(settings.copy(resolution = it))
-                },
-            ),
-            row(
+                listOf("1920x1080", "1280x720", "window"),
+                settings.resolution,
+                ::resolutionLabel,
+            ) { onChange(settings.copy(resolution = it)) },
+            choiceRow(
                 "帧率",
                 "30 / 60 / 90 / 144 FPS；高帧率需主机支持",
                 "${settings.fps} FPS",
-                adjust = { delta ->
-                    val values = listOf(30, 60, 90, 144)
-                    val index = values.indexOf(settings.fps).let { if (it < 0) 0 else it }
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(fps = values[(index + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                listOf(30, 60, 90, 144),
+                settings.fps,
+                { "$it FPS" },
+                vip = { it > 30 },
+            ) { onChange(settings.copy(fps = it)) },
+            choiceRow(
                 "画质",
                 "流畅 / 清晰 / 高清 / 原画",
                 qualityLabel(settings.quality),
-                adjust = stringCycle(listOf("smooth", "standard", "hd", "bluray"), settings.quality) {
-                    onChange(settings.copy(quality = it))
-                },
-            ),
-            row(
+                listOf("smooth", "standard", "hd", "bluray"),
+                settings.quality,
+                ::qualityLabel,
+                vip = { it == "bluray" },
+            ) { onChange(settings.copy(quality = it)) },
+            choiceRow(
                 "码率上限",
                 "自动或 20–500 Mbps；高码率需网络支持",
                 if (settings.bitrateMbps == 0) "自动" else "${settings.bitrateMbps} Mbps",
-                adjust = { delta ->
-                    val values = listOf(0, 20, 50, 100, 200, 500)
-                    val index = values.indexOf(settings.bitrateMbps).coerceAtLeast(0)
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(bitrateMbps = values[(index + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                listOf(0, 20, 50, 100, 200, 500),
+                settings.bitrateMbps,
+                { if (it == 0) "自动" else "$it Mbps" },
+                vip = { it > 0 },
+            ) { onChange(settings.copy(bitrateMbps = it)) },
+            choiceRow(
                 "画面缩放",
                 "适应 / 铺满 / 原始比例",
                 scaleLabel(settings.videoScale),
-                adjust = stringCycle(listOf("fit", "fill", "original"), settings.videoScale) {
-                    onChange(settings.copy(videoScale = it))
-                },
-            ),
+                listOf("fit", "fill", "original"),
+                settings.videoScale,
+                ::scaleLabel,
+            ) { onChange(settings.copy(videoScale = it)) },
         )
 
         SettingsCategory.SCREEN -> listOf(
-            row(
+            choiceRow(
                 "屏幕模式",
                 "自动：有下屏用双屏，无下屏用单屏",
                 screenModeLabel(settings.screenMode),
-                adjust = { delta ->
-                    val values = ScreenMode.entries
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(screenMode = values[(settings.screenMode.ordinal + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                ScreenMode.entries,
+                settings.screenMode,
+                ::screenModeLabel,
+            ) { onChange(settings.copy(screenMode = it)) },
+            choiceRow(
                 "单屏宿主",
                 "单屏模式下使用哪块屏",
                 singleHostLabel(settings.singleHost),
-                adjust = { delta ->
-                    val values = SingleHost.entries
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(singleHost = values[(settings.singleHost.ordinal + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                SingleHost.entries,
+                settings.singleHost,
+                ::singleHostLabel,
+            ) { onChange(settings.copy(singleHost = it)) },
+            boolRow(
                 "后台小窗",
                 "单屏串流时按 Home 进入画中画",
-                if (settings.pipOnBackground) "开" else "关",
-                adjust = boolToggle(settings.pipOnBackground) {
-                    onChange(settings.copy(pipOnBackground = it))
-                },
-            ),
-            row(
+                settings.pipOnBackground,
+            ) { onChange(settings.copy(pipOnBackground = it)) },
+            choiceRow(
                 "双屏亮度",
                 "同时作用于上下屏；跟随系统不覆盖",
                 if (settings.screenBrightness <= 0) "跟随系统" else "${settings.screenBrightness}%",
-                adjust = { delta ->
-                    val values = listOf(0, 30, 50, 70, 100)
-                    val index = values.indexOf(settings.screenBrightness).coerceAtLeast(0)
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(screenBrightness = values[(index + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                listOf(0, 30, 50, 70, 100),
+                settings.screenBrightness,
+                { if (it <= 0) "跟随系统" else "$it%" },
+            ) { onChange(settings.copy(screenBrightness = it)) },
+            choiceRow(
                 "设备排序",
                 "主页与设备管理页的列表顺序",
                 DeviceSort.fromStorage(settings.deviceSort).label,
-                adjust = { delta ->
-                    val values = DeviceSort.entries
-                    val current = DeviceSort.fromStorage(settings.deviceSort)
-                    val step = if (delta == 0) 1 else delta
-                    onChange(
-                        settings.copy(
-                            deviceSort = values[(current.ordinal + step + values.size) % values.size].storage,
-                        ),
-                    )
-                },
-            ),
+                DeviceSort.entries,
+                DeviceSort.fromStorage(settings.deviceSort),
+                { it.label },
+            ) { onChange(settings.copy(deviceSort = it.storage)) },
         )
 
         SettingsCategory.PERIPHERAL -> listOf(
-            row(
+            choiceRow(
                 "手柄风格",
                 "需与设备 ABXY 布局一致",
                 gamepadStyleLabel(settings.gamepadStyle),
-                adjust = { delta ->
-                    val values = GamepadStyle.entries
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(gamepadStyle = values[(settings.gamepadStyle.ordinal + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                GamepadStyle.entries,
+                settings.gamepadStyle,
+                ::gamepadStyleLabel,
+            ) { onChange(settings.copy(gamepadStyle = it)) },
+            choiceRow(
                 "串流默认",
                 "直通电脑或本地操作工具箱",
                 if (settings.gamepadPassthrough) "直通电脑" else "本地操作",
-                adjust = boolToggle(settings.gamepadPassthrough) { onChange(settings.copy(gamepadPassthrough = it)) },
-            ),
-            row(
+                listOf(true, false),
+                settings.gamepadPassthrough,
+                { if (it) "直通电脑" else "本地操作" },
+            ) { onChange(settings.copy(gamepadPassthrough = it)) },
+            choiceRow(
                 "手柄映射",
                 "实体手柄转键鼠模板；关闭时直通电脑或本地操作",
                 GamepadEmulationMode.fromStorage(settings.gamepadEmulation).label,
-                adjust = { delta ->
-                    val values = GamepadEmulationMode.entries
-                    val current = GamepadEmulationMode.fromStorage(settings.gamepadEmulation)
-                    val step = if (delta == 0) 1 else delta
-                    val next = values[(current.ordinal + step + values.size) % values.size]
-                    onChange(settings.copy(gamepadEmulation = next.storage))
-                },
-            ),
-            row(
+                GamepadEmulationMode.entries,
+                GamepadEmulationMode.fromStorage(settings.gamepadEmulation),
+                { it.label },
+            ) { onChange(settings.copy(gamepadEmulation = it.storage)) },
+            boolRow(
                 "振动",
                 "远端 gpd_vibration",
-                if (settings.vibration) "开" else "关",
-                adjust = boolToggle(settings.vibration) { onChange(settings.copy(vibration = it)) },
-            ),
-            row(
+                settings.vibration,
+            ) { onChange(settings.copy(vibration = it)) },
+            choiceRow(
                 "摇杆死区",
                 "中心不动区，默认 16%",
                 "${(settings.gamepadDeadzone * 100).toInt()}%",
-                adjust = { delta ->
-                    val values = listOf(0.08f, 0.16f, 0.25f)
-                    val index = values.indexOfFirst {
-                        kotlin.math.abs(it - settings.gamepadDeadzone) < 0.001f
-                    }.coerceAtLeast(0)
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(gamepadDeadzone = values[(index + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                listOf(0.08f, 0.16f, 0.25f),
+                settings.gamepadDeadzone,
+                { "${(it * 100).toInt()}%" },
+            ) { onChange(settings.copy(gamepadDeadzone = it)) },
+            boolRow(
                 "左摇杆 Y 反向",
                 "仅影响远端直通",
-                if (settings.invertLeftY) "开" else "关",
-                adjust = boolToggle(settings.invertLeftY) { onChange(settings.copy(invertLeftY = it)) },
-            ),
-            row(
+                settings.invertLeftY,
+            ) { onChange(settings.copy(invertLeftY = it)) },
+            boolRow(
                 "右摇杆 Y 反向",
                 "仅影响远端直通",
-                if (settings.invertRightY) "开" else "关",
-                adjust = boolToggle(settings.invertRightY) { onChange(settings.copy(invertRightY = it)) },
-            ),
-            row(
+                settings.invertRightY,
+            ) { onChange(settings.copy(invertRightY = it)) },
+            choiceRow(
                 "触摸板灵敏度",
                 "0.4×–2.5×",
                 String.format(Locale.US, "%.1f×", settings.touchpadSensitivity),
-                adjust = { delta ->
-                    val values = listOf(0.6f, 0.8f, 1.0f, 1.2f, 1.5f, 2.0f, 2.5f)
-                    val index = values.indexOfFirst { it == settings.touchpadSensitivity }.coerceAtLeast(0)
-                    val step = if (delta == 0) 1 else delta
-                    onChange(settings.copy(touchpadSensitivity = values[(index + step + values.size) % values.size]))
-                },
-            ),
-            row(
+                listOf(0.6f, 0.8f, 1.0f, 1.2f, 1.5f, 2.0f, 2.5f),
+                settings.touchpadSensitivity,
+                { String.format(Locale.US, "%.1f×", it) },
+            ) { onChange(settings.copy(touchpadSensitivity = it)) },
+            boolRow(
                 "直接触摸视频",
                 "触摸画面即移动鼠标；默认关闭",
-                if (settings.directTouch) "开" else "关",
-                adjust = boolToggle(settings.directTouch) { onChange(settings.copy(directTouch = it)) },
-            ),
-            row(
+                settings.directTouch,
+            ) { onChange(settings.copy(directTouch = it)) },
+            choiceRow(
                 "默认输入",
                 "内置拼音或系统 IME",
                 if (settings.keyboardDefault == "system") "系统 IME" else "内置拼音",
-                adjust = { onChange(settings.copy(keyboardDefault = if (settings.keyboardDefault == "system") "builtin" else "system")) },
-            ),
-            row(
+                listOf("builtin", "system"),
+                settings.keyboardDefault,
+                { if (it == "system") "系统 IME" else "内置拼音" },
+            ) { onChange(settings.copy(keyboardDefault = it)) },
+            choiceRow(
                 "候选数",
                 "5–9 个候选",
                 "${settings.candidateCount}",
-                adjust = { delta ->
-                    val next = if (delta < 0) {
-                        if (settings.candidateCount <= 5) 9 else settings.candidateCount - 1
-                    } else {
-                        if (settings.candidateCount >= 9) 5 else settings.candidateCount + 1
-                    }
-                    onChange(settings.copy(candidateCount = next))
-                },
-            ),
-            row(
+                (5..9).toList(),
+                settings.candidateCount,
+                { "$it" },
+            ) { onChange(settings.copy(candidateCount = it)) },
+            boolRow(
                 "音频",
                 "播放电脑声音",
-                if (settings.audio) "开" else "关",
-                adjust = boolToggle(settings.audio) { onChange(settings.copy(audio = it)) },
-            ),
+                settings.audio,
+            ) { onChange(settings.copy(audio = it)) },
         )
 
         SettingsCategory.SECURITY -> listOf(
-            row(
+            boolRow(
                 "同步剪贴板",
                 "文字双向同步；默认关闭",
-                if (settings.clipboardSync) "开" else "关",
-                adjust = boolToggle(settings.clipboardSync) { onChange(settings.copy(clipboardSync = it)) },
-            ),
+                settings.clipboardSync,
+            ) { onChange(settings.copy(clipboardSync = it)) },
             row(
                 "仅观看",
                 "本机不发送键鼠、手柄和文字；保持到手动关闭",
                 if (settings.viewOnly) "开" else "关",
                 danger = settings.viewOnly,
                 adjust = boolToggle(settings.viewOnly) { onChange(settings.copy(viewOnly = it)) },
+                choices = listOf(
+                    SettingChoice("开", settings.viewOnly) { onChange(settings.copy(viewOnly = true)) },
+                    SettingChoice("关", !settings.viewOnly) { onChange(settings.copy(viewOnly = false)) },
+                ),
             ),
             row(
                 "锁屏保护",
@@ -855,18 +876,16 @@ internal fun settingsRows(
         )
 
         SettingsCategory.NETWORK -> listOf(
-            row(
+            boolRow(
                 "诊断统计",
                 "显示脱敏的 FPS/码率/RTT",
-                if (settings.diagnostics) "开" else "关",
-                adjust = boolToggle(settings.diagnostics) { onChange(settings.copy(diagnostics = it)) },
-            ),
-            row(
+                settings.diagnostics,
+            ) { onChange(settings.copy(diagnostics = it)) },
+            boolRow(
                 "自动重连",
                 "网络中断后尝试恢复",
-                if (settings.autoReconnect) "开" else "关",
-                adjust = boolToggle(settings.autoReconnect) { onChange(settings.copy(autoReconnect = it)) },
-            ),
+                settings.autoReconnect,
+            ) { onChange(settings.copy(autoReconnect = it)) },
             row(
                 "连接方式",
                 "P2P 优先，失败后走中继",
@@ -877,32 +896,32 @@ internal fun settingsRows(
         )
 
         SettingsCategory.APPEARANCE -> listOf(
-            row(
+            choiceRow(
                 "主题",
                 "暗色 / 亮色 / 跟随系统",
                 themeLabel(settings.theme),
-                adjust = stringCycle(listOf("dark", "light", "system"), settings.theme) {
-                    onChange(settings.copy(theme = it))
-                },
-            ),
-            row(
+                listOf("dark", "light", "system"),
+                settings.theme,
+                ::themeLabel,
+            ) { onChange(settings.copy(theme = it)) },
+            choiceRow(
                 "焦点环",
                 "白环 + 柔光，或纯青色",
                 if (settings.focusRingStyle == "cyan") "纯青色" else "白环 + 柔光",
-                adjust = { onChange(settings.copy(focusRingStyle = if (settings.focusRingStyle == "cyan") "white" else "cyan")) },
-            ),
-            row(
+                listOf("white", "cyan"),
+                settings.focusRingStyle,
+                { if (it == "cyan") "纯青色" else "白环 + 柔光" },
+            ) { onChange(settings.copy(focusRingStyle = it)) },
+            boolRow(
                 "触感反馈",
                 "按键触感",
-                if (settings.hapticFeedback) "开" else "关",
-                adjust = boolToggle(settings.hapticFeedback) { onChange(settings.copy(hapticFeedback = it)) },
-            ),
-            row(
+                settings.hapticFeedback,
+            ) { onChange(settings.copy(hapticFeedback = it)) },
+            boolRow(
                 "按键声音",
                 "按键提示音",
-                if (settings.soundFeedback) "开" else "关",
-                adjust = boolToggle(settings.soundFeedback) { onChange(settings.copy(soundFeedback = it)) },
-            ),
+                settings.soundFeedback,
+            ) { onChange(settings.copy(soundFeedback = it)) },
         )
 
         SettingsCategory.ABOUT -> listOf(

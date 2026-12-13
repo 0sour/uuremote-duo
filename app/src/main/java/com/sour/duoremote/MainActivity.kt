@@ -79,6 +79,7 @@ import com.sour.duoremote.session.DownloadSource
 import com.sour.duoremote.session.DownloadTarget
 import com.sour.duoremote.session.FileTransferState
 import com.sour.duoremote.session.SessionController
+import com.sour.duoremote.session.SessionStage
 import com.sour.duoremote.session.SessionKeepAliveService
 import com.sour.duoremote.session.TransferKind
 import com.sour.duoremote.session.TransferStatus
@@ -129,6 +130,7 @@ import com.sour.duoremote.ui.screens.login.LoginTopPane
 import com.sour.duoremote.ui.settings.SettingsCategory
 import com.sour.duoremote.ui.settings.SettingsUiState
 import com.sour.duoremote.ui.settings.settingsRows
+import com.sour.duoremote.ui.shell.DeviceManageOverlay
 import com.sour.duoremote.ui.shell.DuoAccountPage
 import com.sour.duoremote.ui.shell.DuoAction
 import com.sour.duoremote.ui.shell.DuoConfirmPanel
@@ -180,6 +182,9 @@ class MainActivity : ComponentActivity() {
     private val filesUi = FilesUiState()
     private val localFilesUi = LocalFilesUiState()
     private val deviceManage = DeviceManageUiState()
+    private var deviceManageOpen by mutableStateOf(false)
+    /** Device id waiting for a session so the file page can open automatically. */
+    private var pendingFilesDeviceId by mutableStateOf<String?>(null)
     private val selectedId = mutableStateOf("")
     private var duoSettings by mutableStateOf(DuoSettings())
 
@@ -478,6 +483,40 @@ class MainActivity : ComponentActivity() {
                         filesReturnRoute = AppRoute.Home
                         localFilesUi.close()
                         streamingUi.localMenu = false
+                    }
+                }
+
+                // "文件传输" from device management may need to connect first. Once the
+                // video channel is up, jump straight to the file page; surface failures.
+                LaunchedEffect(
+                    sessionController?.videoTrack,
+                    sessionController?.stage,
+                    pendingFilesDeviceId,
+                ) {
+                    val target = pendingFilesDeviceId ?: return@LaunchedEffect
+                    val client = sessionController
+                    if (client?.videoTrack != null && activeDeviceId == target) {
+                        pendingFilesDeviceId = null
+                        openFiles()
+                        return@LaunchedEffect
+                    }
+                    if (activeDeviceId != null && activeDeviceId != target) {
+                        pendingFilesDeviceId = null
+                        return@LaunchedEffect
+                    }
+                    if (client?.stage == SessionStage.FAILED) {
+                        pendingFilesDeviceId = null
+                        val reason = client.message?.takeIf { it.isNotBlank() } ?: "连接失败"
+                        shellNotice = "文件传输：$reason"
+                        deviceError = "文件传输连接失败：$reason"
+                    }
+                }
+                LaunchedEffect(pendingFilesDeviceId) {
+                    val target = pendingFilesDeviceId ?: return@LaunchedEffect
+                    kotlinx.coroutines.delay(30_000)
+                    if (pendingFilesDeviceId == target) {
+                        pendingFilesDeviceId = null
+                        shellNotice = "文件传输：连接超时"
                     }
                 }
 
@@ -1482,12 +1521,12 @@ class MainActivity : ComponentActivity() {
         val index = devices.indexOfFirst { it.id == selectedId.value }
         deviceManage.reset()
         if (index >= 0) deviceManage.select(index)
-        route = AppRoute.Devices
+        deviceManageOpen = true
     }
 
     private fun closeDeviceManage() {
         deviceManage.reset()
-        route = AppRoute.Home
+        deviceManageOpen = false
     }
 
     private fun handleDevicesKey(event: KeyEvent): Boolean {
@@ -1649,12 +1688,17 @@ class MainActivity : ComponentActivity() {
             deviceManage.failAction("会话未就绪")
             return
         }
+        val removed = deviceManage.action == DeviceManageAction.REMOVE
         deviceManage.updateBusy(true)
         deviceManage.error = null
         lifecycleScope.launch {
             runCatching { withContext(Dispatchers.IO) { block(client) } }
                 .onSuccess {
                     deviceManage.finishAction(success)
+                    if (removed) {
+                        deviceManageOpen = false
+                        selectedId.value = ""
+                    }
                     refreshDevices()
                 }
                 .onFailure {
@@ -1721,7 +1765,7 @@ class MainActivity : ComponentActivity() {
                 onDestinationChange = ::selectDestination,
                 title = title,
                 subtitle = subtitle,
-                memberLabel = memberState.badgeLabel,
+                memberLabel = memberState.label.takeIf { memberState.isVip },
                 memberTone = if (memberState.isVip) LumaColors.Vip else LumaColors.Accent,
                 actions = actions,
                 modeHint = shellNotice ?: modeHint,
@@ -1820,6 +1864,10 @@ class MainActivity : ComponentActivity() {
         // so Up from either region reaches refresh, and Down from refresh returns to Connect.
         val deviceRefreshFocus = remember { FocusRequester() }
         val deviceConnectFocus = remember { FocusRequester() }
+        // Account page mirrors the device page: top-bar refresh plus a right-hand action
+        // column, so Up/Down/Left/Right follow the same rules.
+        val accountRefreshFocus = remember { FocusRequester() }
+        val accountActionFocus = remember { FocusRequester() }
         val title = when (destination) {
             DuoDestination.SETTINGS -> "设置"
             DuoDestination.ACCOUNT -> "账号"
@@ -1838,7 +1886,17 @@ class MainActivity : ComponentActivity() {
         val actions = when (destination) {
             DuoDestination.SETTINGS -> emptyList()
             DuoDestination.ACCOUNT -> listOf(
-                DuoAction(Icons.Outlined.Refresh, "刷新账号", ::accountRefresh),
+                DuoAction(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = "刷新账号",
+                    onClick = ::accountRefresh,
+                    focusRequester = accountRefreshFocus,
+                    focusProperties = {
+                        down = accountActionFocus
+                        left = accountRefreshFocus
+                        right = accountRefreshFocus
+                    },
+                ),
             )
 
             else -> listOf(
@@ -1859,39 +1917,72 @@ class MainActivity : ComponentActivity() {
             )
         }
         val modeHint = when (destination) {
-            DuoDestination.SETTINGS -> "→ 选项 · ↑ 分类 · ←→ 调整"
-            DuoDestination.ACCOUNT -> "刷新 / 退出 / 会员权益"
+            DuoDestination.SETTINGS -> "→ 选项 · ↑ 分类 · ← 分类"
+            DuoDestination.ACCOUNT -> "会员 · → 操作 · ↑ 刷新"
             else -> "选择设备 · → 详情 · ↑ 刷新"
         }
-        BrowseShell(
-            destination = destination,
-            title = title,
-            subtitle = subtitle,
-            actions = actions,
-            modeHint = modeHint,
-            confirmLabel = if (destination == DuoDestination.SETTINGS) "打开 / 调整" else "选择",
-            backLabel = if (destination == DuoDestination.DEVICES) "退出" else "返回",
-            contentFocus = pageFocus[destination],
-        ) {
-            LumaTabTransition(
-                index = destination.ordinal,
-                modifier = Modifier.fillMaxSize(),
-            ) { index ->
-                val page = DuoDestination.entries[
-                    index.coerceIn(0, DuoDestination.entries.lastIndex)
-                ]
-                val entryFocus = if (page == destination) pageFocus[page] else null
-                pageState.SaveableStateProvider(page.name) {
-                    when (page) {
-                        DuoDestination.SETTINGS -> SettingsPageContent(entryFocus)
-                        DuoDestination.ACCOUNT -> AccountPageContent(entryFocus)
-                        else -> DevicesPageContent(
-                            entryFocus = entryFocus,
-                            refreshFocus = deviceRefreshFocus,
-                            connectFocus = deviceConnectFocus,
-                        )
+        Box(Modifier.fillMaxSize()) {
+            BrowseShell(
+                destination = destination,
+                title = title,
+                subtitle = subtitle,
+                actions = actions,
+                modeHint = modeHint,
+                confirmLabel = "选择",
+                backLabel = if (destination == DuoDestination.DEVICES) "退出" else "返回",
+                contentFocus = pageFocus[destination],
+            ) {
+                LumaTabTransition(
+                    index = destination.ordinal,
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
+                    val page = DuoDestination.entries[
+                        index.coerceIn(0, DuoDestination.entries.lastIndex)
+                    ]
+                    val entryFocus = if (page == destination) pageFocus[page] else null
+                    pageState.SaveableStateProvider(page.name) {
+                        when (page) {
+                            DuoDestination.SETTINGS -> SettingsPageContent(entryFocus)
+                            DuoDestination.ACCOUNT -> AccountPageContent(
+                                entryFocus = entryFocus,
+                                refreshFocus = accountRefreshFocus,
+                                actionFocus = accountActionFocus,
+                            )
+                            else -> DevicesPageContent(
+                                entryFocus = entryFocus,
+                                refreshFocus = deviceRefreshFocus,
+                                connectFocus = deviceConnectFocus,
+                            )
+                        }
                     }
                 }
+            }
+            // Per-device action sheet. The old full-screen page re-listed every device;
+            // this stays scoped to the card that was selected on the device page.
+            val managed = selectedDevice()
+            if (deviceManageOpen && managed != null) {
+                DeviceManageOverlay(
+                    device = managed,
+                    ui = deviceManage,
+                    filesAvailable = sessionController?.videoTrack != null &&
+                        activeDeviceId == managed.id,
+                    onBeginAction = ::beginDeviceAction,
+                    onConfirm = ::confirmDeviceAction,
+                    onCancelAction = deviceManage::cancelAction,
+                    onFiles = {
+                        deviceManageOpen = false
+                        if (sessionController?.videoTrack != null &&
+                            activeDeviceId == managed.id
+                        ) {
+                            openFiles()
+                        } else {
+                            pendingFilesDeviceId = managed.id
+                            shellNotice = "正在连接 ${managed.name}…"
+                            connectSession(managed)
+                        }
+                    },
+                    onDismiss = ::closeDeviceManage,
+                )
             }
         }
     }
@@ -1942,7 +2033,11 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun AccountPageContent(entryFocus: FocusRequester? = null) {
+    private fun AccountPageContent(
+        entryFocus: FocusRequester? = null,
+        refreshFocus: FocusRequester? = null,
+        actionFocus: FocusRequester? = null,
+    ) {
         DuoAccountPage(
             accountName = accountName,
             member = memberState,
@@ -1954,6 +2049,8 @@ class MainActivity : ComponentActivity() {
             onLogout = ::logoutAccount,
             onBack = ::closeAccount,
             entryFocus = entryFocus,
+            refreshFocus = refreshFocus,
+            actionFocus = actionFocus,
             modifier = Modifier.fillMaxSize(),
         )
     }
