@@ -8,3 +8,9 @@
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn org.checkerframework.**
 
+# WebRTC's JNI registers methods and looks up Java callbacks by name. The AAR ships
+# no consumer rules; renaming these classes/members makes JNI_OnLoad abort on the
+# first connection in release builds.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
