@@ -2,7 +2,7 @@
 
 面向 Retroid Pocket Duo 这类“双屏 + 实体手柄 + 下屏触摸”的掌机，调研远程控制/串流软件的触摸板、触摸模式、屏幕键盘，作为后续输入重构的参考。
 
-调研分四路并行：游戏串流（Moonlight / Steam Link / Parsec）、国外远控（RustDesk / TeamViewer / AnyDesk / Windows App / Chrome Remote Desktop）、国产远控（向日葵 / ToDesk / UU 远程 / RayLink）、键盘专项。前三路已完成；键盘专项在断网前未返回，本文键盘部分基于前三路已确认的事实。
+调研分四路并行：游戏串流（Moonlight / Steam Link / Parsec）、国外远控（RustDesk / TeamViewer / AnyDesk / Windows App / Chrome Remote Desktop）、国产远控（向日葵 / ToDesk / UU 远程 / RayLink）、键盘专项。四路均已完成；键盘专项补充了 Jump Desktop、Splashtop、TeamViewer、Steam Link 等细节。
 
 > 说明：公开资料无法确认的细节写“未找到”，不做推测。来源见文末。
 
@@ -98,6 +98,25 @@
 - ToDesk/UU 有剪贴板同步；向日葵/RayLink 未找到明确说明。
 - Steam Link 有 Paste text 按钮，中文可走“本机输入 → 粘贴”，但不是串流内中文输入。
 
+
+### 3.4 键盘专项补充（Jump / Splashtop / TeamViewer / Steam Link）
+
+- **Jump Desktop**：系统键盘 + 自绘 extra keys row。row 内常驻 Esc/Tab 和**粘滞** Shift/Ctrl/Alt/Win（连 Mac 为 Cmd）；横向滑动露出 F1–F12、Ctrl+Alt+Del、剪贴板文本、保存密码；支持浮动键盘；`Resize Screen for Keyboard` 可在键盘弹出时缩小主机画面。是“系统键盘 + 粘滞键条 + 画面避让”的最佳综合参考。
+- **Splashtop**：系统虚拟键盘，Android 可在“虚拟键盘 / Function keys”间切换；Key Mode（发按键）与 Text Mode（本地联想词后发文本）双模式；支持自动弹键盘（仅标准 Windows 编辑框）；剪贴板可当按键输入。
+- **TeamViewer**：系统 IME + 专用键盘（`TVSpecialKeyboard`）+ 预定义快捷键面板；接口有 `SendVirtualKey` / `SendUnicode` / `SendCtrlAltDel`，可发 Win+E、Ctrl+P 等组合；剪贴板可按按键输入。
+- **Steam Link**：串流内 `COverlayKeyboard` 是明确的“手柄方向键选键”方案：方向键在键位网格移动、A 输入、B 关闭，肩键切换层；键盘可由主机流控制消息请求显示，也可三指点按或手柄按键呼出。中文仍建议交系统 IME。
+- **RustDesk**：修饰键点击粘滞、active 高亮，Fn→F1–F12，More→Esc/Tab/Home/End/Ins/Del/PgUp/PgDn/方向键/Ctrl+C/V/S，可 pin；文本上屏用长度 diff，官方注释承认“光标在成对括号中间”会出错；iOS 额外处理 composing。
+- **UU 远程**：官方截图显示下屏键盘三页签“输入法 / 快捷键 / 电脑键盘”，输入法页有中文候选与拼音键；快捷键页 + 电脑键盘页负责组合键与完整 PC 键位。是最接近掌机下屏键盘的产品形态。
+- **Windows App**：Scancode（发按键，适合快捷键/方向键）与 Unicode（发字符，支持本地 IME 中文）两种模式，是中文输入决策最清晰的模型。
+
+**横向结论：**
+- 移动端共识是“系统 IME 负责文本 + 自绘键条负责修饰键/功能键”，不要自研中文输入法。
+- 修饰键用“点击粘滞、下一次按键后释放、长按锁定”，不要要求按住。
+- 特殊键分两层：常驻 Esc/Tab/方向键/Ctrl/Alt/Shift/Win；Fn/More 或横滑放 F1–F12、Ins/Del/Home/End/PgUp/PgDn。
+- 中文走“本地 IME 组合 → 提交文本/Unicode”；按键模式留给游戏、快捷键和必须由主机 IME 处理的场景。
+- 剪贴板要双向同步，并保留“剪贴板文本转按键”作为密码框/游戏输入框的后备。
+- 手柄选键只有 Steam Link 的 overlay 做得明确；中文候选仍建议触摸选择。
+
 ## 4. 手柄 / 电视 / 掌机
 
 - **Moonlight**：手柄鼠标模式默认开启，长按 Start 750ms 切换；左摇杆移动、右摇杆滚动、A 左键、B 右键、十字键滚动；另有可编辑虚拟手柄（OSC）。
@@ -143,14 +162,16 @@
 ### 5.4 键盘
 
 - 中文交给系统 IME；“电脑键盘/修饰键条”只负责按键，不造中文输入法。
-- 修饰键条：Ctrl/Alt/Shift/Win 粘滞高亮，Fn 展开 F1–F12，Esc/Tab/方向键/Enter，Ctrl+C/V/S/A、Ctrl+Alt+Del。
-- 快捷键页可自定义、排序；快捷键走按键通道，文本走 UTF-8/文本通道。
-- 组合文本、候选、退格同步沿用现有实现；补剪贴板双向。
-- 详细键盘布局与 Jump Desktop/Splashtop 等补充调研未完成，后续再定。
+- 修饰键条：Ctrl/Alt/Shift/Win 点击粘滞、下一次按键后释放、长按锁定；Fn 展开 F1–F12；常驻 Esc/Tab/方向键/Enter；Ctrl+C/V/S/A、Ctrl+Alt+Del。
+- 快捷键页可自定义、排序；预设 picker 优先，不要求用户用软键盘“录制”（RustDesk 的录制依赖物理键盘）。
+- 文本走“本地 IME 组合 → 提交文本/UTF-8”；快捷键走按键通道；保留“主机 IME/按键模式”选项应对特殊输入框。
+- 组合文本、候选、退格同步沿用现有实现，但要做文本 diff 的边界处理（成对标点、光标位置），不要只按长度差。
+- 剪贴板双向同步，并提供“剪贴板文本转按键”后备。
+- 键盘弹出时画面避让：优先平移/缩放（Jump / Windows App 的做法），至少不能只把键盘盖上去。
+- “电脑键盘”完整布局列为后续；当前先用系统 IME + 修饰键/快捷键条。
 
 ## 6. 待办 / 未确认
 
-- 键盘专项（Jump Desktop、Splashtop、更多修饰键布局）未返回。
 - 单屏全屏触摸板的实际手感、手指遮挡需真机验证。
 - 三指点按开键盘与 Android 系统三指手势可能冲突，需要实测。
 - 手柄鼠标模式（左摇杆/右摇杆/A/B）列为 P1，尚未实现。
