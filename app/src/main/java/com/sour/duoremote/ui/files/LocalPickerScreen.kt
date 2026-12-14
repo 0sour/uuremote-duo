@@ -60,9 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.ui.components.BannerTone
 import com.sour.duoremote.ui.components.DuoBanner
+import com.sour.duoremote.ui.components.focusRingAmount
 import com.sour.duoremote.ui.components.gamepadFocusRing
 import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.lumaPageEnter
 import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
@@ -160,7 +162,12 @@ fun LocalPickerScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().background(LumaColors.Bg)) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(LumaColors.Bg)
+            .lumaPageEnter(),
+    ) {
         LocalHeader(
             title = if (state.mode == LocalPickerMode.UPLOAD) "选择本地文件" else "选择保存位置",
             mode = state.mode,
@@ -436,11 +443,12 @@ private fun LocalPathBar(
     focused: Boolean,
     onRefresh: () -> Unit,
 ) {
+    val ring = focusRingAmount(focused)
     Row(
         Modifier
             .fillMaxWidth()
             .height(28.dp)
-            .gamepadFocusRing(focused, 7.dp)
+            .gamepadFocusRing(ring, 7.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(LumaColors.Surface1)
             .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
@@ -873,11 +881,12 @@ private fun DetailActionButton(
     focused: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val ring = focusRingAmount(focused)
     Row(
         Modifier
             .fillMaxWidth()
             .height(34.dp)
-            .gamepadFocusRing(focused, 9.dp)
+            .gamepadFocusRing(ring, 9.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 when {

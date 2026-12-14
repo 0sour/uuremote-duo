@@ -668,7 +668,7 @@ internal fun settingsRows(
         SettingsCategory.PICTURE -> listOf(
             choiceRow(
                 "分辨率",
-                "修改后需重连视频",
+                "1080p / 720p / 跟随窗口",
                 resolutionLabel(settings.resolution),
                 listOf("1920x1080", "1280x720", "window"),
                 settings.resolution,

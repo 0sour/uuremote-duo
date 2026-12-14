@@ -576,7 +576,6 @@ private fun SettingRowView(
     upFocus: FocusRequester? = null,
     leftFocus: FocusRequester? = null,
 ) {
-    val requiresReconnect = row.title in setOf("分辨率", "帧率", "画质", "码率上限")
     val hasVipChoice = row.choices?.any { it.vip } == true
     val selectedVip = row.choices?.any { it.selected && it.vip } == true
     val lockedNow = selectedVip && member.known && !member.isVip
@@ -592,7 +591,6 @@ private fun SettingRowView(
         detail = row.description,
         value = row.value,
         enabled = row.enabled,
-        requiresReconnect = requiresReconnect,
         locked = lockedNow,
         lockLabel = lockLabel,
         paid = hasVipChoice,

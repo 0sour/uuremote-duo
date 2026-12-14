@@ -59,7 +59,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +70,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -86,10 +89,13 @@ import com.sour.duoremote.session.TransferKind
 import com.sour.duoremote.session.TransferStatus
 import com.sour.duoremote.ui.components.BannerTone
 import com.sour.duoremote.ui.components.DuoBanner
+import com.sour.duoremote.ui.components.focusRingAmount
 import com.sour.duoremote.ui.components.gamepadFocusRing
 import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.lumaPageEnter
 import com.sour.duoremote.ui.luma.LumaMotion
+import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
 import kotlinx.coroutines.delay
@@ -275,7 +281,12 @@ fun FilesScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().background(LumaColors.Bg)) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(LumaColors.Bg)
+            .lumaPageEnter(),
+    ) {
         FilesHeader(
             transfer = state.transfer,
             onBack = back,
@@ -332,34 +343,41 @@ fun FilesScreen(
                     onPath = { ui.openPathEditor(state.path) },
                 )
                 Spacer(Modifier.height(5.dp))
-                when (ui.tab) {
-                    FilesTab.BROWSE -> FileListCard(
-                        state = state,
-                        entries = entries,
-                        selectedIndex = selectedIndex,
-                        ui = ui,
-                        listState = listState,
-                        onSelect = { index ->
-                            ui.region = FilesRegion.LIST
-                            ui.select(index)
-                        },
-                        onOpen = ::open,
-                        onDownload = { onDownload(listOf(it)) },
-                        onToggleMark = ui::toggleMarked,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LumaTabTransition(
+                        index = ui.tab.ordinal,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { index ->
+                        when (FilesTab.entries.getOrElse(index) { FilesTab.BROWSE }) {
+                            FilesTab.BROWSE -> FileListCard(
+                                state = state,
+                                entries = entries,
+                                selectedIndex = selectedIndex,
+                                ui = ui,
+                                listState = listState,
+                                onSelect = { selected ->
+                                    ui.region = FilesRegion.LIST
+                                    ui.select(selected)
+                                },
+                                onOpen = ::open,
+                                onDownload = { onDownload(listOf(it)) },
+                                onToggleMark = ui::toggleMarked,
+                                modifier = Modifier.fillMaxSize(),
+                            )
 
-                    FilesTab.QUEUE -> QueueCard(
-                        state = state,
-                        selected = ui.queueIndex == 0,
-                        focused = ui.region == FilesRegion.LIST && state.transfer == null,
-                        onSelect = {
-                            ui.region = FilesRegion.LIST
-                            ui.queueIndex = 0
-                        },
-                        onOpen = onOpenTransfer,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                            FilesTab.QUEUE -> QueueCard(
+                                state = state,
+                                selected = ui.queueIndex == 0,
+                                focused = ui.region == FilesRegion.LIST && state.transfer == null,
+                                onSelect = {
+                                    ui.region = FilesRegion.LIST
+                                    ui.queueIndex = 0
+                                },
+                                onOpen = onOpenTransfer,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
             }
             FilesDetail(
@@ -483,11 +501,12 @@ private fun FilesPathBar(
     focused: Boolean,
     onPath: () -> Unit,
 ) {
+    val ring = focusRingAmount(focused)
     Row(
         Modifier
             .fillMaxWidth()
             .height(28.dp)
-            .gamepadFocusRing(focused, 7.dp)
+            .gamepadFocusRing(ring, 7.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(LumaColors.Surface1)
             .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
@@ -661,10 +680,11 @@ private fun FilesListTop(
             FilesTab.entries.forEach { item ->
                 val active = item == tab
                 val focused = region == FilesRegion.TABS && tabCursor == item.ordinal
+                val ring = focusRingAmount(focused)
                 Row(
                     Modifier
                         .height(30.dp)
-                        .gamepadFocusRing(focused, 7.dp)
+                        .gamepadFocusRing(ring, 7.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .background(if (active) LumaColors.AccentSoft else Color.Transparent)
                         .clickable { onTab(item) }
@@ -688,10 +708,11 @@ private fun FilesListTop(
             style = LumaType.caption,
             color = LumaColors.Tertiary,
         )
+        val refreshRing = focusRingAmount(region == FilesRegion.TABS && tabCursor == 2)
         Row(
             Modifier
                 .height(30.dp)
-                .gamepadFocusRing(region == FilesRegion.TABS && tabCursor == 2, 7.dp)
+                .gamepadFocusRing(refreshRing, 7.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(LumaColors.Surface2)
                 .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
@@ -1288,11 +1309,12 @@ private fun DetailActionButton(
     focused: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val ring = focusRingAmount(focused)
     Row(
         Modifier
             .fillMaxWidth()
             .height(34.dp)
-            .gamepadFocusRing(focused, 9.dp)
+            .gamepadFocusRing(ring, 9.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (primary) LumaColors.Accent else LumaColors.Surface2)
             .border(
@@ -1407,11 +1429,18 @@ private fun PathEditorOverlay(
     focusRequester: FocusRequester,
     onConfirm: () -> Unit,
 ) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(LumaMotion.OverlayIn),
+        label = "path-overlay-in",
+    )
     Box(
         Modifier
             .fillMaxSize()
             .imePadding()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.62f * progress))
             .clickable(onClick = {}),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -1420,6 +1449,11 @@ private fun PathEditorOverlay(
                 .padding(top = 8.dp)
                 .width(520.dp)
                 .heightIn(max = 220.dp)
+                .graphicsLayer {
+                    alpha = progress
+                    scaleX = 0.97f + 0.03f * progress
+                    scaleY = 0.97f + 0.03f * progress
+                }
                 .clip(LumaShapes.sheet)
                 .background(LumaColors.Surface2)
                 .border(1.dp, LumaColors.OutlineStrong, LumaShapes.sheet)

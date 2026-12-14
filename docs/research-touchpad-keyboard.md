@@ -65,7 +65,7 @@
 
 - Moonlight：没有鼠标键/滚动/拖拽锁/键盘按钮，全靠手势；键盘靠三指点按，可发现性差。
 - Steam Link：Controller overlay 顶部有 Paste/Record/Play/Mouse mode/Mouse speed/Keyboard/Move mouse off-screen；布局可拖动、缩放、导入导出。
-- RustDesk：底部工具栏 + 键盘上方 KeyHelpTools（Ctrl/Alt/Shift/Win、Fn→F1–F12、Esc/Tab/方向键、Ctrl+C/V/S），可图钉固定。
+- RustDesk：`KeyHelpTools` 是覆盖在远程画面上（默认顶部）的全宽键条，不是键盘上方固定行；Ctrl/Alt/Shift/Win、Fn→F1–F12、Esc/Tab/方向键、Ctrl+C/V/S，可图钉固定；方向键在 More 层是横排。
 - AnyDesk：长按 logo 出可拖动 Session Menu，Input 磁贴里选 Special keyboard / 系统键盘。
 - Chrome Remote Desktop：自动隐藏 Action bar，菜单里 Trackpad/Touch、键盘、断开、Ctrl+Alt+Del。
 - 向日葵：虚拟鼠标浮层（中心移动、左右条左/右键、上下圆中键/滚动）+ 底部工具栏。
@@ -101,11 +101,11 @@
 
 ### 3.4 键盘专项补充（Jump / Splashtop / TeamViewer / Steam Link）
 
-- **Jump Desktop**：系统键盘 + 自绘 extra keys row。row 内常驻 Esc/Tab 和**粘滞** Shift/Ctrl/Alt/Win（连 Mac 为 Cmd）；横向滑动露出 F1–F12、Ctrl+Alt+Del、剪贴板文本、保存密码；支持浮动键盘；`Resize Screen for Keyboard` 可在键盘弹出时缩小主机画面。是“系统键盘 + 粘滞键条 + 画面避让”的最佳综合参考。
+- **Jump Desktop**：**完整自绘键盘**（不是系统键盘 + 键条）。主 QWERTY 页无方向键；顶部 extra row 常驻 Esc/Tab 和**粘滞** Shift/Ctrl/Alt/Win（连 Mac 为 Cmd）；123 页放符号；F1 页有 F1–F12 4×3 网格、PrtSc/ScrLk/Pause/Break，右下角是**倒 T 方向键**。extra row 横滑可出 Ctrl+Alt+Del、剪贴板文本等；支持浮动键盘；`Resize Screen for Keyboard` 可在键盘弹出时缩小主机画面。
 - **Splashtop**：系统虚拟键盘，Android 可在“虚拟键盘 / Function keys”间切换；Key Mode（发按键）与 Text Mode（本地联想词后发文本）双模式；支持自动弹键盘（仅标准 Windows 编辑框）；剪贴板可当按键输入。
 - **TeamViewer**：系统 IME + 专用键盘（`TVSpecialKeyboard`）+ 预定义快捷键面板；接口有 `SendVirtualKey` / `SendUnicode` / `SendCtrlAltDel`，可发 Win+E、Ctrl+P 等组合；剪贴板可按按键输入。
 - **Steam Link**：串流内 `COverlayKeyboard` 是明确的“手柄方向键选键”方案：方向键在键位网格移动、A 输入、B 关闭，肩键切换层；键盘可由主机流控制消息请求显示，也可三指点按或手柄按键呼出。中文仍建议交系统 IME。
-- **RustDesk**：修饰键点击粘滞、active 高亮，Fn→F1–F12，More→Esc/Tab/Home/End/Ins/Del/PgUp/PgDn/方向键/Ctrl+C/V/S，可 pin；文本上屏用长度 diff，官方注释承认“光标在成对括号中间”会出错；iOS 额外处理 composing。
+- **RustDesk**：`KeyHelpTools` 是覆盖在远程画面上的全宽键条（默认顶部），不是键盘上方的固定行；修饰键点击粘滞、active 高亮，Fn→F1–F12，More→Esc/Tab/Home/End/Ins/Del/PgUp/PgDn/方向键/Ctrl+C/V/S，可 pin；方向键是横排，不是倒 T。文本上屏用长度 diff，官方注释承认“光标在成对括号中间”会出错；iOS 额外处理 composing。
 - **UU 远程**：官方截图显示下屏键盘三页签“输入法 / 快捷键 / 电脑键盘”，输入法页有中文候选与拼音键；快捷键页 + 电脑键盘页负责组合键与完整 PC 键位。是最接近掌机下屏键盘的产品形态。
 - **Windows App**：Scancode（发按键，适合快捷键/方向键）与 Unicode（发字符，支持本地 IME 中文）两种模式，是中文输入决策最清晰的模型。
 
@@ -153,7 +153,7 @@
 一级页签建议 3 个：`触摸板 | 输入 | 详情`。
 
 - **输入** 二级：`键盘 | 快捷键`
-  - 键盘：系统 IME + 修饰键/快捷键条
+  - 键盘：**自制键盘（默认主方案）** + 系统输入法备用 + 修饰键/快捷键条
   - 快捷键：顶部 Ctrl/Alt/Shift/Win（粘滞）、Fn→F1–F12、Esc/Tab/方向键；下方快捷键卡片
 - **详情**：状态（FPS/码率/RTT/丢包/首帧/丢帧）+ 连接信息 + 重连；入口为底部状态 chip、本地菜单、“详情”页签
 - 控制中心仍负责“调”，详情负责“看”
@@ -161,14 +161,19 @@
 
 ### 5.4 键盘
 
-- 中文交给系统 IME；“电脑键盘/修饰键条”只负责按键，不造中文输入法。
-- 修饰键条：Ctrl/Alt/Shift/Win 点击粘滞、下一次按键后释放、长按锁定；Fn 展开 F1–F12；常驻 Esc/Tab/方向键/Enter；Ctrl+C/V/S/A、Ctrl+Alt+Del。
+> **2026-12-14 决策反转：** 用户明确要求 **自制键盘作为主要输入方案，系统输入法只作备用**，
+> 并选定 **B：自制键盘只发按键给电脑，中文候选由电脑端输入法显示在上屏**，不做本地拼音、
+> 不恢复已删除的拼音词库。下文“中文交给系统 IME”是 2026-12-13 的调研结论，已被这条产品
+> 决策覆盖；系统 IME 仅在备用模式使用。当前串流页设计稿按此呈现。
+
+- 自制键盘只发按键，中文候选由电脑端输入法显示在上屏；系统 IME 仅作备用，不在本机做拼音候选。
+- 修饰键：Ctrl/Alt/Shift/Win 点击粘滞、下一次按键后释放、长按锁定；**不再做顶部小条**，改为键盘底排全尺寸键，和 Fn/Esc/Tab 同排；方向键单独放在右下角，按正常倒 T 排列；数字行用于选电脑端候选。输入框只在系统 IME 备用模式出现。
 - 快捷键页可自定义、排序；预设 picker 优先，不要求用户用软键盘“录制”（RustDesk 的录制依赖物理键盘）。
-- 文本走“本地 IME 组合 → 提交文本/UTF-8”；快捷键走按键通道；保留“主机 IME/按键模式”选项应对特殊输入框。
-- 组合文本、候选、退格同步沿用现有实现，但要做文本 diff 的边界处理（成对标点、光标位置），不要只按长度差。
+- 文本：系统 IME 备用模式走 UTF-8；自制键盘走按键通道，候选/预编辑由电脑端输入法负责；保留“系统 IME 文本模式”应对特殊输入框。
+- 组合文本、候选、退格同步只在系统 IME 备用模式沿用现有实现，仍要做文本 diff 的边界处理（成对标点、光标位置）。
 - 剪贴板双向同步，并提供“剪贴板文本转按键”后备。
 - 键盘弹出时画面避让：优先平移/缩放（Jump / Windows App 的做法），至少不能只把键盘盖上去。
-- “电脑键盘”完整布局列为后续；当前先用系统 IME + 修饰键/快捷键条。
+- “自制键盘”完整布局为本期主方案；系统 IME + 修饰键/快捷键条作为备用与补充。
 
 ## 6. 待办 / 未确认
 
@@ -177,7 +182,40 @@
 - 手柄鼠标模式（左摇杆/右摇杆/A/B）列为 P1，尚未实现。
 - 各产品默认模式多为“未找到官方说明”，本项目的默认值按双屏防误触/单屏触摸板优先自行确定。
 
-## 7. 主要来源
+## 7. 键盘布局专项（2026-12-14）
+
+三路补充调研：国外远控、国产远控、串流键盘。这里只统计**应用自己绘制的键位**；
+系统 IME 的 QWERTY 由输入法决定，不计入“布局”。
+
+### 7.1 对照表
+
+| 产品 | 键盘形态 | 主键区 | 修饰键 | 方向键 | 第二层/特殊键 | 中文候选 |
+|---|---|---|---|---|---|---|
+| UU 远程 | `输入法 / 快捷键 / 电脑键盘`；电脑键盘为全自绘 raw key | 10 列：`1–0` / `Q–P` / `A–L + Back` / `Z–M + Space + Enter` | 顶部常驻 Ctrl/Shift/Alt/Win + 组合键模式 | 主键盘没有；功能页右下**倒 T** | 功能页：符号、F1–F12、PrtSc/ScrLk/Pause、Ins/Home/PgUp/Del/End/PgDn | 输入法本机；电脑键盘主机候选；无专门中英键 |
+| ToDesk | `手机键盘 / 电脑键盘 / 安全键盘`；电脑键盘为全自绘 raw key | 10 列字符页（数字/QWERTY/ASDF/ZXCV） | 顶部横向特殊键条：Tab/Ctrl/Shift/Alt/Win/Esc/方向键/常用键 | 顶部条 + 功能页；倒 T | 功能页 F1–F12、PrtSc/ScrLk/Pause、Ins/Home/PgUp/Del/End/PgDn | 手机键盘本机；电脑键盘主机；无专门中英键 |
+| Jump Desktop | 完整自绘键盘，默认就是它 | 10 列 QWERTY，**无数字行**；Enter/Shift 在字母区 | 顶部 extra row：Esc/Tab + 粘滞 Shift/Ctrl/Alt/Win | 主键盘没有；F1 页右下**倒 T** | 123 符号页；F1 页 4×3 F1–F12 + PrtSc/ScrLk/Pause/Break；Home/End 等未找到 | 可选 This iPad / Remote Computer；屏幕键盘候选未找到 |
+| AnyDesk | 系统 IME + Special（无字母） | 特殊键 9 列 × 4 行 | Caps/Shift/AltGr/Ctrl/Win/Alt 全 toggle | 右下**倒 T**；Home/End/PgUp/PgDn/Ins/Del 在中间列 | F1–F12、Esc/Tab、导航 | 系统 IME 本机；Special 无字母 |
+| TeamViewer | 系统 IME + TVSpecialKeyboard | 特殊键 5 行 | 独立 extra toolbar Shift/Ctrl/Alt/Win | 右下**倒 T**；导航键分列 | F1–F12、PrtSc/ScrLk/Pause、Ins/Home/PgUp/Del/End/PgDn | 系统 IME 本机；Special 无字母 |
+| RustDesk | 系统 IME + KeyHelpTools 覆盖条 | 无自绘字母 | 键条 Ctrl/Alt/Shift/Win 粘滞 | More 层**横排**，不是倒 T | Fn→F1–F12；More→Esc/Tab/Home/End/Ins/Del/PgUp/PgDn/Ctrl+C/V/S | 系统 IME 本机 |
+| Windows App / Moonlight / Parsec / Chrome Remote Desktop | 系统 IME | 无自绘 | 无/仅菜单 Ctrl+Alt+Del | 无自绘 | 无自绘 | 本机 IME |
+| Steam Link | 自绘 overlay 键盘（手柄焦点） | 539.5×125 矮条，键位由主机 keymap 下发 | 未找到粘滞修饰键 | 未找到具体形状 | Paste/Record/性能浮层/Controller/Mouse | 未找到；主机 keymap |
+
+### 7.2 对本项目的结论
+
+- 大多数远控不是全键盘，而是“系统 IME + 特殊键条/面板”；全自绘只有 Jump，UU/ToDesk 把全自绘放在“电脑键盘”第二入口。我们把电脑键盘提为主方案、系统 IME 降为备用，是按 B 决策做的合理变体。
+- **10 列是主流全键盘宽度**（UU/ToDesk/Jump），不要做 15 列 PC 全键盘；我们 10 列 + 右下倒 T 方向键，键宽/触摸目标比 12 列更稳。
+- **数字行必须常驻**：UU/ToDesk 有，Jump 没有；主机候选用 1–9 选词，所以保留数字行是对的。
+- **方向键**：AnyDesk/TeamViewer/Jump/UU 功能页都用右下倒 T；RustDesk 横排是反例。当前设计的方向键位置正确，不用再改。
+- **修饰键**：UU/ToDesk/Jump 放顶部条/extra row，AnyDesk/TeamViewer 放左列；我们把 Ctrl/Alt/Shift/Win/Fn/Esc/Tab 放底排全尺寸，是为了解决顶部小条不好按的问题，保留。
+- **最大缺口是第二层**：UU/ToDesk/Jump 都有 F1–F12/导航/符号页。下一步应把 `?123` 和 `Fn` 做成真正的层：
+  - `?123`：符号页，保留 `，。` 和常用标点；
+  - `Fn`：F1–F12 4×3、PrtSc/ScrLk/Pause、Ins/Home/PgUp/Del/End/PgDn、Caps；方向键仍常驻。
+- **标点不要全藏第二层**：UU 横屏主键盘没有标点，聊天/代码要频繁翻页；我们的 `，。` 留在主键盘是对的，符号页补 `; ' - = [ ] \` 等。
+- **中文**：UU/ToDesk 都没有专门中英键，靠主机 IME；我们的 `中/英` 发 `Ctrl+Space`，是额外便利；快捷键页再放 Shift（中英）、Win+Space（键盘布局）两个宏。
+- **命名**：UU/ToDesk 把这种模式叫“电脑键盘”；建议把“自制键盘”改名为“电脑键盘”，系统输入法保持“系统输入法/备用”。
+- **候选可见性**：UU 在键盘弹出时平移主机画面，避免候选被键盘挡住；我们是上屏/下屏分离，主机候选窗在上屏，下屏键盘不遮，天然占优。
+
+## 8. 主要来源
 
 - Moonlight：<https://github.com/moonlight-stream/moonlight-android>（`Game.java`、`RelativeTouchContext.java`、`AbsoluteTouchContext.java`、`PreferenceConfiguration.java`、`ControllerHandler.java`）
 - Steam Link：官方 APK 1.4.9 字符串/布局；<https://store.steampowered.com/steamlink/about/>
@@ -191,3 +229,11 @@
 - ToDesk：<https://www.todesk.com/helpcenter/solo-329.html>、<https://www.todesk.com/special_peripheralmapping.html>
 - UU 远程：<https://uuyc.163.com/help/20241203/40220_1197649.html>、<https://uuyc.163.com/help/20241203/40221_1197716.html>、<https://uuyc.163.com/blog/guide-controlbar-20250701.html>
 - RayLink：<https://www.raylink.live/helpcenter/support-1039.html>、<https://www.raylink.live/helpcenter/support-1046.html>、<https://www.raylink.live/helpcenter/support-1022.html>
+- 键盘布局专项补充（2026-12-14）：
+  - UU 远程：<https://apps.apple.com/cn/app/id1642306791>、<https://uuyc.163.com/help/20241203/40220_1197649.html>、<https://uuyc.163.com/features/keyboard/>（截图与 4.46.0 APK 资源）
+  - ToDesk：<https://apps.apple.com/cn/app/id1519407428>、<https://www.todesk.com/helpcenter/questions-281.html>、<https://www.todesk.com/helpcenter/questions-329.html>、<https://www.todesk.com/helpcenter/questions-393.html>（5.5.0 APK 资源）
+  - Jump Desktop：<https://docs.jumpdesktop.com/viewer/session/keyboard/>、主键盘图 <https://docs.jumpdesktop.com/assets/imported/viewer.session.keyboard/216423643-image-1.png>、F1 页图 <https://is1-ssl.mzstatic.com/image/thumb/Purple123/v4/fc/78/8d/fc788d7b-b069-8b46-0466-babdc6a90c43/pr_source.png/1200x900bb.png>
+  - AnyDesk：<https://support.anydesk.com/docs/anydesk-for-android>（9.1.0 APK 的 `keyboard_special_extended.xml`）
+  - TeamViewer：<https://www.teamviewer.com/en/download/android/>（15.84.340 APK 的 `keyboard.xml` / `TVSpecialKeyboard.java`）
+  - RustDesk：<https://github.com/rustdesk/rustdesk/blob/master/flutter/lib/mobile/pages/remote_page.dart#L720-L787>、<https://github.com/rustdesk/rustdesk/blob/master/flutter/lib/mobile/pages/remote_page.dart#L1003-L1205>
+  - Steam Link：<https://help.steampowered.com/en/faqs/view/7112-CD02-7B57-59F8>（官方 APK 的 `COverlayKeyboard`）

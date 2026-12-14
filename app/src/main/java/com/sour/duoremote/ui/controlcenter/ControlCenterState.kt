@@ -77,6 +77,13 @@ data class ControlRow(
     val pending: Boolean = false,
     val danger: Boolean = false,
     val tag: String? = null,
+    /** The row offers at least one VIP-only choice, like the main settings rows. */
+    val paid: Boolean = false,
+    /** Changing this value requires "应用并重连", like the main settings playback rows. */
+    val requiresReconnect: Boolean = false,
+    /** Free account currently sitting on a VIP value (normally prevented by convergence). */
+    val locked: Boolean = false,
+    val lockLabel: String? = null,
 )
 
 data class ControlAdjustment(
@@ -381,9 +388,10 @@ fun controlRows(
             ControlRow(
                 ControlField.RESOLUTION,
                 "分辨率",
-                "修改后需要重新协商视频",
+                "跟随窗口 / 1080p / 720p",
                 resolutionLabel(draft.resolution),
                 pending = draft.resolution != settings.resolution,
+                requiresReconnect = true,
             ),
             ControlRow(
                 ControlField.FPS,
@@ -391,7 +399,10 @@ fun controlRows(
                 "30 / 60 / 90 / 144 FPS；高帧率需主机支持",
                 "${draft.fps} FPS",
                 pending = draft.fps != settings.fps,
-                tag = if (member.known && !member.isVip) "免费 30" else null,
+                paid = true,
+                requiresReconnect = true,
+                locked = member.known && !member.isVip && draft.fps > 30,
+                lockLabel = if (member.known && !member.isVip && draft.fps > 30) "免费 30" else null,
             ),
             ControlRow(
                 ControlField.QUALITY,
@@ -399,7 +410,10 @@ fun controlRows(
                 "流畅 / 清晰 / 高清 / 原画",
                 qualityLabel(draft.quality),
                 pending = draft.quality != settings.quality,
-                tag = if (member.known && !member.isVip) "免费 高清" else null,
+                paid = true,
+                requiresReconnect = true,
+                locked = member.known && !member.isVip && draft.quality == "bluray",
+                lockLabel = if (member.known && !member.isVip && draft.quality == "bluray") "免费高清" else null,
             ),
             ControlRow(
                 ControlField.BITRATE,
@@ -407,7 +421,10 @@ fun controlRows(
                 "自动或 20–500 Mbps",
                 bitrateLabel(draft.bitrateMbps),
                 pending = draft.bitrateMbps != settings.bitrateMbps,
-                tag = if (member.known && !member.isVip) "免费 自动" else null,
+                paid = true,
+                requiresReconnect = true,
+                locked = member.known && !member.isVip && draft.bitrateMbps > 0,
+                lockLabel = if (member.known && !member.isVip && draft.bitrateMbps > 0) "免费自动" else null,
             ),
         )
     } else {

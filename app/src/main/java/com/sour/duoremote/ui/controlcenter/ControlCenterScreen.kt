@@ -54,6 +54,7 @@ import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaTabTransition
+import com.sour.duoremote.ui.luma.lumaPageEnter
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.luma.LumaValueText
 import com.sour.duoremote.ui.shell.DuoConfirmPanel
@@ -91,7 +92,7 @@ fun ControlCenterScreen(
         !member.isVip
     BackHandler(onBack = onClose)
 
-    BoxWithConstraints(modifier.fillMaxSize().background(colors.bg)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(colors.bg).lumaPageEnter()) {
         val wide = maxWidth >= 700.dp
         Column(Modifier.fillMaxSize()) {
             DuoPageHeader(
@@ -406,7 +407,7 @@ private fun ControlList(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         state = listState,
-        contentPadding = PaddingValues(vertical = 4.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(rows) { index, row ->
@@ -497,6 +498,14 @@ private fun ControlRowView(
                 if (row.pending) {
                     RowTag("待应用", LumaColors.Warning)
                 }
+                if (row.requiresReconnect) {
+                    RowTag("重连", LumaColors.Tertiary)
+                }
+                if (row.locked) {
+                    RowTag(row.lockLabel ?: "VIP", LumaColors.Vip)
+                } else if (row.paid) {
+                    RowTag("VIP", LumaColors.Vip)
+                }
                 if (row.tag != null) {
                     RowTag(row.tag, LumaColors.Tertiary)
                 }
@@ -563,7 +572,7 @@ private fun ApplyBar(
         if (pending > 0) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 DuoBanner(
-                    "画质改动，应用后会重连视频",
+                    "画面设置改动，应用后会重连视频",
                     tone = BannerTone.Warning,
                     trailing = "$pending 项",
                 )

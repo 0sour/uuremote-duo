@@ -26,6 +26,15 @@ class ProtoWriter {
         if (value) integer(field, 1)
     }
 
+    /** Protobuf `float` uses fixed32 wire type 5, little-endian. */
+    fun float(field: Int, value: Float) {
+        varint((field * 8 + 5).toLong())
+        val bits = java.lang.Float.floatToIntBits(value)
+        for (shift in 0..24 step 8) {
+            bytes.add(((bits ushr shift) and 0xff).toByte())
+        }
+    }
+
     private fun varint(value: Long) {
         var current = value
         while (true) {

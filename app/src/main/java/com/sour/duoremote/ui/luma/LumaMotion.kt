@@ -4,6 +4,7 @@ package com.sour.duoremote.ui.luma
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,11 +15,19 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
 /**
  * Shared motion for the browse shell.
@@ -35,6 +44,28 @@ object LumaMotion {
     const val ValueIn = 130
     const val ValueOut = 70
     const val Select = 160
+    const val OverlayIn = 120
+}
+
+/**
+ * Fade + tiny rise for a page that is composed by a route switch (file page, local picker).
+ * Unlike [LumaPageTransition] this keeps the page mounted and only eases its first frame in,
+ * so it is safe for pages that own focus and a file-only session.
+ */
+@Composable
+fun Modifier.lumaPageEnter(key: Any? = null): Modifier {
+    var started by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) { started = true }
+    val progress by animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = tween(LumaMotion.PageIn),
+        label = "page-enter",
+    )
+    val density = LocalDensity.current
+    return graphicsLayer {
+        alpha = progress
+        translationY = with(density) { (12.dp * (1f - progress)).toPx() }
+    }
 }
 
 /** Fade + tiny rise for page/route swaps (rail destinations, overlays inside the shell). */

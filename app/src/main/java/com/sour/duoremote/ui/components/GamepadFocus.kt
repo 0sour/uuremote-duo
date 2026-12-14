@@ -1,6 +1,9 @@
 package com.sour.duoremote.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -10,8 +13,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
+
+/** Eased ring amount for controls that do not move every key press (tabs, paths, actions). */
+@Composable
+fun focusRingAmount(focused: Boolean): Float {
+    val amount by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(if (focused) LumaMotion.ValueIn else LumaMotion.ValueOut),
+        label = "focus-ring-amount",
+    )
+    return amount
+}
 
 /**
  * High-contrast selection ring for gamepad-driven UI.

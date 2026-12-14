@@ -189,12 +189,38 @@ class ControlCenterStateTest {
         state.open(base)
 
         val freeRows = state.rows(base, free)
-        assertEquals("免费 30", freeRows.first { it.field == ControlField.FPS }.tag)
-        assertEquals("免费 高清", freeRows.first { it.field == ControlField.QUALITY }.tag)
-        assertEquals("免费 自动", freeRows.first { it.field == ControlField.BITRATE }.tag)
+        val freeFps = freeRows.first { it.field == ControlField.FPS }
+        assertTrue(freeFps.paid)
+        assertTrue(freeFps.locked)
+        assertEquals("免费 30", freeFps.lockLabel)
+        val freeQuality = freeRows.first { it.field == ControlField.QUALITY }
+        assertTrue(freeQuality.paid)
+        assertFalse(freeQuality.locked)
+        val freeBitrate = freeRows.first { it.field == ControlField.BITRATE }
+        assertTrue(freeBitrate.paid)
+        assertFalse(freeBitrate.locked)
 
         val vipRows = state.rows(base, vip)
-        assertNull(vipRows.first { it.field == ControlField.FPS }.tag)
-        assertNull(vipRows.first { it.field == ControlField.QUALITY }.tag)
+        assertFalse(vipRows.first { it.field == ControlField.FPS }.locked)
+        assertNull(vipRows.first { it.field == ControlField.FPS }.lockLabel)
+    }
+
+    @Test
+    fun playbackRowsMarkReconnectRequirement() {
+        val state = ControlCenterState()
+        state.open(base)
+
+        val reconnectRows = state.rows(base)
+            .filter { it.requiresReconnect }
+            .map { it.field }
+        assertEquals(
+            listOf(
+                ControlField.RESOLUTION,
+                ControlField.FPS,
+                ControlField.QUALITY,
+                ControlField.BITRATE,
+            ),
+            reconnectRows,
+        )
     }
 }

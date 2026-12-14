@@ -3,6 +3,8 @@ package com.sour.duoremote.session
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -19,10 +21,21 @@ import com.sour.duoremote.protocol.api.ErrorText
 import com.sour.duoremote.protocol.api.UuApiClient
 import com.sour.duoremote.protocol.file.FileTransferCodec
 import com.sour.duoremote.protocol.file.FileInfo
+import com.sour.duoremote.protocol.proto.CaptureChange
+import com.sour.duoremote.protocol.proto.CaptureChangeCodec
+import com.sour.duoremote.protocol.proto.CaptureSettingSyncCodec
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.proto.ClipboardCodec
+import com.sour.duoremote.protocol.proto.CursorMessage
+import com.sour.duoremote.protocol.proto.CursorShapeCodec
 import com.sour.duoremote.protocol.proto.FeatureFlags
+import com.sour.duoremote.protocol.proto.MainFieldProbe
+import com.sour.duoremote.protocol.proto.ProtoWriter
+import com.sour.duoremote.protocol.proto.RemoteSettingsCodec
+import com.sour.duoremote.protocol.proto.ReportErrorCodec
+import com.sour.duoremote.protocol.proto.ScreenSourcesCodec
 import com.sour.duoremote.protocol.proto.SendToRom
+import com.sour.duoremote.protocol.proto.SystemStateCodec
 import com.sour.duoremote.protocol.rtc.UuRtcClient
 import com.sour.duoremote.protocol.signaling.SignalingClient
 import com.sour.duoremote.protocol.signaling.SignalingEndpoint
@@ -49,6 +62,9 @@ import org.webrtc.VideoTrack
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
 enum class SessionStage {
     IDLE,
@@ -66,11 +82,31 @@ data class StreamStats(
     val height: Int = 0,
     val bitrateMbps: Double = 0.0,
     val rttMs: Double = 0.0,
+    val decodeMs: Double = 0.0,
+    val jitterMs: Double = 0.0,
+    val jitterBufferMs: Double = 0.0,
+    val freezeCount: Long = 0,
+    val freezeMs: Double = 0.0,
     val packetsLost: Long = 0,
+    val packetsReceived: Long = 0,
     val droppedFrames: Long = 0,
     val firstFrameMs: Long = -1L,
     val codec: String? = null,
     val elapsedSeconds: Long = 0,
+)
+
+/** One contact in a [SessionController.touchNative] snapshot; coordinates are 0..1. */
+data class NativeTouchPoint(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+)
+
+/** A host cursor bitmap positioned by its hotspot, in bitmap pixels. */
+data class RemoteCursorShape(
+    val bitmap: Bitmap,
+    val hotspotX: Int,
+    val hotspotY: Int,
 )
 
 /** One upload item; the stream is opened lazily when the batch reaches this file. */
@@ -121,11 +157,22 @@ class SessionController(
         private set
     var stats by mutableStateOf(StreamStats())
         private set
+    var cursorShape by mutableStateOf<RemoteCursorShape?>(null)
+        private set
     var fileState by mutableStateOf(FileTransferState())
         private set
     val dataChannels = LinkedHashMap<String, DataChannel>()
     private val heldKeys = LinkedHashSet<Int>()
     private val heldMouseButtons = LinkedHashSet<Int>()
+    private val mouseMoveLock = Any()
+    private var mouseMoveX = 0f
+    private var mouseMoveY = 0f
+    private var mouseMoveDirty = false
+    private var mouseMoveJob: Job? = null
+    private val touchSeq = AtomicLong(1)
+    private var cursorShapeJob: Job? = null
+    private var cursorShapeGeneration = 0
+    private var cursorShapeHash = 0
     private var statsJob: Job? = null
     private var statsStartedAt = 0L
     private var firstFrameMs = -1L
@@ -161,6 +208,17 @@ class SessionController(
         private set
     private var handshakeJob: Job? = null
     private var protocolSequence = 1L
+    private var controlRequestId = 1000L
+    private val pendingControlRpcs = ConcurrentHashMap.newKeySet<Long>()
+    /** Touch mode lets the host composite the real pointer; touchpad mode hides it and draws locally. */
+    private var hostCursorCaptureRequested = true
+    private var hostCursorCaptureApplied: Boolean? = null
+    private var cursorSettingJob: Job? = null
+    @Volatile
+    private var lastVideoFrameAt = 0L
+    private var lastCaptureRestartAt = 0L
+    private var lastCaptureType = Int.MIN_VALUE
+    private var stallJob: Job? = null
     private var uploadBatch: List<UploadSource>? = null
     private var uploadBatchDir: String? = null
     private var downloadBatch: List<DownloadSource>? = null
@@ -201,6 +259,7 @@ class SessionController(
     private var disconnectJob: Job? = null
     private var lastDeviceId: String? = null
     private var lastOptions: ByteArray? = null
+    private var lastStreamerData = ""
     private var userClosing = false
     private var rumbleAmplitude = -1
     private var clipboardSync = false
@@ -213,9 +272,15 @@ class SessionController(
         onLocalClipboardChanged()
     }
 
-    fun connect(deviceId: String, options: ByteArray = ConnectOptions.encode()) {
+    fun connect(
+        deviceId: String,
+        options: ByteArray = ConnectOptions.encode(),
+        streamerData: String = "",
+    ) {
         lastDeviceId = deviceId
         lastOptions = options
+        lastStreamerData = streamerData
+        OpsTrace.start(appContext)
         reconnectAttempts = 0
         userClosing = false
         gamepadSuppressed = false
@@ -226,6 +291,7 @@ class SessionController(
 
     private fun startConnect() {
         val deviceId = lastDeviceId ?: return
+        resetCursorShape()
         stopGamepad()
         stopClipboard()
         lastClipboardText = null
@@ -242,6 +308,11 @@ class SessionController(
         stopStats()
         protocolReady = false
         protocolSequence = 1L
+        controlRequestId = 1000L
+        pendingControlRpcs.clear()
+        hostCursorCaptureApplied = null
+        cursorSettingJob?.cancel()
+        cursorSettingJob = null
         handshakeJob?.cancel()
         handshakeJob = null
         clearTransferBatch()
@@ -286,6 +357,8 @@ class SessionController(
         disconnectJob = null
         lastDeviceId = null
         lastOptions = null
+        resetCursorShape()
+        OpsTrace.stop()
         stopGamepad()
         stopClipboard()
         releaseAllInput()
@@ -296,6 +369,11 @@ class SessionController(
         stopStats()
         protocolReady = false
         protocolSequence = 1L
+        controlRequestId = 1000L
+        pendingControlRpcs.clear()
+        hostCursorCaptureApplied = null
+        cursorSettingJob?.cancel()
+        cursorSettingJob = null
         handshakeJob?.cancel()
         handshakeJob = null
         clearTransferBatch()
@@ -379,6 +457,19 @@ class SessionController(
             stopGamepad()
         } else if (gamepadPassthrough && !viewOnly) {
             startGamepad()
+        }
+    }
+
+    /**
+     * The host can composite its real pointer into the video. Only enable it in direct-touch
+     * mode: in touchpad mode the client draws a local pointer, and showing both produces two
+     * cursors at different positions.
+     */
+    fun setHostCursorCapture(enabled: Boolean) {
+        if (hostCursorCaptureRequested == enabled && hostCursorCaptureApplied == enabled) return
+        hostCursorCaptureRequested = enabled
+        if (rtc != null) {
+            sendHostCursorCapture(enabled, "mode_change")
         }
     }
 
@@ -701,13 +792,48 @@ class SessionController(
         rtc?.setAudioPlayout(enabled)
     }
 
-    fun mouseAbsolute(x: Float, y: Float) {
+    /**
+     * Coalesces touchpad moves to ~60 Hz. The Duo's touchscreen reports up to 120 Hz;
+     * forwarding every sample flooded the host and stalled its video capture for
+     * seconds. Clicks pass force=true so the press happens at the exact cursor position.
+     */
+    fun mouseAbsolute(x: Float, y: Float, force: Boolean = false) {
         if (viewOnly) return
-        sendAction(
-            "mouse_move_absolute",
-            "abs_x" to x.coerceIn(0f, 1f),
-            "abs_y" to y.coerceIn(0f, 1f),
-        )
+        val cx = x.coerceIn(0f, 1f)
+        val cy = y.coerceIn(0f, 1f)
+        if (force) {
+            mouseMoveJob?.cancel()
+            mouseMoveJob = null
+            synchronized(mouseMoveLock) {
+                mouseMoveX = cx
+                mouseMoveY = cy
+                mouseMoveDirty = false
+            }
+            sendAction("mouse_move_absolute", "abs_x" to cx, "abs_y" to cy)
+            OpsTrace.count("mouse_send")
+            return
+        }
+        synchronized(mouseMoveLock) {
+            mouseMoveX = cx
+            mouseMoveY = cy
+            mouseMoveDirty = true
+        }
+        if (mouseMoveJob?.isActive == true) return
+        mouseMoveJob = scope.launch(Dispatchers.Default) {
+            while (true) {
+                val px: Float
+                val py: Float
+                synchronized(mouseMoveLock) {
+                    if (!mouseMoveDirty) return@launch
+                    mouseMoveDirty = false
+                    px = mouseMoveX
+                    py = mouseMoveY
+                }
+                sendAction("mouse_move_absolute", "abs_x" to px, "abs_y" to py)
+                OpsTrace.count("mouse_send")
+                delay(16L)
+            }
+        }
     }
 
     fun mouseRelative(dx: Float, dy: Float) {
@@ -731,6 +857,44 @@ class SessionController(
     fun mouseClick(button: Int) {
         if (viewOnly) return
         sendAction("mouse_click", "button" to button)
+    }
+
+    /**
+     * Native touch snapshot. The host expects a binary [Main.Message] with
+     * `field 20 -> InputEvent -> TouchEvent` on CONTROL_DATA_CHANNEL, not JSON:
+     * `Main { 1: seq, 2: nowMs, 20: { 1: { 1: type, 2: repeated {1:id,2:x,3:y,4:2,5:2} } } }`.
+     * [type] is 1=START, 2=MOVE, 3=END, 4=CANCEL; x/y are normalized to the remote screen.
+     */
+    fun touchNative(type: Int, points: List<NativeTouchPoint>) {
+        if (viewOnly) return
+        if (type !in 1..4) return
+        val valid = points
+            .filter { it.id in 0..9 && it.x in 0f..1f && it.y in 0f..1f }
+            .distinctBy { it.id }
+            .take(10)
+        if ((type <= 2) == valid.isEmpty()) return
+        val touch = ProtoWriter().apply {
+            integer(1, type.toLong())
+            valid.forEach { point ->
+                message(
+                    2,
+                    ProtoWriter().apply {
+                        integer(1, point.id.toLong())
+                        float(2, point.x)
+                        float(3, point.y)
+                        float(4, 2f)
+                        float(5, 2f)
+                    }.toByteArray(),
+                )
+            }
+        }.toByteArray()
+        val input = ProtoWriter().apply { message(1, touch) }.toByteArray()
+        val payload = ProtoWriter().apply {
+            integer(1, touchSeq.getAndIncrement())
+            integer(2, System.currentTimeMillis())
+            message(20, input)
+        }.toByteArray()
+        rtc?.sendControl(payload)
     }
 
     fun scroll(deltaX: Int, deltaY: Int) {
@@ -784,6 +948,9 @@ class SessionController(
 
     /** Releases keyboard, held mouse buttons, and neutralizes the pad in one call. */
     fun releaseAllInput() {
+        mouseMoveJob?.cancel()
+        mouseMoveJob = null
+        synchronized(mouseMoveLock) { mouseMoveDirty = false }
         if (gamepadEmulationMode != GamepadEmulationMode.OFF) {
             applyEmulated(gamepadEmulation.releaseAll())
         }
@@ -819,8 +986,7 @@ class SessionController(
             gamepadEmulationMode == GamepadEmulationMode.OFF &&
             !gamepadSuppressed &&
             !viewOnly &&
-            rtc != null &&
-            dataChannels.containsKey(UuRtcClient.CONTROL_CHANNEL)
+            rtc != null
 
     private fun startGamepad() {
         if (gamepadActive || gamepadEmulationMode != GamepadEmulationMode.OFF || !canGamepad()) return
@@ -974,6 +1140,7 @@ class SessionController(
                     is Float -> addProperty(name, value)
                     is Double -> addProperty(name, value)
                     is Boolean -> addProperty(name, value)
+                    is com.google.gson.JsonElement -> add(name, value)
                     else -> addProperty(name, value.toString())
                 }
             }
@@ -1004,7 +1171,11 @@ class SessionController(
             remoteClientId = clientId
             val controlId = UUID.randomUUID().toString()
             appControlId = controlId
-            signaling?.requestControl(lastOptions ?: ConnectOptions.encode(), controlId)
+            signaling?.requestControl(
+                lastOptions ?: ConnectOptions.encode(),
+                controlId,
+                lastStreamerData,
+            )
         }
 
         override fun onControlGranted(grant: SignalingClient.ControlGrant) {
@@ -1093,6 +1264,7 @@ class SessionController(
                 reconnectJob = null
                 setState(SessionStage.CHANNEL_READY, "串流通道已建立")
                 startStats()
+                startStallWatchdog()
                 startGamepad()
             }
         }
@@ -1111,6 +1283,9 @@ class SessionController(
             if (label == UuRtcClient.CONTROL_CHANNEL || label == UuRtcClient.TEXT_CHANNEL) {
                 maybeStartHandshake()
             }
+            if (label == UuRtcClient.CONTROL_CHANNEL) {
+                scheduleHostCursorSetting()
+            }
             if (label == UuRtcClient.TEXT_CHANNEL) {
                 maybeStartClipboard()
             }
@@ -1125,6 +1300,7 @@ class SessionController(
                     setState(SessionStage.CHANNEL_READY, "串流通道已建立，视频渲染待接入")
                     startGamepad()
                     maybeStartHandshake()
+                    scheduleHostCursorSetting(1500)
                 }
 
                 PeerConnection.PeerConnectionState.FAILED -> {
@@ -1178,15 +1354,131 @@ class SessionController(
 
         override fun onTextMessage(bytes: ByteArray) {
             if (run != generation) return
+            val probe = runCatching {
+                MainFieldProbe.interestingFields(bytes)
+            }.getOrNull().orEmpty()
+            if (probe.isNotEmpty()) {
+                OpsTrace.record("main_fields", probe.joinToString(","))
+            }
+            val screens = runCatching { ScreenSourcesCodec.parseMain(bytes) }.getOrNull()
+            if (screens != null) {
+                OpsTrace.record(
+                    "screens",
+                    "ids=${screens.ids.joinToString("/")};current=${screens.current}",
+                )
+            }
+            val captureChange = runCatching { CaptureChangeCodec.parseMain(bytes) }.getOrNull()
+            if (captureChange != null) {
+                handleCaptureChange(captureChange)
+                return
+            }
+            val reportError = runCatching { ReportErrorCodec.parseMain(bytes) }.getOrNull()
+            if (reportError != null) {
+                OpsTrace.record(
+                    "report_error",
+                    "action=${reportError.action};code=${reportError.errorCode};" +
+                        "type=${reportError.typeValue};msg_len=${reportError.messageLength}",
+                )
+                return
+            }
+            val settingSync = runCatching { CaptureSettingSyncCodec.parseMain(bytes) }.getOrNull()
+            if (settingSync != null) {
+                OpsTrace.record(
+                    "capture_setting",
+                    "fps=${settingSync.fps};q=${settingSync.quality};" +
+                        "res_type=${settingSync.resolutionType};" +
+                        "size=${settingSync.width}x${settingSync.height}",
+                )
+                return
+            }
+            val secure = runCatching { SystemStateCodec.parseSecureDesktop(bytes) }.getOrNull()
+            if (secure != null) {
+                OpsTrace.record(
+                    "secure_desktop",
+                    "locked=${secure.locked};sas=${secure.sasShown};" +
+                        "ui_ready=${secure.clientUiReady}",
+                )
+                return
+            }
+            val permission = runCatching { SystemStateCodec.parsePermission(bytes) }.getOrNull()
+            if (permission != null) {
+                OpsTrace.record(
+                    "permission",
+                    "video=${permission.videoCaptureAllowed};" +
+                        "visible=${permission.contentVisible}",
+                )
+                return
+            }
+            if (handleCursorMessage(bytes)) return
             if (handleProtocolMessage(bytes)) return
             onRemoteClipboard(bytes)
         }
     }
 
+    private fun resetCursorShape() {
+        cursorShapeGeneration++
+        cursorShapeJob?.cancel()
+        cursorShapeJob = null
+        cursorShapeHash = 0
+        cursorShape = null
+    }
+
+    /**
+     * CONTROL_DATA_CHANNEL carries `Main { 15: Cursor { 2: Image } }` shape updates.
+     * Decode the PNG off the main thread and let the video overlay draw it at the
+     * client's virtual cursor position. Returns true for every cursor message so it
+     * does not fall through to the clipboard parser.
+     */
+    private fun handleCursorMessage(bytes: ByteArray): Boolean {
+        val message = runCatching { CursorShapeCodec.parseMain(bytes) }.getOrNull() ?: return false
+        if (message !is CursorMessage.Shape) return true
+        val image = message.image
+        val hash = image.png.contentHashCode()
+        if (hash == cursorShapeHash) return true
+        cursorShapeHash = hash
+        val shapeGeneration = ++cursorShapeGeneration
+        cursorShapeJob?.cancel()
+        cursorShapeJob = scope.launch(Dispatchers.Default) {
+            val decodeStarted = SystemClock.elapsedRealtime()
+            val bitmap = runCatching {
+                BitmapFactory.decodeByteArray(image.png, 0, image.png.size)
+            }.getOrNull() ?: return@launch
+            if (bitmap.width <= 0 || bitmap.height <= 0) return@launch
+            OpsTrace.record(
+                "cursor_png",
+                "${SystemClock.elapsedRealtime() - decodeStarted}ms/${image.png.size}B",
+            )
+            val scaleX = bitmap.width.toFloat() / image.width.coerceAtLeast(1)
+            val scaleY = bitmap.height.toFloat() / image.height.coerceAtLeast(1)
+            val hotspotX = (image.hotspotX * scaleX).roundToInt().coerceIn(0, bitmap.width)
+            val hotspotY = (image.hotspotY * scaleY).roundToInt().coerceIn(0, bitmap.height)
+            withContext(Dispatchers.Main.immediate) {
+                if (shapeGeneration == cursorShapeGeneration) {
+                    cursorShape = RemoteCursorShape(bitmap, hotspotX, hotspotY)
+                }
+            }
+        }
+        return true
+    }
+
     private fun handleProtocolMessage(bytes: ByteArray): Boolean {
+        val controlResponse = runCatching { RemoteSettingsCodec.parseResponse(bytes) }.getOrNull()
+        if (controlResponse != null &&
+            pendingControlRpcs.remove(controlResponse.requestId) &&
+            controlResponse.bodyFields.none { it == 4 }
+        ) {
+            OpsTrace.record(
+                "control_rpc_ack",
+                "id=${controlResponse.requestId};body=${controlResponse.bodyFields.joinToString("/")}",
+            )
+            return true
+        }
         val incoming = runCatching { FileTransferCodec.parseMain(bytes) }.getOrNull() ?: return false
         return when (incoming) {
             is FileTransferCodec.Incoming.Action -> {
+                if (incoming.action !in 0..1) {
+                    OpsTrace.record("simple_action", "action=${incoming.action}")
+                }
                 if (incoming.action == 0) {
                     val sent = rtc?.sendBinary(
                         UuRtcClient.CONTROL_CHANNEL,
@@ -1198,14 +1490,10 @@ class SessionController(
                         ),
                     ) == true
                     if (sent) {
-                        protocolReady = true
-                        handshakeJob?.cancel()
-                        handshakeJob = null
+                        onProtocolReady()
                     }
                 } else if (incoming.action == 1) {
-                    protocolReady = true
-                    handshakeJob?.cancel()
-                    handshakeJob = null
+                    onProtocolReady()
                 }
                 true
             }
@@ -1221,13 +1509,119 @@ class SessionController(
         }
     }
 
+    private fun onProtocolReady() {
+        val firstReady = !protocolReady
+        protocolReady = true
+        handshakeJob?.cancel()
+        handshakeJob = null
+        // ConnectOptions asks for desktop capture, but the host keeps a per-window capture
+        // source between sessions. The official client explicitly sends CaptureDesktop after
+        // the control session is up; do the same so a stale window source cannot stall us.
+        if (firstReady) {
+            sendCaptureAction(4, "desktop_on_ready")
+            // CursorSetting does not depend on the SimpleAction handshake; the control channel
+            // is already open here, so only schedule it if the channel-open path did not.
+            scheduleHostCursorSetting()
+        }
+    }
+
+    /**
+     * Send CursorSetting once the CONTROL channel has settled. The host may composite the
+     * pointer from ConnectOptions alone, so touchpad mode must explicitly turn it off even if
+     * the SimpleAction handshake never completes.
+     */
+    private fun scheduleHostCursorSetting(delayMs: Long = 600) {
+        cursorSettingJob?.cancel()
+        val run = generation
+        cursorSettingJob = scope.launch {
+            delay(delayMs)
+            if (run != generation) return@launch
+            if (rtc == null) return@launch
+            sendHostCursorCapture(hostCursorCaptureRequested, "control_ready")
+        }
+    }
+
+    private fun sendHostCursorCapture(enabled: Boolean, reason: String) {
+        if (hostCursorCaptureApplied == enabled) return
+        val requestId = controlRequestId++
+        pendingControlRpcs.add(requestId)
+        val sent = rtc?.sendBinary(
+            UuRtcClient.CONTROL_CHANNEL,
+            RemoteSettingsCodec.encodeCursorSetting(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                capture = enabled,
+            ),
+        ) == true
+        if (sent) {
+            hostCursorCaptureApplied = enabled
+        } else {
+            pendingControlRpcs.remove(requestId)
+        }
+        OpsTrace.record(
+            "cursor_rpc",
+            "id=$requestId;capture=$enabled;sent=$sent;$reason",
+        )
+    }
+
+    /**
+     * Called by the renderer for every decoded frame. A stall watchdog uses this only to know
+     * whether the host is still producing pictures; it does not touch the video pipeline.
+     */
+    fun onVideoFrame() {
+        lastVideoFrameAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun sendCaptureAction(action: Int, reason: String) {
+        val sent = rtc?.sendBinary(
+            UuRtcClient.CONTROL_CHANNEL,
+            FileTransferCodec.encodeAction(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                action = action,
+            ),
+        ) == true
+        OpsTrace.record("capture_action", "action=$action;$reason;sent=$sent")
+    }
+
+    private fun handleCaptureChange(change: CaptureChange) {
+        if (change.type == lastCaptureType) return
+        lastCaptureType = change.type
+        OpsTrace.record(
+            "capture_change",
+            "type=${change.type};value=${change.typeValue};desc_len=${change.description.length}",
+        )
+        if (rtc == null) return
+        if (change.type == CaptureChange.TYPE_WINDOW || change.type == CaptureChange.TYPE_NONE) {
+            sendCaptureAction(4, "desktop_after_change")
+        }
+    }
+
+    /**
+     * The host's capture pipeline occasionally stops producing frames while continuing to send
+     * padding. Ask it to restart capture once the picture has been stale for 1.8 s, which is
+     * shorter than the receiver's ~3 s keyframe wait.
+     */
+    private fun startStallWatchdog() {
+        if (stallJob?.isActive == true) return
+        stallJob = scope.launch {
+            while (isActive) {
+                delay(250L)
+                if (videoTrack == null || rtc == null) continue
+                val now = SystemClock.elapsedRealtime()
+                val last = lastVideoFrameAt
+                if (last == 0L || now - last < CAPTURE_STALL_MS) continue
+                if (now - lastCaptureRestartAt < CAPTURE_RESTART_COOLDOWN_MS) continue
+                lastCaptureRestartAt = now
+                sendCaptureAction(8, "restart_after_stall=${now - last}ms")
+            }
+        }
+    }
+
     private fun maybeStartHandshake() {
         if (protocolReady || handshakeJob?.isActive == true) return
-        if (!dataChannels.containsKey(UuRtcClient.CONTROL_CHANNEL) ||
-            !dataChannels.containsKey(UuRtcClient.TEXT_CHANNEL)
-        ) {
-            return
-        }
+        if (rtc == null) return
         handshakeJob = scope.launch {
             repeat(HANDSHAKE_ATTEMPTS) {
                 if (protocolReady) return@launch
@@ -1237,9 +1631,19 @@ class SessionController(
                         seq = protocolSequence++,
                         timestamp = System.currentTimeMillis(),
                         action = 0,
+                        // The reference clients attach the same FeatureFlag to the EchoRequest;
+                        // without it this host never answers, so protocolReady stays false and
+                        // every capture action is skipped.
+                        flags = FeatureFlags(),
                     ),
                 ) == true
-                if (!sent) return@launch
+                if (!sent) {
+                    // onDataChannel fires before the channel is OPEN; keep retrying instead
+                    // of giving up, otherwise protocolReady never flips and capture actions
+                    // stay disabled for the whole session.
+                    delay(300)
+                    return@repeat
+                }
                 delay(500)
             }
         }
@@ -1278,6 +1682,31 @@ class SessionController(
                         firstFrameMs = (now - statsStartedAt).coerceAtLeast(0L)
                     }
                     val elapsedSeconds = (now - statsStartedAt).coerceAtLeast(0L) / 1000L
+                    OpsTrace.sample(
+                        fps = fps,
+                        droppedFrames = snapshot.framesDropped,
+                        freezeCount = snapshot.freezeCount,
+                        freezeMs = snapshot.freezeMs,
+                        bitrateMbps = bitrate,
+                        jitterMs = snapshot.jitterMs,
+                        jitterBufferMs = snapshot.jitterBufferMs,
+                        width = snapshot.width,
+                        height = snapshot.height,
+                        keyFrames = snapshot.keyFramesDecoded,
+                        packetsLost = snapshot.packetsLost,
+                        packetsReceived = snapshot.packetsReceived,
+                        framesReceived = snapshot.framesReceived,
+                        ssrc = snapshot.ssrc,
+                        nackCount = snapshot.nackCount,
+                        pliCount = snapshot.pliCount,
+                        firCount = snapshot.firCount,
+                        pauseCount = snapshot.pauseCount,
+                        assembled = snapshot.framesAssembled,
+                        decodeMs = snapshot.totalDecodeMs,
+                        processingMs = snapshot.totalProcessingMs,
+                        assemblyMs = snapshot.totalAssemblyMs,
+                        rttMs = snapshot.rttMs,
+                    )
                     scope.launch(Dispatchers.Main.immediate) {
                         stats = StreamStats(
                             fps = fps,
@@ -1285,7 +1714,17 @@ class SessionController(
                             height = snapshot.height,
                             bitrateMbps = bitrate,
                             rttMs = snapshot.rttMs,
+                            decodeMs = if (snapshot.framesDecoded > 0L) {
+                                snapshot.totalDecodeMs / snapshot.framesDecoded.toDouble()
+                            } else {
+                                0.0
+                            },
+                            jitterMs = snapshot.jitterMs,
+                            jitterBufferMs = snapshot.jitterBufferMs,
+                            freezeCount = snapshot.freezeCount,
+                            freezeMs = snapshot.freezeMs,
                             packetsLost = snapshot.packetsLost,
+                            packetsReceived = snapshot.packetsReceived,
                             droppedFrames = snapshot.framesDropped,
                             firstFrameMs = firstFrameMs,
                             codec = snapshot.codec,
@@ -1302,6 +1741,11 @@ class SessionController(
         statsJob?.cancel()
         statsJob = null
         stats = StreamStats()
+        stallJob?.cancel()
+        stallJob = null
+        lastVideoFrameAt = 0L
+        lastCaptureRestartAt = 0L
+        lastCaptureType = Int.MIN_VALUE
     }
 
     private fun setState(next: SessionStage, text: String?) {
@@ -1325,6 +1769,11 @@ class SessionController(
         stopStats()
         protocolReady = false
         protocolSequence = 1L
+        controlRequestId = 1000L
+        pendingControlRpcs.clear()
+        hostCursorCaptureApplied = null
+        cursorSettingJob?.cancel()
+        cursorSettingJob = null
         handshakeJob?.cancel()
         handshakeJob = null
         clearTransferBatch()
@@ -1368,5 +1817,7 @@ class SessionController(
         const val DISCONNECT_GRACE_MS = 5000L
         const val MAX_RECONNECT = 3
         const val HANDSHAKE_ATTEMPTS = 12
+        const val CAPTURE_STALL_MS = 1800L
+        const val CAPTURE_RESTART_COOLDOWN_MS = 6000L
     }
 }

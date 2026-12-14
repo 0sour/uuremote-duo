@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.sour.duoremote.protocol.signaling.SignalingClient
+import com.sour.duoremote.session.OpsTrace
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -61,6 +62,7 @@ class UuRtcClient(
     private var peer: PeerConnection? = null
     private var iceId: String = ""
     private var remoteDescriptionSet = false
+    private var statsDumped = false
     private val channels = LinkedHashMap<String, DataChannel>()
 
     fun start(grant: SignalingClient.ControlGrant, roomIceServers: JsonArray?) {
@@ -101,6 +103,27 @@ class UuRtcClient(
                     it.type == "inbound-rtp" &&
                         (it.members["kind"] == "video" || it.members["mediaType"] == "video")
                 }
+                if (!statsDumped) {
+                    statsDumped = true
+                    val entries = stats.values.filter {
+                        it.type == "inbound-rtp" &&
+                            (it.members["kind"] == "video" || it.members["mediaType"] == "video")
+                    }
+                    OpsTrace.record(
+                        "rtp_entries",
+                        entries.joinToString("|") { "${it.id}:ssrc=${it.members["ssrc"]}" },
+                    )
+                    OpsTrace.record(
+                        "rtp_keys",
+                        video?.members?.keys?.sorted()?.joinToString(",") ?: "",
+                    )
+                    OpsTrace.record(
+                        "stats_codecs",
+                        stats.values.filter { it.type == "codec" }.joinToString(",") {
+                            it.members["mimeType"].toString()
+                        },
+                    )
+                }
                 val members = video?.members.orEmpty()
                 val pair = stats.values.firstOrNull {
                     it.type == "candidate-pair" &&
@@ -110,16 +133,45 @@ class UuRtcClient(
                 val codec = codecId?.let { stats[it] }
                     ?.members
                     ?.get("mimeType") as? String
+                val jitterBufferEmitted =
+                    (members["jitterBufferEmittedCount"] as? Number)?.toDouble() ?: 0.0
+                val jitterBufferDelay =
+                    (members["jitterBufferDelay"] as? Number)?.toDouble() ?: 0.0
                 callback(
                     RtcStatsSnapshot(
                         fps = (members["framesPerSecond"] as? Number)?.toDouble() ?: 0.0,
                         width = (members["frameWidth"] as? Number)?.toInt() ?: 0,
                         height = (members["frameHeight"] as? Number)?.toInt() ?: 0,
                         bytesReceived = (members["bytesReceived"] as? Number)?.toLong() ?: 0L,
+                        packetsReceived = (members["packetsReceived"] as? Number)?.toLong() ?: 0L,
                         packetsLost = (members["packetsLost"] as? Number)?.toLong() ?: 0L,
+                        framesReceived = (members["framesReceived"] as? Number)?.toLong() ?: 0L,
+                        ssrc = (members["ssrc"] as? Number)?.toLong() ?: 0L,
                         framesDecoded = (members["framesDecoded"] as? Number)?.toLong() ?: 0L,
                         framesDropped = (members["framesDropped"] as? Number)?.toLong() ?: 0L,
+                        keyFramesDecoded = (members["keyFramesDecoded"] as? Number)?.toLong() ?: 0L,
+                        nackCount = (members["nackCount"] as? Number)?.toLong() ?: 0L,
+                        pliCount = (members["pliCount"] as? Number)?.toLong() ?: 0L,
+                        firCount = (members["firCount"] as? Number)?.toLong() ?: 0L,
+                        pauseCount = (members["pauseCount"] as? Number)?.toLong() ?: 0L,
+                        framesAssembled =
+                            (members["framesAssembledFromMultiplePackets"] as? Number)?.toLong() ?: 0L,
+                        totalDecodeMs =
+                            (members["totalDecodeTime"] as? Number)?.toDouble()?.times(1000.0) ?: 0.0,
+                        totalProcessingMs =
+                            (members["totalProcessingDelay"] as? Number)?.toDouble()?.times(1000.0) ?: 0.0,
+                        totalAssemblyMs =
+                            (members["totalAssemblyTime"] as? Number)?.toDouble()?.times(1000.0) ?: 0.0,
                         rttMs = ((pair?.members?.get("currentRoundTripTime") as? Number)?.toDouble()
+                            ?: 0.0) * 1000.0,
+                        jitterMs = ((members["jitter"] as? Number)?.toDouble() ?: 0.0) * 1000.0,
+                        jitterBufferMs = if (jitterBufferEmitted > 0.0) {
+                            jitterBufferDelay / jitterBufferEmitted * 1000.0
+                        } else {
+                            0.0
+                        },
+                        freezeCount = (members["freezeCount"] as? Number)?.toLong() ?: 0L,
+                        freezeMs = ((members["totalFreezesDuration"] as? Number)?.toDouble()
                             ?: 0.0) * 1000.0,
                         codec = codec,
                     ),
@@ -133,10 +185,26 @@ class UuRtcClient(
         val width: Int,
         val height: Int,
         val bytesReceived: Long,
+        val packetsReceived: Long = 0L,
         val packetsLost: Long,
+        val framesReceived: Long = 0L,
+        val ssrc: Long = 0L,
         val framesDecoded: Long = 0L,
         val framesDropped: Long = 0L,
+        val keyFramesDecoded: Long = 0L,
+        val nackCount: Long = 0L,
+        val pliCount: Long = 0L,
+        val firCount: Long = 0L,
+        val pauseCount: Long = 0L,
+        val framesAssembled: Long = 0L,
+        val totalDecodeMs: Double = 0.0,
+        val totalProcessingMs: Double = 0.0,
+        val totalAssemblyMs: Double = 0.0,
         val rttMs: Double,
+        val jitterMs: Double = 0.0,
+        val jitterBufferMs: Double = 0.0,
+        val freezeCount: Long = 0L,
+        val freezeMs: Double = 0.0,
         val codec: String?,
     )
 
@@ -190,6 +258,7 @@ class UuRtcClient(
 
     private fun startInternal(grant: SignalingClient.ControlGrant, roomIceServers: JsonArray?) {
         ensureFactory()
+        statsDumped = false
         iceId = grant.iceId
         val config = PeerConnection.RTCConfiguration(parseIceServers(grant.iceServers ?: roomIceServers))
         config.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -211,12 +280,21 @@ class UuRtcClient(
             MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
         )
-        val h264 = factory?.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO)
+        val videoCodecs = factory?.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO)
             ?.codecs
-            ?.filter { it.mimeType.equals("video/H264", ignoreCase = true) }
             .orEmpty()
-        if (h264.isNotEmpty()) {
-            runCatching { video.setCodecPreferences(h264) }
+        OpsTrace.record(
+            "rx_caps",
+            videoCodecs.joinToString(",") { codec ->
+                buildString {
+                    append(codec.mimeType).append('@').append(codec.preferredPayloadType)
+                    codec.parameters?.get("apt")?.let { append(":apt=").append(it) }
+                }
+            },
+        )
+        val preferred = VideoCodecPreferences.h264WithRtx(videoCodecs)
+        if (preferred.isNotEmpty()) {
+            runCatching { video.setCodecPreferences(preferred) }
         }
         connection.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
@@ -234,15 +312,18 @@ class UuRtcClient(
 
         connection.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription) {
+                val munged = SessionDescription(sdp.type, H264RtxSdp.addH264Rtx(sdp.description))
                 connection.setLocalDescription(object : SdpObserver {
                     override fun onCreateSuccess(description: SessionDescription) = Unit
                     override fun onSetSuccess() {
-                        listener.onLocalOffer(connection.localDescription?.description ?: sdp.description)
+                        val localSdp = connection.localDescription?.description ?: munged.description
+                        recordSdpSummary("offer", localSdp)
+                        listener.onLocalOffer(localSdp)
                     }
 
                     override fun onCreateFailure(error: String) = fail(IllegalStateException(error))
                     override fun onSetFailure(error: String) = fail(IllegalStateException(error))
-                }, sdp)
+                }, munged)
             }
 
             override fun onSetSuccess() = Unit
@@ -258,11 +339,13 @@ class UuRtcClient(
         when (data.stringOrNull("type")) {
             "answer" -> {
                 val sdp = data.stringOrNull("sdp") ?: return
+                recordSdpSummary("answer", sdp)
                 setRemote(SessionDescription(SessionDescription.Type.ANSWER, sdp), answer = true)
             }
 
             "offer", "restart_ice" -> {
                 val sdp = data.stringOrNull("sdp") ?: return
+                recordSdpSummary("remote_offer", sdp)
                 setRemote(SessionDescription(SessionDescription.Type.OFFER, sdp), answer = false)
             }
 
@@ -285,6 +368,29 @@ class UuRtcClient(
                 }
             }
         }
+    }
+
+    private fun recordSdpSummary(label: String, sdp: String) {
+        var h264 = 0
+        var rtx = 0
+        var nack = 0
+        var pli = 0
+        var fir = 0
+        sdp.lineSequence().forEach { line ->
+            if (line.startsWith("a=rtpmap:")) {
+                when {
+                    line.contains(" H264/") -> h264++
+                    line.contains(" rtx/") -> rtx++
+                }
+            } else if (line.startsWith("a=rtcp-fb:")) {
+                when {
+                    line.endsWith(" nack") -> nack++
+                    line.endsWith(" nack pli") -> pli++
+                    line.endsWith(" ccm fir") -> fir++
+                }
+            }
+        }
+        OpsTrace.record("sdp_$label", "h264=$h264;rtx=$rtx;nack=$nack;pli=$pli;fir=$fir")
     }
 
     private fun setRemote(description: SessionDescription, answer: Boolean) {

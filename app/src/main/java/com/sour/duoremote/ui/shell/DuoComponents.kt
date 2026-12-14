@@ -3,6 +3,7 @@ package com.sour.duoremote.ui.shell
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.compose.ui.focus.FocusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -178,7 +182,6 @@ fun DuoSettingRow(
     switchOn: Boolean = false,
     isSubpage: Boolean = false,
     enabled: Boolean = true,
-    requiresReconnect: Boolean = false,
     locked: Boolean = false,
     lockLabel: String? = null,
     /** The row offers at least one paid option; mark the card itself. */
@@ -249,10 +252,6 @@ fun DuoSettingRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (requiresReconnect) {
-                        Spacer(Modifier.width(6.dp))
-                        DuoChip("重连")
-                    }
                     if (locked) {
                         Spacer(Modifier.width(6.dp))
                         DuoChip(lockLabel ?: "VIP", LumaColors.Vip)
@@ -401,10 +400,18 @@ fun DuoOverlay(
         }
     }
 
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(LumaMotion.OverlayIn),
+        label = "duo-overlay-in",
+    )
+
     Box(
         modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
+            .background(Color.Black.copy(alpha = 0.68f * progress))
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onDismiss() })
             },
@@ -415,6 +422,11 @@ fun DuoOverlay(
                 .widthIn(max = width)
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 372.dp)
+                .graphicsLayer {
+                    alpha = progress
+                    scaleX = 0.97f + 0.03f * progress
+                    scaleY = 0.97f + 0.03f * progress
+                }
                 .clip(RoundedCornerShape(16.dp))
                 .background(LumaColors.Surface2)
                 .border(1.dp, LumaColors.Outline, RoundedCornerShape(16.dp))

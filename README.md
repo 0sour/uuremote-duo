@@ -259,6 +259,8 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 - 图标方向与位置对比：[docs/ui/icon-concepts.html](docs/ui/icon-concepts.html)、[docs/ui/icon-a-positions.html](docs/ui/icon-a-positions.html)
 - 页面设计稿：[docs/ui/](docs/ui/)
 - 触摸板/屏幕键盘调研：[docs/research-touchpad-keyboard.md](docs/research-touchpad-keyboard.md)
+- 官方协议地图与排查手册：[docs/protocol-map.md](docs/protocol-map.md)
+- 第三方 UU 客户端/远控做法与踩坑：[docs/remote-desktop-practices.md](docs/remote-desktop-practices.md)
 - 壳层前端参考 LumaDuo（GPL-3.0）：沿用其侧栏/顶栏/模式栏结构、焦点环与 `LumaTheme` 令牌，按 UUYC 的青色品牌色重绘；版权与来源见 [NOTICE](NOTICE)。
 - 最终图标：A1「双屏手柄」，与 Bili-Duo 同一套扁平双屏语言；黑底、白描上屏、青描下屏。
 - **不采用单色/主题图标**：单色会让上下屏与手柄细节糊在一起；adaptive icon 只有 background + foreground。

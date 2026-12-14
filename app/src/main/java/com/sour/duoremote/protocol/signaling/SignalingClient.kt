@@ -78,14 +78,18 @@ class SignalingClient(
      * Request control with the 0x04-prefixed ConnectOptions protobuf attachment.
      * Must be called after [Listener.onRoomInfo].
      */
-    fun requestControl(connectOptions: ByteArray, appControlId: String = UUID.randomUUID().toString()) {
+    fun requestControl(
+        connectOptions: ByteArray,
+        appControlId: String = UUID.randomUUID().toString(),
+        streamerData: String = "",
+    ) {
         val socket = webSocket ?: return
         val payload = JsonObject().apply {
             add("app_data", JsonObject().apply {
                 addProperty("_placeholder", true)
                 addProperty("num", 0)
             })
-            addProperty("streamer_data", "")
+            addProperty("streamer_data", streamerData)
             addProperty("app_control_id", appControlId)
         }
         val ackId = nextAckId.getAndIncrement()

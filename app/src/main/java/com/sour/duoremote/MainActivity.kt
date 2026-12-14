@@ -3,6 +3,8 @@ package com.sour.duoremote
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -13,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
+import android.view.Choreographer
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -39,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,11 +79,13 @@ import com.sour.duoremote.protocol.api.UuApiClient
 import com.sour.duoremote.protocol.file.FileEntry
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.rtc.RtcRuntime
+import com.sour.duoremote.protocol.signaling.StreamerCapability
 import com.sour.duoremote.session.ActiveTransfer
 import com.sour.duoremote.session.DownloadSource
 import com.sour.duoremote.session.DownloadTarget
 import com.sour.duoremote.session.FileTransferState
 import com.sour.duoremote.session.SessionController
+import com.sour.duoremote.session.OpsTrace
 import com.sour.duoremote.session.SessionStage
 import com.sour.duoremote.session.SessionKeepAliveService
 import com.sour.duoremote.session.TransferKind
@@ -157,15 +163,17 @@ import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
+import android.widget.Toast
 import com.sour.duoremote.ui.streaming.DualStreamingBottom
-import com.sour.duoremote.ui.streaming.ImeMode
-import com.sour.duoremote.ui.streaming.LocalMenuOverlay
+import com.sour.duoremote.ui.streaming.KbMode
+import com.sour.duoremote.ui.streaming.LocalMenuDrawer
 import com.sour.duoremote.ui.streaming.RemoteVideo
+import com.sour.duoremote.ui.streaming.ScreenInputMode
 import com.sour.duoremote.ui.streaming.SingleStreamingScreen
 import com.sour.duoremote.ui.streaming.StreamingUiState
 import com.sour.duoremote.ui.streaming.StreamingVideoTop
 import com.sour.duoremote.ui.streaming.ToolTab
-import com.sour.duoremote.ui.streaming.activateToolkitBody
+import com.sour.duoremote.ui.streaming.releaseKeyboardModifiers
 import com.sour.duoremote.ui.theme.DuoRemoteTheme
 import com.sour.duoremote.ui.theme.LocalDuoColors
 import kotlinx.coroutines.Dispatchers
@@ -188,6 +196,9 @@ class MainActivity : ComponentActivity() {
     private val controlCenter = ControlCenterState()
     private var controlCenterPaywall by mutableStateOf(false)
     private val filesUi = FilesUiState()
+
+    private val systemImeActive: Boolean
+        get() = streamingUi.tab == ToolTab.INPUT && streamingUi.kbMode == KbMode.SYSTEM
     private val localFilesUi = LocalFilesUiState()
     private var lastDownloadOpenUri: String? = null
     private var lastDownloadOpenMime: String? = null
@@ -387,6 +398,30 @@ class MainActivity : ComponentActivity() {
                 val stage = currentStage()
                 val layout = host.layout
 
+                val videoActive = sessionController?.videoTrack != null
+                DisposableEffect(videoActive) {
+                    if (!videoActive) {
+                        onDispose { }
+                    } else {
+                        val choreographer = Choreographer.getInstance()
+                        var lastFrameNanos = 0L
+                        val callback = object : Choreographer.FrameCallback {
+                            override fun doFrame(frameTimeNanos: Long) {
+                                if (lastFrameNanos != 0L) {
+                                    val gapMs = (frameTimeNanos - lastFrameNanos) / 1_000_000
+                                    if (gapMs >= 50) {
+                                        OpsTrace.record("ui_gap", gapMs.toString())
+                                    }
+                                }
+                                lastFrameNanos = frameTimeNanos
+                                choreographer.postFrameCallback(this)
+                            }
+                        }
+                        choreographer.postFrameCallback(callback)
+                        onDispose { choreographer.removeFrameCallback(callback) }
+                    }
+                }
+
                 // Debug only: start the bottom shell once the top's first frame is in. The
                 // cover stays on screen while the shell composes, so the bottom never shows
                 // a blank frame and the gap between the two panels stays small.
@@ -403,13 +438,13 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(
                     streamingUi.localMenu,
-                    streamingUi.imeMode,
+                    systemImeActive,
                     route,
                     showHelp,
                     pipMode,
                 ) {
                     val suppressed = streamingUi.localMenu ||
-                        streamingUi.imeMode != ImeMode.HIDDEN ||
+                        systemImeActive ||
                         route != AppRoute.Home ||
                         showHelp ||
                         pipMode
@@ -574,13 +609,13 @@ class MainActivity : ComponentActivity() {
                     }
                     if (menuPreview) {
                         // Debug-only visual harness for the in-stream local menu.
-                        LocalMenuOverlay(
-                            gamepadPassthrough = false,
-                            ui = streamingUi,
+                        LocalMenuDrawer(
+                            deviceName = activeDeviceName ?: "DESKTOP-2GURODP",
+                            connected = true,
                             onClose = {},
-                            onToggleGamepad = {},
                             onSettings = {},
-                            onControlCenter = {},
+                            onFiles = {},
+                            onHelp = {},
                             onDisconnect = {},
                         )
                     }
@@ -689,6 +724,9 @@ class MainActivity : ComponentActivity() {
                     val video = sessionController?.videoTrack
                     val client = sessionController
                     val selected = selectedDevice() ?: EmptyDevice
+                    LaunchedEffect(streamingUi.screenInput, client) {
+                        client?.setHostCursorCapture(true)
+                    }
                     when {
                         video != null && client != null && layout == HostLayout.DUAL -> StreamingVideoTop(
                             track = video,
@@ -699,7 +737,13 @@ class MainActivity : ComponentActivity() {
                             onMenu = ::closeControlCenter,
                             modifier = Modifier.fillMaxSize(),
                             diagnostics = duoSettings.diagnostics,
-                            directTouch = duoSettings.directTouch,
+                            directTouch = streamingUi.screenInput == ScreenInputMode.TOUCH,
+                            touchpadMode = streamingUi.screenInput == ScreenInputMode.TOUCHPAD,
+                            cursorVisible = false,
+                            cursorShape = client.cursorShape,
+                            cursor = { streamingUi.cursorX to streamingUi.cursorY },
+                            onTouchpadCursor = streamingUi::moveCursorTo,
+                            touchpadSensitivity = duoSettings.touchpadSensitivity,
                             onRemoteCursor = streamingUi::moveCursorTo,
                             viewOnly = duoSettings.viewOnly,
                             videoScale = duoSettings.videoScale,
@@ -781,6 +825,9 @@ class MainActivity : ComponentActivity() {
                     val selected = selectedDevice() ?: EmptyDevice
                     val video = sessionController?.videoTrack
                     val client = sessionController
+                    LaunchedEffect(streamingUi.screenInput, client) {
+                        client?.setHostCursorCapture(true)
+                    }
                     when {
                         video != null && client != null && layout == HostLayout.DUAL -> StreamingVideoTop(
                             track = video,
@@ -791,7 +838,13 @@ class MainActivity : ComponentActivity() {
                             onMenu = { streamingUi.localMenu = true },
                             modifier = Modifier.fillMaxSize(),
                             diagnostics = duoSettings.diagnostics,
-                            directTouch = duoSettings.directTouch,
+                            directTouch = streamingUi.screenInput == ScreenInputMode.TOUCH,
+                            touchpadMode = streamingUi.screenInput == ScreenInputMode.TOUCHPAD,
+                            cursorVisible = false,
+                            cursorShape = client.cursorShape,
+                            cursor = { streamingUi.cursorX to streamingUi.cursorY },
+                            onTouchpadCursor = streamingUi::moveCursorTo,
+                            touchpadSensitivity = duoSettings.touchpadSensitivity,
                             onRemoteCursor = streamingUi::moveCursorTo,
                             viewOnly = duoSettings.viewOnly,
                             videoScale = duoSettings.videoScale,
@@ -806,13 +859,11 @@ class MainActivity : ComponentActivity() {
                             settings = duoSettings,
                             member = memberState,
                             session = client,
-                            gamepadPassthrough = effectiveGamepadPassthrough,
-                            onToggleGamepad = ::toggleGamepadPassthrough,
-                            onOpenSettings = { openSettings() },
-                            onOpenControlCenter = ::openControlCenter,
+                            onOpenFiles = ::openFiles,
+                            onUpdateSettings = ::updateSettings,
                             onDisconnect = ::disconnectSession,
                             onReconnect = ::reconnectSession,
-                            onBackToList = ::disconnectSession,
+                            onCopyDiagnostics = ::copyStreamDiagnostics,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -976,13 +1027,11 @@ class MainActivity : ComponentActivity() {
                         settings = duoSettings,
                         member = memberState,
                         session = client,
-                        gamepadPassthrough = effectiveGamepadPassthrough,
-                        onToggleGamepad = ::toggleGamepadPassthrough,
-                        onOpenSettings = { openSettings() },
-                        onOpenControlCenter = ::openControlCenter,
+                        onOpenFiles = ::openFiles,
+                        onUpdateSettings = ::updateSettings,
                         onDisconnect = ::disconnectSession,
                         onReconnect = ::reconnectSession,
-                        onBackToList = ::disconnectSession,
+                        onCopyDiagnostics = ::copyStreamDiagnostics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -995,13 +1044,11 @@ class MainActivity : ComponentActivity() {
                         settings = duoSettings,
                         member = memberState,
                         session = client,
-                        gamepadPassthrough = effectiveGamepadPassthrough,
-                        onToggleGamepad = ::toggleGamepadPassthrough,
-                        onOpenSettings = { openSettings() },
-                        onOpenControlCenter = ::openControlCenter,
+                        onOpenFiles = ::openFiles,
+                        onUpdateSettings = ::updateSettings,
                         onDisconnect = ::disconnectSession,
                         onReconnect = ::reconnectSession,
-                        onBackToList = ::disconnectSession,
+                        onCopyDiagnostics = ::copyStreamDiagnostics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -1566,9 +1613,11 @@ class MainActivity : ComponentActivity() {
         showHelp = false
         streamingUi.resetForNewSession()
         controlCenter.close()
+        val effective = memberState.effective(duoSettings)
         sessionController?.connect(
             device.id,
-            memberState.effective(duoSettings).toConnectOptions(),
+            effective.toConnectOptions(),
+            effective.toStreamerData(),
         )
     }
 
@@ -1587,9 +1636,11 @@ class MainActivity : ComponentActivity() {
         showHelp = false
         streamingUi.resetForNewSession()
         controlCenter.close()
+        val effective = memberState.effective(duoSettings)
         sessionController?.connect(
             device.id,
-            memberState.effective(duoSettings).toConnectOptions(fileTransfer = true),
+            effective.toConnectOptions(fileTransfer = true),
+            effective.toStreamerData(),
         )
     }
 
@@ -1611,9 +1662,11 @@ class MainActivity : ComponentActivity() {
 
     private fun reconnectSession() {
         val id = activeDeviceId ?: return
+        val effective = memberState.effective(duoSettings)
         sessionController?.connect(
             id,
-            memberState.effective(duoSettings).toConnectOptions(fileTransfer = fileOnlySession),
+            effective.toConnectOptions(fileTransfer = fileOnlySession),
+            effective.toStreamerData(),
         )
     }
 
@@ -2370,24 +2423,6 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { settingsStore.save(resolved) }
     }
 
-    private fun toggleGamepadPassthrough() {
-        updateSettings(duoSettings.copy(gamepadPassthrough = !duoSettings.gamepadPassthrough))
-    }
-
-    private fun activateLocalMenu(index: Int) {
-        when (index) {
-            0 -> streamingUi.localMenu = false
-            1 -> openControlCenter()
-            2 -> toggleGamepadPassthrough()
-            3 -> {
-                streamingUi.localMenu = false
-                openSettings()
-            }
-
-            4 -> disconnectSession()
-        }
-    }
-
     private fun refreshDevices() {
         lifecycleScope.launch { loadDevices() }
     }
@@ -2480,19 +2515,18 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    private fun DuoSettings.toConnectOptions(fileTransfer: Boolean = false): ByteArray {
-        val width: Int
-        val height: Int
-        when (resolution) {
-            "1280x720" -> {
-                width = 1280
-                height = 720
-            }
+    private data class CaptureSpec(
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val quality: Int,
+        val bitrateMbps: Int,
+    )
 
-            else -> {
-                width = 1920
-                height = 1080
-            }
+    private fun DuoSettings.captureSpec(): CaptureSpec {
+        val (width, height) = when (resolution) {
+            "1280x720" -> 1280 to 720
+            else -> 1920 to 1080
         }
         val qualityValue = when (quality) {
             "smooth" -> 1
@@ -2500,19 +2534,53 @@ class MainActivity : ComponentActivity() {
             "bluray" -> 4
             else -> 3
         }
-        return ConnectOptions.encode(
+        return CaptureSpec(
             width = width,
             height = height,
             fps = fps,
             quality = qualityValue,
-            maxBitrateMbps = bitrateMbps,
-            followLocal = resolution == "window",
+            bitrateMbps = bitrateMbps,
+        )
+    }
+
+    private fun localDisplaySize(): Pair<Int, Int> {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        return metrics.widthPixels to metrics.heightPixels
+    }
+
+    private fun DuoSettings.toConnectOptions(fileTransfer: Boolean = false): ByteArray {
+        val spec = captureSpec()
+        val (localWidth, localHeight) = localDisplaySize()
+        return ConnectOptions.encode(
+            width = spec.width,
+            height = spec.height,
+            localWidth = localWidth,
+            localHeight = localHeight,
+            fps = spec.fps,
+            quality = spec.quality,
+            maxBitrateMbps = spec.bitrateMbps,
             captureType = if (fileTransfer) {
                 ConnectOptions.CAPTURE_FILE_TRANSFER
             } else {
                 ConnectOptions.CAPTURE_DESKTOP
             },
             typeValue = if (fileTransfer) 0 else -1,
+            deviceId = secure.deviceId(),
+        )
+    }
+
+    private fun DuoSettings.toStreamerData(): String {
+        val spec = captureSpec()
+        val (localWidth, localHeight) = localDisplaySize()
+        return StreamerCapability.encode(
+            localWidth = localWidth,
+            localHeight = localHeight,
+            width = spec.width,
+            height = spec.height,
+            fps = spec.fps,
+            quality = spec.quality,
         )
     }
 
@@ -2784,6 +2852,14 @@ class MainActivity : ComponentActivity() {
         // hand it to the bottom Compose tree instead of dropping it via shellOwnsInput().
         val bottomOwnsUi = host.layout != HostLayout.SINGLE_TOP && presentation?.isShowing == true
         if (bottomOwnsUi) {
+            // Streaming owns its own focus rings and toolbar state. Handle pad keys before
+            // Compose's internal focus traversal can swallow them.
+            if (hasKey && hasToken && route == AppRoute.Home &&
+                sessionController?.videoTrack != null && !systemImeActive &&
+                handleStreamingKey(event)
+            ) {
+                return true
+            }
             // The file page draws its own focus rings and scrolls itself; letting Compose also
             // see the pad makes its hidden internal focus scroll the list while the rail ring
             // moves. Keep pad keys away from Compose on that route only.
@@ -2946,7 +3022,7 @@ class MainActivity : ComponentActivity() {
                 sessionController?.videoTrack != null &&
                 (effectiveGamepadPassthrough || gamepadEmulationActive) &&
                 !streamingUi.localMenu &&
-                streamingUi.imeMode == ImeMode.HIDDEN
+                !systemImeActive
             if (!passthroughOwnsStart) {
                 showHelp = true
                 return true
@@ -2956,121 +3032,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The Presentation owns the toolkit visually, but the Activity window may still receive pad
-     * events. Route them into the shared streaming state so a stray B cannot background the app.
+     * The lower screen is touch-only on the stream page: every pad press is forwarded to the
+     * remote host and never drives local menus or focus rings.
      */
     private fun handleStreamingKey(event: KeyEvent): Boolean {
         if (sessionController?.videoTrack == null) return false
-        val code = event.keyCode
-        if (streamingUi.localMenu) {
-            if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-            return when (code) {
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    streamingUi.localMenuIndex = (streamingUi.localMenuIndex + 4) % 5
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    streamingUi.localMenuIndex = (streamingUi.localMenuIndex + 1) % 5
-                    true
-                }
-
-                // Canonical A is the physical bottom B (confirm); canonical B is physical A.
-                KeyEvent.KEYCODE_BUTTON_A -> {
-                    activateLocalMenu(streamingUi.localMenuIndex)
-                    true
-                }
-
-                KeyEvent.KEYCODE_BUTTON_B -> {
-                    streamingUi.localMenu = false
-                    true
-                }
-
-                else -> isPadKey(code)
-            }
-        }
-        if (streamingUi.imeMode != ImeMode.HIDDEN) {
-            if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-            if (code == KeyEvent.KEYCODE_BUTTON_B) {
-                streamingUi.imeMode = ImeMode.HIDDEN
-                return true
-            }
-            return isPadKey(code)
-        }
         if (effectiveGamepadPassthrough || gamepadEmulationActive) {
-            return sessionController?.handleGamepadKey(code, event.action) == true
+            return sessionController?.handleGamepadKey(event.keyCode, event.action) == true
         }
-        if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-        return when (code) {
-            KeyEvent.KEYCODE_BUTTON_L1 -> {
-                sessionController?.releaseAllKeys()
-                sessionController?.releaseAllMouseButtons()
-                streamingUi.moveTab(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_R1 -> {
-                sessionController?.releaseAllKeys()
-                sessionController?.releaseAllMouseButtons()
-                streamingUi.moveTab(1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                streamingUi.moveToolkitFocus(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                streamingUi.moveToolkitFocus(1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                streamingUi.moveToolkitRow(down = false)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                streamingUi.moveToolkitRow(down = true)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_A -> {
-                if (streamingUi.toolkitFocusRow == 0) {
-                    sessionController?.releaseAllKeys()
-                    sessionController?.releaseAllMouseButtons()
-                    streamingUi.activateToolkitFocus(
-                        onSystemIme = { openSystemIme() },
-                    )
-                } else {
-                    activateToolkitBody(
-                        ui = streamingUi,
-                        session = sessionController ?: return true,
-                        onOpenSettings = { openSettings() },
-                        onReconnect = ::reconnectSession,
-                        onBackToList = ::disconnectSession,
-                    )
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_B -> {
-                streamingUi.localMenu = true
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
-
-            else -> false
-        }
+        return false
     }
 
     private fun handleStreamingMotion(event: MotionEvent): Boolean {
         if (route != AppRoute.Home) return false
         if (sessionController?.videoTrack == null) return false
         if (!effectiveGamepadPassthrough && !gamepadEmulationActive) return false
-        if (streamingUi.localMenu || streamingUi.imeMode != ImeMode.HIDDEN) return false
+        if (streamingUi.localMenu || systemImeActive) return false
         return sessionController?.handleGamepadMotion(event) == true
     }
 
@@ -3087,9 +3064,30 @@ class MainActivity : ComponentActivity() {
             code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
             code == KeyEvent.KEYCODE_BACK
 
-    private fun openSystemIme() {
-        streamingUi.tab = ToolTab.KEYBOARD
-        streamingUi.imeMode = ImeMode.SYSTEM
+    private fun copyStreamDiagnostics() {
+        val client = sessionController ?: return
+        val stats = client.stats
+        val settings = memberState.effective(duoSettings)
+        val text = buildString {
+            appendLine("UUYC-Duo 串流诊断")
+            appendLine("设备：${activeDeviceName ?: "—"}")
+            appendLine("画面：${if (stats.width > 0) "${stats.width}×${stats.height}" else "${settings.resolution}"}")
+            appendLine("帧率：${String.format(Locale.US, "%.0f", stats.fps)} FPS")
+            appendLine("码率：${String.format(Locale.US, "%.1f", stats.bitrateMbps)} Mbps")
+            appendLine("延迟：${String.format(Locale.US, "%.0f", stats.rttMs)} ms")
+            appendLine("丢包：${stats.packetsLost} pkts")
+            appendLine("丢帧：${stats.droppedFrames}")
+            appendLine("首帧：${if (stats.firstFrameMs >= 0) "${stats.firstFrameMs} ms" else "—"}")
+            appendLine("编码：${stats.codec?.removePrefix("video/") ?: "H.264"}")
+            appendLine("会话：${stats.elapsedSeconds} s")
+            appendLine("输入：${if (duoSettings.viewOnly) "仅观看" else if (duoSettings.gamepadPassthrough) "直通电脑" else "本地操作"}")
+        }
+        runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("UUYC-Duo 诊断", text))
+            Toast.makeText(this, "诊断信息已复制", Toast.LENGTH_SHORT).show()
+            streamingUi.logEvent("已复制诊断信息")
+        }
     }
 
     private fun handleHomeKey(event: KeyEvent): Boolean {
@@ -4124,7 +4122,7 @@ class MainActivity : ComponentActivity() {
         sessionController?.setAudioPlayout(duoSettings.audio && !streamingUi.muted)
         sessionController?.setInputSuppressed(
             streamingUi.localMenu ||
-                streamingUi.imeMode != ImeMode.HIDDEN ||
+                systemImeActive ||
                 route != AppRoute.Home ||
                 showHelp,
         )
