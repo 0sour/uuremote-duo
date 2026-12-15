@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 enum class SettingsCategory(val label: String) {
     PICTURE("画面"),
     SCREEN("屏幕"),
+    SUPER("超级屏"),
     PERIPHERAL("外设"),
     SECURITY("安全"),
     NETWORK("网络"),

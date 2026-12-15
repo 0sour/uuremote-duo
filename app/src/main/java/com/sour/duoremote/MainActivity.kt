@@ -1,8 +1,11 @@
 package com.sour.duoremote
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -12,7 +15,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Rational
+import android.view.Choreographer
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -39,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +71,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.localVideoRotation
 import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.data.MemberTier
 import com.sour.duoremote.data.SecureStore
@@ -75,31 +82,38 @@ import com.sour.duoremote.protocol.api.UuApiClient
 import com.sour.duoremote.protocol.file.FileEntry
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.rtc.RtcRuntime
+import com.sour.duoremote.protocol.signaling.StreamerCapability
 import com.sour.duoremote.session.ActiveTransfer
 import com.sour.duoremote.session.DownloadSource
 import com.sour.duoremote.session.DownloadTarget
 import com.sour.duoremote.session.FileTransferState
 import com.sour.duoremote.session.SessionController
+import com.sour.duoremote.session.StreamStats
+import com.sour.duoremote.session.OpsTrace
 import com.sour.duoremote.session.SessionStage
-import com.sour.duoremote.session.SessionKeepAliveService
+import com.sour.duoremote.session.QueueTaskStatus
+import com.sour.duoremote.session.TransferDirection
+import com.sour.duoremote.session.TransferHistoryItem
+import com.sour.duoremote.session.TransferHistoryStatus
+import com.sour.duoremote.session.TransferItemType
 import com.sour.duoremote.session.TransferKind
 import com.sour.duoremote.session.TransferStatus
+import com.sour.duoremote.session.TransferTask
 import com.sour.duoremote.session.UploadSource
 import com.sour.duoremote.ui.AppRoute
 import com.sour.duoremote.ui.components.GamepadHelpOverlay
-import com.sour.duoremote.ui.controlcenter.ControlCenterScreen
-import com.sour.duoremote.ui.controlcenter.ControlCenterState
-import com.sour.duoremote.ui.controlcenter.ControlField
-import com.sour.duoremote.ui.controlcenter.controlRows
 import com.sour.duoremote.ui.devices.DeviceManageAction
 import com.sour.duoremote.ui.devices.DeviceManageScreen
 import com.sour.duoremote.ui.devices.DeviceManageUiState
+import com.sour.duoremote.ui.files.FileTransferFlowScreen
+import com.sour.duoremote.ui.files.FileTransferTopOverview
 import com.sour.duoremote.ui.files.FilesDetailAction
+import com.sour.duoremote.ui.files.FilesHistoryFilter
+import com.sour.duoremote.ui.files.FilesQueueTab
 import com.sour.duoremote.ui.files.FilesRailItem
 import com.sour.duoremote.ui.files.FilesRegion
-import com.sour.duoremote.ui.files.FilesScreen
+import com.sour.duoremote.ui.files.FilesScreenPage
 import com.sour.duoremote.ui.files.FilesTab
-import com.sour.duoremote.ui.files.FilesTopPreview
 import com.sour.duoremote.ui.files.FilesUiState
 import com.sour.duoremote.ui.files.filesDetailActions
 import com.sour.duoremote.ui.files.filesRailItems
@@ -109,11 +123,11 @@ import com.sour.duoremote.ui.files.LocalFilesUiState
 import com.sour.duoremote.ui.files.LocalLocation
 import com.sour.duoremote.ui.files.LocalPickerMode
 import com.sour.duoremote.ui.files.LocalPickerRegion
-import com.sour.duoremote.ui.files.LocalPickerScreen
-import com.sour.duoremote.ui.files.LocalRootKind
-import com.sour.duoremote.ui.files.localRootsForMode
+import com.sour.duoremote.ui.files.LocalVolume
+import com.sour.duoremote.ui.files.LocalVolumeKind
 import com.sour.duoremote.ui.files.PendingDownload
 import com.sour.duoremote.ui.files.normalizeRemotePath
+import com.sour.duoremote.ui.files.pathLeafName
 import com.sour.duoremote.ui.home.BlackHost
 import com.sour.duoremote.ui.home.DemoDevice
 import com.sour.duoremote.ui.home.DemoDevices
@@ -157,15 +171,18 @@ import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
+import android.widget.Toast
 import com.sour.duoremote.ui.streaming.DualStreamingBottom
-import com.sour.duoremote.ui.streaming.ImeMode
-import com.sour.duoremote.ui.streaming.LocalMenuOverlay
+import com.sour.duoremote.ui.streaming.KbMode
+import com.sour.duoremote.ui.streaming.LocalMenuDrawer
 import com.sour.duoremote.ui.streaming.RemoteVideo
+import com.sour.duoremote.ui.streaming.ScreenInputMode
 import com.sour.duoremote.ui.streaming.SingleStreamingScreen
+import com.sour.duoremote.ui.streaming.StreamToolkit
 import com.sour.duoremote.ui.streaming.StreamingUiState
 import com.sour.duoremote.ui.streaming.StreamingVideoTop
 import com.sour.duoremote.ui.streaming.ToolTab
-import com.sour.duoremote.ui.streaming.activateToolkitBody
+import com.sour.duoremote.ui.streaming.releaseKeyboardModifiers
 import com.sour.duoremote.ui.theme.DuoRemoteTheme
 import com.sour.duoremote.ui.theme.LocalDuoColors
 import kotlinx.coroutines.Dispatchers
@@ -185,9 +202,10 @@ class MainActivity : ComponentActivity() {
     private val streamingUi = StreamingUiState()
     private val homeUi = HomeUiState()
     private val settingsUi = SettingsUiState()
-    private val controlCenter = ControlCenterState()
-    private var controlCenterPaywall by mutableStateOf(false)
     private val filesUi = FilesUiState()
+
+    private val systemImeActive: Boolean
+        get() = streamingUi.tab == ToolTab.INPUT && streamingUi.kbMode == KbMode.SYSTEM
     private val localFilesUi = LocalFilesUiState()
     private var lastDownloadOpenUri: String? = null
     private var lastDownloadOpenMime: String? = null
@@ -201,9 +219,9 @@ class MainActivity : ComponentActivity() {
     private val selectedId = mutableStateOf("")
     private var duoSettings by mutableStateOf(DuoSettings())
 
-    private val folderGrantLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri -> onFolderGrantResult(uri) }
+    private val storagePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { onStoragePermissionResult() }
 
     private lateinit var secure: SecureStore
     private lateinit var settingsStore: SettingsStore
@@ -211,9 +229,6 @@ class MainActivity : ComponentActivity() {
     private var hasToken by mutableStateOf(false)
     private val shellPreview by lazy {
         BuildConfig.DEBUG && intent.getBooleanExtra("shell_preview", false)
-    }
-    private val controlPreview by lazy {
-        shellPreview && intent.getStringExtra("shell_preview_screen") == "control"
     }
     private val menuPreview by lazy {
         BuildConfig.DEBUG && shellPreview &&
@@ -227,23 +242,10 @@ class MainActivity : ComponentActivity() {
         BuildConfig.DEBUG && shellPreview &&
             intent.getStringExtra("shell_preview_screen") == "files"
     }
-    private val demoFilesTopState = FileTransferState(
-        path = "C:\\Users\\Public\\Documents",
-        entries = listOf(
-            FileEntry(0, "Screenshots", 0, 0, "C:\\Users\\Public\\Documents\\Screenshots"),
-            FileEntry(1, "notes.txt", 12_400, 0, "C:\\Users\\Public\\Documents\\notes.txt"),
-            FileEntry(1, "demo.mp4", 48_000_000, 0, "C:\\Users\\Public\\Documents\\demo.mp4"),
-        ),
-        transfer = ActiveTransfer(
-            id = 1,
-            name = "demo.mp4",
-            kind = TransferKind.DOWNLOAD,
-            total = 48_000_000,
-            done = 22_000_000,
-            status = TransferStatus.TRANSFERRING,
-        ),
-    )
-    private var controlPreviewSettingsApplied = false
+    private val streamPreview by lazy {
+        BuildConfig.DEBUG && shellPreview &&
+            intent.getStringExtra("shell_preview_screen") == "stream"
+    }
     private var api by mutableStateOf<UuApiClient?>(null)
     private var loginController by mutableStateOf<LoginController?>(null)
     private var sessionController by mutableStateOf<SessionController?>(null)
@@ -284,11 +286,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var displayManager: DisplayManager
     private var presentation: DuoPresentation? = null
 
+    /** Streaming always forwards the physical gamepad to the host; no local handling. */
     private val effectiveGamepadPassthrough: Boolean
-        get() = duoSettings.gamepadPassthrough && !duoSettings.viewOnly
+        get() = !duoSettings.viewOnly
 
     private val gamepadEmulationActive: Boolean
-        get() = duoSettings.gamepadEmulation != "off" && !duoSettings.viewOnly
+        get() = false
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshDisplays()
@@ -327,21 +330,11 @@ class MainActivity : ComponentActivity() {
             )
             devices = DemoDevices
             selectedId.value = DemoDevices.first().id
-            if (controlPreview) {
-                controlCenter.open(duoSettings)
-                route = AppRoute.ControlCenter
-            }
         }
 
         lifecycleScope.launch {
             settingsStore.settings.collect { saved ->
                 duoSettings = saved
-                if (controlPreview && !controlPreviewSettingsApplied) {
-                    // The preview opens before DataStore emits; re-snapshot so the draft
-                    // matches the real saved values instead of showing a phantom pending row.
-                    controlPreviewSettingsApplied = true
-                    controlCenter.open(saved)
-                }
                 if (devices.isNotEmpty()) {
                     devices = sortDevices(
                         devices,
@@ -362,6 +355,7 @@ class MainActivity : ComponentActivity() {
                     invertRightY = saved.invertRightY,
                     viewOnly = saved.viewOnly,
                     gamepadEmulation = saved.gamepadEmulation,
+                    audioPlayback = saved.audio && !streamingUi.muted,
                 )
             }
         }
@@ -387,6 +381,30 @@ class MainActivity : ComponentActivity() {
                 val stage = currentStage()
                 val layout = host.layout
 
+                val videoActive = sessionController?.videoTrack != null
+                DisposableEffect(videoActive) {
+                    if (!videoActive) {
+                        onDispose { }
+                    } else {
+                        val choreographer = Choreographer.getInstance()
+                        var lastFrameNanos = 0L
+                        val callback = object : Choreographer.FrameCallback {
+                            override fun doFrame(frameTimeNanos: Long) {
+                                if (lastFrameNanos != 0L) {
+                                    val gapMs = (frameTimeNanos - lastFrameNanos) / 1_000_000
+                                    if (gapMs >= 50) {
+                                        OpsTrace.record("ui_gap", gapMs.toString())
+                                    }
+                                }
+                                lastFrameNanos = frameTimeNanos
+                                choreographer.postFrameCallback(this)
+                            }
+                        }
+                        choreographer.postFrameCallback(callback)
+                        onDispose { choreographer.removeFrameCallback(callback) }
+                    }
+                }
+
                 // Debug only: start the bottom shell once the top's first frame is in. The
                 // cover stays on screen while the shell composes, so the bottom never shows
                 // a blank frame and the gap between the two panels stays small.
@@ -403,13 +421,19 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(
                     streamingUi.localMenu,
-                    streamingUi.imeMode,
+                    streamingUi.streamSettingsOpen,
+                    streamingUi.superScreenOpen,
+                    streamingUi.screenPanelOpen,
+                    systemImeActive,
                     route,
                     showHelp,
                     pipMode,
                 ) {
                     val suppressed = streamingUi.localMenu ||
-                        streamingUi.imeMode != ImeMode.HIDDEN ||
+                        streamingUi.streamSettingsOpen ||
+                        streamingUi.superScreenOpen ||
+                        streamingUi.screenPanelOpen ||
+                        systemImeActive ||
                         route != AppRoute.Home ||
                         showHelp ||
                         pipMode
@@ -462,6 +486,7 @@ class MainActivity : ComponentActivity() {
                                     invertRightY = duoSettings.invertRightY,
                                     viewOnly = duoSettings.viewOnly,
                                     gamepadEmulation = duoSettings.gamepadEmulation,
+                                    audioPlayback = duoSettings.audio && !streamingUi.muted,
                                 )
                             }
                         }
@@ -482,16 +507,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(duoSettings.screenBrightness) {
-                    applyScreenBrightness()
-                }
-
-                LaunchedEffect(route, sessionController?.videoTrack) {
+                LaunchedEffect(route, sessionController?.videoTrack, duoSettings.keepScreenOn) {
                     updateKeepScreenOn()
-                    if (!controlPreview &&
-                        (route == AppRoute.ControlCenter || route == AppRoute.Files) &&
-                        sessionController?.videoTrack == null
-                    ) {
+                    if (route == AppRoute.Files && sessionController?.videoTrack == null) {
                         route = AppRoute.Home
                         filesReturnRoute = AppRoute.Home
                         localFilesUi.close()
@@ -547,24 +565,13 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Box(Modifier.fillMaxSize()) {
-                    if (filesTopPreview) {
-                        // Debug-only visual harness for the dual-screen top file summary.
-                        FilesTopPreview(demoFilesTopState, Modifier.fillMaxSize())
+                    if (streamPreview) {
+                        StreamToolkitPreviewContent()
+                    } else if (filesTopPreview) {
+                        // Debug-only visual harness for the dual-screen top flow overview.
+                        FilesTopPreviewContent()
                     } else if (filesPreview) {
-                        val previewUi = androidx.compose.runtime.remember { FilesUiState() }
-                        FilesScreen(
-                            state = demoFilesTopState,
-                            ui = previewUi,
-                            onList = {},
-                            onConfirmPath = { previewUi.closePathEditor() },
-                            onClose = {},
-                            onUpload = {},
-                            onDownload = {},
-                            onDownloadFolder = {},
-                            onOpenTransfer = {},
-                            onDeleteTransfer = {},
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        FilesPreviewContent()
                     } else {
                         ActivityContent(stage, layout)
                     }
@@ -574,13 +581,13 @@ class MainActivity : ComponentActivity() {
                     }
                     if (menuPreview) {
                         // Debug-only visual harness for the in-stream local menu.
-                        LocalMenuOverlay(
-                            gamepadPassthrough = false,
-                            ui = streamingUi,
+                        LocalMenuDrawer(
+                            deviceName = activeDeviceName ?: "DESKTOP-2GURODP",
+                            connected = true,
                             onClose = {},
-                            onToggleGamepad = {},
                             onSettings = {},
-                            onControlCenter = {},
+                            onFiles = {},
+                            onCopyDiagnostics = {},
                             onDisconnect = {},
                         )
                     }
@@ -685,63 +692,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                AppRoute.ControlCenter -> {
-                    val video = sessionController?.videoTrack
-                    val client = sessionController
-                    val selected = selectedDevice() ?: EmptyDevice
-                    when {
-                        video != null && client != null && layout == HostLayout.DUAL -> StreamingVideoTop(
-                            track = video,
-                            title = activeDeviceName ?: selected.name,
-                            status = client.message,
-                            stats = client.stats,
-                            session = client,
-                            onMenu = ::closeControlCenter,
-                            modifier = Modifier.fillMaxSize(),
-                            diagnostics = duoSettings.diagnostics,
-                            directTouch = duoSettings.directTouch,
-                            onRemoteCursor = streamingUi::moveCursorTo,
-                            viewOnly = duoSettings.viewOnly,
-                            videoScale = duoSettings.videoScale,
-                        )
-
-                        (video != null && client != null || controlPreview) &&
-                            layout == HostLayout.SINGLE_TOP -> ControlCenterScreen(
-                            state = controlCenter,
-                            settings = duoSettings,
-                            member = memberState,
-                            paywallOpen = controlCenterPaywall,
-                            onAdjust = ::adjustControlCenter,
-                            onApply = ::applyControlCenter,
-                            onCancel = ::cancelControlCenter,
-                            onClose = ::closeControlCenter,
-                            onOpenHelp = { showHelp = true },
-                            onDismissPaywall = { controlCenterPaywall = false },
-                            onOpenMembership = {
-                                controlCenterPaywall = false
-                                openMembershipPage()
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        layout == HostLayout.DUAL -> DuoTopScreen(
-                            destination = DuoDestination.DEVICES,
-                            device = selected,
-                            deviceCount = devices.size,
-                            onlineCount = devices.count { it.online },
-                            accountName = accountName,
-                            member = memberState,
-                            preferenceSummary = preferenceSummary(),
-                            settingsTop = settingsTop,
-                            sessionStatus = homeStatus(),
-                            version = "v${BuildConfig.VERSION_NAME}",
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        else -> BlackHost(modifier = Modifier.fillMaxSize())
-                    }
-                }
-
                 AppRoute.Devices -> when (layout) {
                     HostLayout.DUAL -> DuoTopScreen(
                         destination = DuoDestination.DEVICES,
@@ -765,10 +715,16 @@ class MainActivity : ComponentActivity() {
                     val video = sessionController?.videoTrack
                     val client = sessionController
                     when {
-                        video != null && client != null && layout == HostLayout.DUAL -> FilesTopPreview(
-                            state = client.fileState,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        video != null && client != null && layout == HostLayout.DUAL ->
+                            FileTransferTopOverview(
+                                filesUi = filesUi,
+                                localFilesUi = localFilesUi,
+                                tasks = client.transferTasks,
+                                history = client.transferHistory,
+                                remotePath = client.fileState.path,
+                                deviceName = activeDeviceName ?: "远程设备",
+                                modifier = Modifier.fillMaxSize(),
+                            )
 
                         video != null && client != null && layout == HostLayout.SINGLE_TOP ->
                             FilesRouteContent(client, Modifier.fillMaxSize())
@@ -781,6 +737,9 @@ class MainActivity : ComponentActivity() {
                     val selected = selectedDevice() ?: EmptyDevice
                     val video = sessionController?.videoTrack
                     val client = sessionController
+                    LaunchedEffect(streamingUi.screenInput, client) {
+                        client?.setHostCursorCapture(true)
+                    }
                     when {
                         video != null && client != null && layout == HostLayout.DUAL -> StreamingVideoTop(
                             track = video,
@@ -791,10 +750,17 @@ class MainActivity : ComponentActivity() {
                             onMenu = { streamingUi.localMenu = true },
                             modifier = Modifier.fillMaxSize(),
                             diagnostics = duoSettings.diagnostics,
-                            directTouch = duoSettings.directTouch,
+                            directTouch = streamingUi.screenInput == ScreenInputMode.TOUCH,
+                            touchpadMode = streamingUi.screenInput == ScreenInputMode.TOUCHPAD,
+                            cursorVisible = false,
+                            cursorShape = client.cursorShape,
+                            cursor = { streamingUi.cursorX to streamingUi.cursorY },
+                            onTouchpadCursor = streamingUi::moveCursorTo,
+                            touchpadSensitivity = duoSettings.touchpadSensitivity,
                             onRemoteCursor = streamingUi::moveCursorTo,
                             viewOnly = duoSettings.viewOnly,
                             videoScale = duoSettings.videoScale,
+                            rotationDegrees = localVideoRotation(duoSettings.screenOrientation),
                         )
 
                         video != null && client != null && layout == HostLayout.SINGLE_TOP -> SingleStreamingScreen(
@@ -806,13 +772,11 @@ class MainActivity : ComponentActivity() {
                             settings = duoSettings,
                             member = memberState,
                             session = client,
-                            gamepadPassthrough = effectiveGamepadPassthrough,
-                            onToggleGamepad = ::toggleGamepadPassthrough,
-                            onOpenSettings = { openSettings() },
-                            onOpenControlCenter = ::openControlCenter,
+                            onOpenFiles = ::openFiles,
+                            onUpdateSettings = ::updateSettings,
                             onDisconnect = ::disconnectSession,
                             onReconnect = ::reconnectSession,
-                            onBackToList = ::disconnectSession,
+                            onCopyDiagnostics = ::copyStreamDiagnostics,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -841,10 +805,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The remote file page and the in-app local picker share one host slot. Keeping this in one
-     * function ensures the Activity and the bottom Presentation render the same local state.
-     */
     @Composable
     private fun DeviceManageRouteContent(modifier: Modifier = Modifier) {
         DeviceManageScreen(
@@ -864,40 +824,64 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun FilesRouteContent(client: SessionController, modifier: Modifier = Modifier) {
-        if (localFilesUi.visible) {
-            LocalPickerScreen(
-                state = localFilesUi,
-                onBack = ::localBack,
-                onSelectRoot = ::selectLocalRoot,
-                onGrantFolder = ::grantLocalFolder,
-                onRevokeFolder = ::revokeLocalFolder,
-                onOpen = ::openLocalEntry,
-                onUp = ::localBack,
-                onRefresh = ::refreshLocal,
-                onSelect = localFilesUi::select,
-                onToggleMark = localFilesUi::toggleMarked,
-                onUploadFolder = ::uploadLocalFolder,
-                onConfirm = ::confirmLocalPicker,
-                modifier = modifier,
-            )
-        } else {
-            FilesScreen(
-                state = client.fileState,
-                ui = filesUi,
-                onList = { path ->
-                    client.listFiles(path)
-                    filesUi.select(0)
-                },
-                onConfirmPath = ::confirmFilePath,
-                onClose = ::closeFiles,
-                onUpload = ::openLocalUpload,
-                onDownload = ::openLocalDownload,
-                onDownloadFolder = ::openLocalFolderDownload,
-                onOpenTransfer = ::openTransferRecord,
-                onDeleteTransfer = ::deleteTransferRecord,
-                modifier = modifier,
-            )
-        }
+        FileTransferFlowScreen(
+            filesUi = filesUi,
+            localFilesUi = localFilesUi,
+            remoteState = client.fileState,
+            tasks = client.transferTasks,
+            history = client.transferHistory,
+            deviceName = activeDeviceName ?: "远程设备",
+            onBack = ::filesFlowBack,
+            onOpenQueue = {
+                filesUi.screen = FilesScreenPage.QUEUE
+                filesUi.queueTab = FilesQueueTab.QUEUE
+            },
+            onStartRemoteDownload = ::startDownloadFlow,
+            onStartLocalUpload = ::startUploadFlow,
+            onCancelTask = { task ->
+                client.cancelTransferTask(task.id)
+                filesUi.notice = "已取消 ${task.name}"
+            },
+            onRetryHistory = { item ->
+                client.retryTransferHistory(item.id)
+                filesUi.screen = FilesScreenPage.QUEUE
+                filesUi.queueTab = FilesQueueTab.QUEUE
+                filesUi.notice = "已重新加入队列"
+            },
+            onDeleteHistory = { item -> client.removeTransferHistory(item.id) },
+            onClearHistory = {
+                client.clearTransferHistory()
+                filesUi.clearHistoryConfirm = false
+                filesUi.notice = "已清空历史"
+            },
+            onOpenHistory = ::openHistoryItem,
+            onOpenRemoteFolder = ::openRemoteFlowFolder,
+            onRemoteDrive = ::openRemoteFlowPath,
+            onRemoteUp = ::remoteFlowUp,
+            onRemoteRefresh = {
+                filesUi.error = null
+                filesUi.notice = null
+                client.listFiles(client.fileState.path)
+            },
+            onOpenPathEditor = { filesUi.openPathEditor(client.fileState.path) },
+            onConfirmPath = ::confirmFilePath,
+            onClosePathEditor = { filesUi.closePathEditor() },
+            onToggleRemotePick = { entry -> filesUi.toggleRemotePick(entry, client.fileState.path) },
+            onRemoteNext = ::downloadFlowNext,
+            onRemoteUploadHere = ::uploadFlowEnqueue,
+            onRequestPermission = ::requestLocalPermission,
+            onSelectLocalVolume = ::selectLocalRoot,
+            onLocalUp = ::localFlowUp,
+            onLocalRefresh = ::refreshLocal,
+            onOpenLocalEntry = ::openLocalEntry,
+            onLocalNext = ::uploadFlowNext,
+            onLocalDownloadHere = ::downloadFlowEnqueue,
+            onClearMessage = {
+                filesUi.error = null
+                filesUi.notice = null
+            },
+            modifier = modifier,
+        )
     }
 
     @Composable
@@ -937,28 +921,6 @@ class MainActivity : ComponentActivity() {
 
                 AppRoute.Account -> AccountPageContent()
 
-                AppRoute.ControlCenter -> if (video != null && client != null) {
-                    ControlCenterScreen(
-                        state = controlCenter,
-                        settings = duoSettings,
-                        member = memberState,
-                        paywallOpen = controlCenterPaywall,
-                        onAdjust = ::adjustControlCenter,
-                        onApply = ::applyControlCenter,
-                        onCancel = ::cancelControlCenter,
-                        onClose = ::closeControlCenter,
-                        onOpenHelp = { showHelp = true },
-                        onDismissPaywall = { controlCenterPaywall = false },
-                        onOpenMembership = {
-                            controlCenterPaywall = false
-                            openMembershipPage()
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    BlackHost(modifier = Modifier.fillMaxSize())
-                }
-
                 AppRoute.Files -> if (video != null && client != null) {
                     FilesRouteContent(client, Modifier.fillMaxSize())
                 } else {
@@ -976,13 +938,11 @@ class MainActivity : ComponentActivity() {
                         settings = duoSettings,
                         member = memberState,
                         session = client,
-                        gamepadPassthrough = effectiveGamepadPassthrough,
-                        onToggleGamepad = ::toggleGamepadPassthrough,
-                        onOpenSettings = { openSettings() },
-                        onOpenControlCenter = ::openControlCenter,
+                        onOpenFiles = ::openFiles,
+                        onUpdateSettings = ::updateSettings,
                         onDisconnect = ::disconnectSession,
                         onReconnect = ::reconnectSession,
-                        onBackToList = ::disconnectSession,
+                        onCopyDiagnostics = ::copyStreamDiagnostics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -995,13 +955,11 @@ class MainActivity : ComponentActivity() {
                         settings = duoSettings,
                         member = memberState,
                         session = client,
-                        gamepadPassthrough = effectiveGamepadPassthrough,
-                        onToggleGamepad = ::toggleGamepadPassthrough,
-                        onOpenSettings = { openSettings() },
-                        onOpenControlCenter = ::openControlCenter,
+                        onOpenFiles = ::openFiles,
+                        onUpdateSettings = ::updateSettings,
                         onDisconnect = ::disconnectSession,
                         onReconnect = ::reconnectSession,
-                        onBackToList = ::disconnectSession,
+                        onCopyDiagnostics = ::copyStreamDiagnostics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -1015,139 +973,87 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setPickerKeepAlive(enabled: Boolean) {
-        val intent = Intent(this, SessionKeepAliveService::class.java)
-        runCatching {
-            if (enabled) {
-                ContextCompat.startForegroundService(this, intent)
-            } else {
-                stopService(intent)
-            }
+    private fun onStoragePermissionResult() {
+        if (!localFilesUi.visible || !localFilesUi.permissionPrompt) return
+        if (LocalFileAccess.hasAllFilesAccess(this)) {
+            showLocalVolumes()
+        } else {
+            localFilesUi.showPermissionPrompt("未授予所有文件访问权限")
         }
     }
 
-    private fun onFolderGrantResult(uri: Uri?) {
-        setPickerKeepAlive(false)
-        if (uri == null) {
-            if (localFilesUi.visible && localFilesUi.authPrompt) {
-                localFilesUi.showAuthPrompt("未授权文件夹，仍可使用应用目录")
-            }
-            return
-        }
-        val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        val granted = runCatching {
-            contentResolver.takePersistableUriPermission(uri, readWrite)
-        }.isSuccess
-        if (!granted) {
-            val readOnly = runCatching {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }.isSuccess
-            if (localFilesUi.visible) {
-                localFilesUi.showAuthPrompt(
-                    if (readOnly) {
-                        "该文件夹只授予了读取权限，请重新选择并允许编辑"
-                    } else {
-                        "无法保存文件夹授权，请重试"
-                    },
-                )
-            }
-            return
-        }
-        updateSettings(duoSettings.copy(localTreeUri = uri.toString()))
-        localFilesUi.updateTreeAvailable(true)
-        if (localFilesUi.visible) showAuthorizedRoot()
-    }
-
-    private fun grantLocalFolder() {
+    private fun requestLocalPermission() {
         if (!localFilesUi.visible) return
-        setPickerKeepAlive(true)
-        runCatching { folderGrantLauncher.launch(null) }
-            .onFailure {
-                setPickerKeepAlive(false)
-                localFilesUi.reportError("无法打开系统授权页")
-            }
-    }
-
-    private fun revokeLocalFolder() {
-        val raw = duoSettings.localTreeUri.trim()
-        if (raw.isNotEmpty()) {
-            val uri = runCatching { Uri.parse(raw) }.getOrNull()
-            if (uri != null) {
-                val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                if (runCatching {
-                        contentResolver.releasePersistableUriPermission(uri, readWrite)
-                    }.isFailure
-                ) {
-                    runCatching {
-                        contentResolver.releasePersistableUriPermission(
-                            uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                        )
-                    }
+        localFilesUi.reportError(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val appUri = Uri.parse("package:$packageName")
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, appUri)
+            runCatching { startActivity(intent) }.onFailure {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }.onFailure {
+                    localFilesUi.reportError("无法打开“所有文件访问权限”设置页")
                 }
             }
+        } else {
+            storagePermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                ),
+            )
         }
-        updateSettings(duoSettings.copy(localTreeUri = ""))
-        localFilesUi.updateTreeAvailable(false)
-        showAppRoot()
-        localFilesUi.note("已撤销文件夹授权，当前使用应用目录")
     }
 
-    private fun authorizedTreeUri(): Uri? {
-        val raw = duoSettings.localTreeUri.trim()
-        if (raw.isEmpty()) return null
-        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
-        return uri.takeIf { LocalFileAccess.hasTreePermission(this, it) }
-    }
-
-    private fun showAppRoot() {
-        localFilesUi.updateTreeAvailable(authorizedTreeUri() != null)
-        val root = LocalFileAccess.appRoot(this)
-        localFilesUi.beginAt(root)
-        loadLocal(root)
-    }
-
-    private fun showAuthorizedRoot() {
-        val uri = authorizedTreeUri()
-        if (uri == null) {
-            localFilesUi.updateTreeAvailable(false)
-            localFilesUi.showAuthPrompt("尚未授权文件夹，或授权已被系统收回")
+    private fun showLocalVolumes() {
+        val volumes = LocalFileAccess.volumes(this)
+        localFilesUi.updateVolumes(volumes)
+        if (volumes.isEmpty()) {
+            localFilesUi.showPermissionPrompt("未检测到可访问的存储设备")
             return
         }
-        val root = LocalFileAccess.authorizedRoot(this, uri)
-        if (root == null) {
-            localFilesUi.updateTreeAvailable(false)
-            localFilesUi.showAuthPrompt("无法读取该文件夹，请重新授权")
-            return
-        }
-        localFilesUi.updateTreeAvailable(true)
-        localFilesUi.beginAt(root)
-        loadLocal(root)
-    }
-
-    private fun selectLocalRoot(root: LocalRootKind) {
-        when (root) {
-            LocalRootKind.APP -> showAppRoot()
-            LocalRootKind.AUTHORIZED -> showAuthorizedRoot()
-            LocalRootKind.DOWNLOADS -> showDownloadsRoot()
+        val root = volumes.firstOrNull { it.kind == LocalVolumeKind.INTERNAL } ?: volumes.first()
+        if (localFilesUi.mode == LocalPickerMode.DOWNLOAD) {
+            openLocalDownloadRoot(root)
+        } else {
+            selectLocalRoot(root)
         }
     }
 
-    private fun showDownloadsRoot() {
-        localFilesUi.updateTreeAvailable(authorizedTreeUri() != null)
-        val root = LocalFileAccess.downloadsRoot()
-        if (root == null) {
-            localFilesUi.reportError("无法访问下载文件夹，已改用应用目录")
-            showAppRoot()
-            return
+    private fun openLocalDownloadRoot(root: LocalVolume) {
+        val rootLocation = LocalLocation(root.id, root.label, root.path)
+        val download = java.io.File(root.path, "Download")
+        if (download.isDirectory) {
+            val downloadLocation = LocalLocation(root.id, "Download", download.absolutePath)
+            localFilesUi.beginAt(rootLocation)
+            localFilesUi.push(downloadLocation)
+            loadLocal(downloadLocation)
+        } else {
+            selectLocalRoot(root)
         }
-        localFilesUi.beginAt(root)
-        loadLocal(root)
+    }
+
+    private fun selectLocalRoot(volume: LocalVolume) {
+        val location = LocalLocation(
+            volumeId = volume.id,
+            label = volume.label,
+            path = volume.path,
+        )
+        localFilesUi.beginAt(location)
+        loadLocal(location)
+    }
+
+    private fun startLocalPicker(
+        mode: LocalPickerMode,
+        remoteDir: String,
+        pending: List<PendingDownload>,
+    ) {
+        localFilesUi.open(mode = mode, remoteDir = remoteDir, pending = pending)
+        if (LocalFileAccess.hasAllFilesAccess(this)) {
+            showLocalVolumes()
+        } else {
+            localFilesUi.showPermissionPrompt()
+        }
     }
 
     private fun loadLocal(location: LocalLocation) {
@@ -1159,9 +1065,6 @@ class MainActivity : ComponentActivity() {
             result.onSuccess { entries ->
                 localFilesUi.loaded(token, location, entries)
             }.onFailure { error ->
-                if (location.root == LocalRootKind.AUTHORIZED) {
-                    localFilesUi.updateTreeAvailable(false)
-                }
                 localFilesUi.failed(
                     token,
                     "无法读取文件夹：${error.message ?: "权限或存储不可用"}",
@@ -1173,41 +1076,18 @@ class MainActivity : ComponentActivity() {
     private fun openLocalEntry(entry: LocalEntry) {
         if (!entry.isDirectory) return
         val current = localFilesUi.current ?: return
-        val next = when (current.root) {
-            LocalRootKind.APP -> LocalLocation(
-                root = LocalRootKind.APP,
-                label = entry.name,
-                path = entry.path,
-            )
-
-            LocalRootKind.AUTHORIZED -> {
-                val documentId = entry.documentId
-                if (documentId == null) {
-                    localFilesUi.reportError("无法打开该文件夹")
-                    return
-                }
-                LocalLocation(
-                    root = LocalRootKind.AUTHORIZED,
-                    label = entry.name,
-                    path = entry.path,
-                    treeUri = current.treeUri,
-                    documentId = documentId,
-                )
-            }
-
-            LocalRootKind.DOWNLOADS -> LocalLocation(
-                root = LocalRootKind.DOWNLOADS,
-                label = entry.name,
-                path = entry.path,
-            )
-        }
+        val next = LocalLocation(
+            volumeId = current.volumeId,
+            label = entry.name,
+            path = entry.path,
+        )
         localFilesUi.push(next)
         loadLocal(next)
     }
 
     private fun localBack() {
         if (!localFilesUi.visible) return
-        if (localFilesUi.authPrompt) {
+        if (localFilesUi.permissionPrompt) {
             localFilesUi.close()
             return
         }
@@ -1220,8 +1100,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshLocal() {
-        if (!localFilesUi.visible || localFilesUi.authPrompt) return
-        val current = localFilesUi.current ?: return
+        if (!localFilesUi.visible || localFilesUi.permissionPrompt) return
+        if (!LocalFileAccess.hasAllFilesAccess(this)) {
+            localFilesUi.showPermissionPrompt("所有文件访问权限已被收回")
+            return
+        }
+        val volumes = LocalFileAccess.volumes(this)
+        localFilesUi.updateVolumes(volumes)
+        val current = localFilesUi.current
+        if (current == null || volumes.none { it.id == current.volumeId }) {
+            showLocalVolumes()
+            return
+        }
         localFilesUi.retry()
         loadLocal(current)
     }
@@ -1231,12 +1121,11 @@ class MainActivity : ComponentActivity() {
         if (duoSettings.viewOnly) return
         filesUi.error = null
         filesUi.notice = null
-        localFilesUi.open(
+        startLocalPicker(
             mode = LocalPickerMode.UPLOAD,
             remoteDir = client.fileState.path,
             pending = emptyList(),
         )
-        if (authorizedTreeUri() != null) showAuthorizedRoot() else showAppRoot()
     }
 
     private fun openLocalDownload(entries: List<FileEntry>) {
@@ -1258,13 +1147,12 @@ class MainActivity : ComponentActivity() {
         }
         filesUi.error = null
         filesUi.notice = null
-        localFilesUi.open(
+        startLocalPicker(
             mode = LocalPickerMode.DOWNLOAD,
             remoteDir = client.fileState.path,
             pending = pending,
         )
         filesUi.clearMarked()
-        showDownloadsRoot()
     }
 
     private fun openLocalFolderDownload(entry: FileEntry) {
@@ -1279,7 +1167,7 @@ class MainActivity : ComponentActivity() {
         }
         filesUi.error = null
         filesUi.notice = null
-        localFilesUi.open(
+        startLocalPicker(
             mode = LocalPickerMode.DOWNLOAD,
             remoteDir = client.fileState.path,
             pending = listOf(
@@ -1292,7 +1180,6 @@ class MainActivity : ComponentActivity() {
             ),
         )
         filesUi.clearMarked()
-        showDownloadsRoot()
     }
 
     private fun confirmLocalPicker() {
@@ -1326,12 +1213,11 @@ class MainActivity : ComponentActivity() {
             localFilesUi.reportError("远端目录无效")
             return
         }
-        val treeUri = location.treeUri.takeIf { location.root == LocalRootKind.AUTHORIZED }
         localFilesUi.reportError(null)
         localFilesUi.note("正在扫描文件夹…")
         lifecycleScope.launch {
             val tree = withContext(Dispatchers.IO) {
-                LocalFileAccess.collectTree(this@MainActivity, entry, treeUri)
+                LocalFileAccess.collectTree(entry)
             }
             if (tree == null) {
                 localFilesUi.reportError("无法读取文件夹，或文件数量超过 5000")
@@ -1383,8 +1269,12 @@ class MainActivity : ComponentActivity() {
 
     private fun remoteJoin(parent: String, child: String): String {
         val base = parent.trimEnd('\\', '/')
-        val relative = child.trim().replace('/', '\\').trimStart('\\')
-        return "$base\\$relative"
+        val sep = if ('\\' in parent || parent.contains(':')) '\\' else if ('/' in parent) '/' else '\\'
+        val relative = child.trim()
+            .replace('\\', sep)
+            .replace('/', sep)
+            .trimStart(sep)
+        return if (base.isEmpty()) relative else "$base$sep$relative"
     }
 
     private fun confirmLocalUpload() {
@@ -1507,12 +1397,12 @@ class MainActivity : ComponentActivity() {
             }
 
             lastDownloadWasFolder -> {
-                filesUi.error = "文件夹已保存到 Download/DuoRemote"
+                filesUi.error = "文件夹已保存到所选位置"
                 return
             }
 
             lastDownloadOpenUri == null -> {
-                filesUi.error = "文件保存在应用目录，暂不支持直接打开"
+                filesUi.error = "无法生成文件打开地址"
                 return
             }
         }
@@ -1565,10 +1455,11 @@ class MainActivity : ComponentActivity() {
         route = AppRoute.Home
         showHelp = false
         streamingUi.resetForNewSession()
-        controlCenter.close()
+        val effective = memberState.effective(duoSettings)
         sessionController?.connect(
             device.id,
-            memberState.effective(duoSettings).toConnectOptions(),
+            effective.toConnectOptions(),
+            effective.toStreamerData(),
         )
     }
 
@@ -1586,10 +1477,11 @@ class MainActivity : ComponentActivity() {
         route = AppRoute.Home
         showHelp = false
         streamingUi.resetForNewSession()
-        controlCenter.close()
+        val effective = memberState.effective(duoSettings)
         sessionController?.connect(
             device.id,
-            memberState.effective(duoSettings).toConnectOptions(fileTransfer = true),
+            effective.toConnectOptions(fileTransfer = true),
+            effective.toStreamerData(),
         )
     }
 
@@ -1606,21 +1498,21 @@ class MainActivity : ComponentActivity() {
         localFilesUi.close()
         showHelp = false
         streamingUi.resetForNewSession()
-        controlCenter.close()
     }
 
     private fun reconnectSession() {
         val id = activeDeviceId ?: return
+        val effective = memberState.effective(duoSettings)
         sessionController?.connect(
             id,
-            memberState.effective(duoSettings).toConnectOptions(fileTransfer = fileOnlySession),
+            effective.toConnectOptions(fileTransfer = fileOnlySession),
+            effective.toStreamerData(),
         )
     }
 
     private fun openSettings(initial: SettingsCategory = settingsUi.category) {
         streamingUi.localMenu = false
         settingsReturnRoute = when (route) {
-            AppRoute.ControlCenter -> AppRoute.ControlCenter
             AppRoute.Account -> AppRoute.Account
             else -> AppRoute.Home
         }
@@ -1846,8 +1738,6 @@ class MainActivity : ComponentActivity() {
             DuoDestination.DEVICES -> {
                 if (route == AppRoute.Files) {
                     closeFiles()
-                } else if (route == AppRoute.ControlCenter) {
-                    closeControlCenter()
                 } else if (route != AppRoute.Home) {
                     route = AppRoute.Home
                 }
@@ -2093,6 +1983,7 @@ class MainActivity : ComponentActivity() {
                     filesAvailable = activeDeviceId == managed.id &&
                         (sessionController?.protocolReady == true ||
                             sessionController?.videoTrack != null),
+                    filesAllowed = !duoSettings.viewOnly,
                     onBeginAction = ::beginDeviceAction,
                     onConfirm = ::confirmDeviceAction,
                     onCancelAction = deviceManage::cancelAction,
@@ -2159,6 +2050,633 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Debug-only harness: exercises the v2 stream toolkit without a remote host. */
+    @Composable
+    private fun StreamToolkitPreviewContent() {
+        val fakeStats = remember {
+            StreamStats(
+                fps = 60.0,
+                width = 1920,
+                height = 1080,
+                bitrateMbps = 18.4,
+                rttMs = 8.0,
+                decodeMs = 4.0,
+                jitterMs = 1.2,
+                jitterBufferMs = 8.0,
+                packetsLost = 0,
+                packetsReceived = 12_000,
+                droppedFrames = 0,
+                firstFrameMs = 420,
+                codec = "video/H264",
+                elapsedSeconds = 2538,
+            )
+        }
+        val fakeSession = remember {
+            SessionController(
+                context = this@MainActivity,
+                api = UuApiClient(secure, ByteArray(24)),
+                scope = lifecycleScope,
+                eglContext = { RtcRuntime.eglBase.eglBaseContext },
+            )
+        }
+        LaunchedEffect(Unit) {
+            streamingUi.logEvent("连接建立 · 1080p60")
+            streamingUi.logEvent("输入直通已开启")
+            streamingUi.logEvent("H.264 RTX 已协商")
+        }
+        StreamToolkit(
+            title = "DESKTOP-2GURODP",
+            status = "已连接",
+            stats = fakeStats,
+            ui = streamingUi,
+            settings = duoSettings,
+            member = memberState,
+            session = fakeSession,
+            streamChip = "1080p · 60",
+            showScreenInput = true,
+            onOpenFiles = {},
+            onUpdateSettings = ::updateSettings,
+            onDisconnect = {},
+            onReconnect = {},
+            onCopyDiagnostics = {},
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    private fun previewRemoteEntries(path: String): List<FileEntry> {
+        val now = System.currentTimeMillis() / 1000L
+        fun dir(name: String, age: Long = 1800L): FileEntry = FileEntry(
+            entryType = 0,
+            name = name,
+            size = 0L,
+            modifiedTime = now - age,
+            fullPath = FileTransferState.childOf(path, name),
+        )
+
+        fun file(name: String, size: Long, age: Long = 3600L): FileEntry = FileEntry(
+            entryType = 1,
+            name = name,
+            size = size,
+            modifiedTime = now - age,
+            fullPath = FileTransferState.childOf(path, name),
+        )
+
+        return when (path) {
+            "C:\\" -> listOf(
+                dir("Users"), dir("Backups"), dir("Work"),
+                file("readme.txt", 2_100),
+                file("demo.mp4", 35_400_000, 900),
+            )
+
+            "C:\\Users" -> listOf(dir("Public"), dir("sour"), file("notes.txt", 16_800))
+            "C:\\Users\\Public" -> listOf(
+                dir("Documents"), dir("Pictures"),
+                file("report.pdf", 4_800_000, 2400),
+            )
+
+            "C:\\Users\\Public\\Documents" -> listOf(
+                dir("project"),
+                file("plan.docx", 1_200_000, 1200),
+                file("data.csv", 8_400_000, 3000),
+            )
+
+            "C:\\Users\\Public\\Documents\\project" -> listOf(
+                file("readme.md", 4_200),
+                file("build.zip", 18_000_000),
+            )
+
+            "C:\\Backups" -> listOf(
+                dir("old-project"),
+                file("photo.zip", 18_200_000),
+                file("backup.tar", 64_000_000),
+            )
+
+            "C:\\Work" -> listOf(
+                dir("spec"),
+                file("spec.docx", 1_200_000),
+                file("demo.mp4", 35_400_000),
+            )
+
+            "D:\\" -> listOf(
+                dir("Archive"), dir("Media"), dir("ISO"),
+                file("notes.txt", 16_800),
+            )
+
+            "D:\\Archive" -> listOf(dir("2025"), file("old.zip", 24_000_000))
+            "D:\\Media" -> listOf(dir("Videos"), file("clip.mp4", 48_000_000))
+            else -> emptyList()
+        }
+    }
+
+    /** Debug-only harness for the redesigned file-transfer flow with demo remote/queue data. */
+    @Composable
+    private fun FilesPreviewContent() {
+        val ui = androidx.compose.runtime.remember { FilesUiState() }
+        val remote = androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateOf(
+                FileTransferState(
+                    path = "C:\\Users\\Public\\Documents",
+                    entries = previewRemoteEntries("C:\\Users\\Public\\Documents"),
+                    drives = listOf("C:\\", "D:\\"),
+                ),
+            )
+        }
+        val now = System.currentTimeMillis()
+        val tasks = androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateListOf(
+                TransferTask(
+                    id = 1,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "demo.mp4",
+                    sourcePath = "C:\\Work\\demo.mp4",
+                    destinationDir = "/storage/emulated/0/Download",
+                    size = 35_400_000,
+                    progress = 0.62f,
+                    done = 21_948_000,
+                    speedBytesPerSec = 4_200_000,
+                    status = QueueTaskStatus.ACTIVE,
+                ),
+                TransferTask(
+                    id = 2,
+                    direction = TransferDirection.UPLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "photo.zip",
+                    sourcePath = "/storage/emulated/0/Download/photo.zip",
+                    destinationDir = "C:\\Backups",
+                    size = 18_200_000,
+                    status = QueueTaskStatus.WAITING,
+                ),
+                TransferTask(
+                    id = 3,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FOLDER,
+                    name = "spec",
+                    sourcePath = "C:\\Work\\spec",
+                    destinationDir = "/storage/emulated/0/Documents",
+                    size = 12_800_000,
+                    status = QueueTaskStatus.WAITING,
+                ),
+            )
+        }
+        val history = androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateListOf(
+                TransferHistoryItem(
+                    id = 11,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "report.pdf",
+                    sourcePath = "C:\\Users\\Public\\report.pdf",
+                    destinationDir = "/storage/emulated/0/Download",
+                    size = 4_800_000,
+                    status = TransferHistoryStatus.COMPLETED,
+                    timestamp = now - 30 * 60 * 1000L,
+                    openUri = "content://preview/report.pdf",
+                    mime = "application/pdf",
+                ),
+                TransferHistoryItem(
+                    id = 12,
+                    direction = TransferDirection.UPLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "big.iso",
+                    sourcePath = "/storage/emulated/0/Download/big.iso",
+                    destinationDir = "D:\\ISO",
+                    size = 512_000_000,
+                    status = TransferHistoryStatus.FAILED,
+                    message = "连接中断",
+                    timestamp = now - 85 * 60 * 1000L,
+                ),
+                TransferHistoryItem(
+                    id = 13,
+                    direction = TransferDirection.UPLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "notes.txt",
+                    sourcePath = "/storage/emulated/0/Download/notes.txt",
+                    destinationDir = "C:\\Users\\Public",
+                    size = 16_800,
+                    status = TransferHistoryStatus.COMPLETED,
+                    timestamp = now - 150 * 60 * 1000L,
+                ),
+                TransferHistoryItem(
+                    id = 14,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "old.zip",
+                    sourcePath = "C:\\Backups\\old.zip",
+                    destinationDir = "/storage/emulated/0/Download",
+                    size = 24_000_000,
+                    status = TransferHistoryStatus.CANCELED,
+                    message = "已取消",
+                    timestamp = now - 26 * 60 * 60 * 1000L,
+                ),
+            )
+        }
+        var nextId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(1000L) }
+
+        fun showRemote(path: String) {
+            remote.value = remote.value.copy(
+                path = path,
+                entries = previewRemoteEntries(path),
+                loading = false,
+                error = null,
+            )
+        }
+
+        fun enqueue(newTasks: List<TransferTask>, notice: String) {
+            val list = newTasks.toMutableList()
+            if (tasks.none { it.status == QueueTaskStatus.ACTIVE } && list.isNotEmpty()) {
+                list[0] = list[0].copy(status = QueueTaskStatus.ACTIVE)
+            }
+            tasks.addAll(list)
+            ui.clearRemoteSelection()
+            ui.clearLocalSelection()
+            ui.clearPendingTransfer()
+            localFilesUi.close()
+            ui.screen = FilesScreenPage.QUEUE
+            ui.queueTab = FilesQueueTab.QUEUE
+            ui.notice = notice
+        }
+
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(900)
+                val idx = tasks.indexOfFirst { it.status == QueueTaskStatus.ACTIVE }
+                if (idx >= 0) {
+                    val task = tasks[idx]
+                    val next = (task.progress + 0.03f).coerceAtMost(1f)
+                    if (next >= 1f) {
+                        tasks.removeAt(idx)
+                        history.add(
+                            0,
+                            TransferHistoryItem(
+                                id = nextId++,
+                                direction = task.direction,
+                                itemType = task.itemType,
+                                name = task.name,
+                                sourcePath = task.sourcePath,
+                                destinationDir = task.destinationDir,
+                                size = task.size,
+                                status = TransferHistoryStatus.COMPLETED,
+                                timestamp = System.currentTimeMillis(),
+                                openUri = if (task.direction == TransferDirection.DOWNLOAD &&
+                                    task.itemType == TransferItemType.FILE
+                                ) {
+                                    "content://preview/${task.name}"
+                                } else {
+                                    null
+                                },
+                                mime = if (task.direction == TransferDirection.DOWNLOAD) {
+                                    "application/octet-stream"
+                                } else {
+                                    null
+                                },
+                            ),
+                        )
+                        val nextIdx = tasks.indexOfFirst { it.status == QueueTaskStatus.WAITING }
+                        if (nextIdx >= 0) {
+                            tasks[nextIdx] = tasks[nextIdx].copy(
+                                status = QueueTaskStatus.ACTIVE,
+                                progress = 0f,
+                            )
+                        }
+                    } else {
+                        tasks[idx] = task.copy(
+                            progress = next,
+                            done = (task.size * next).toLong(),
+                            speedBytesPerSec = 4_200_000,
+                        )
+                    }
+                }
+            }
+        }
+
+        fun previewBack() {
+            if (ui.pathEditorOpen) {
+                ui.closePathEditor()
+                return
+            }
+            when (ui.screen) {
+                FilesScreenPage.HOME -> ui.notice = "预览：返回"
+                FilesScreenPage.QUEUE -> ui.screen = FilesScreenPage.HOME
+                FilesScreenPage.DOWNLOAD_REMOTE -> {
+                    ui.clearPendingTransfer()
+                    ui.screen = FilesScreenPage.HOME
+                }
+
+                FilesScreenPage.DOWNLOAD_LOCAL -> {
+                    localFilesUi.close()
+                    ui.clearPendingTransfer()
+                    ui.screen = FilesScreenPage.DOWNLOAD_REMOTE
+                }
+
+                FilesScreenPage.UPLOAD_LOCAL -> {
+                    ui.clearLocalSelection()
+                    ui.clearPendingTransfer()
+                    localFilesUi.close()
+                    ui.screen = FilesScreenPage.HOME
+                }
+
+                FilesScreenPage.UPLOAD_REMOTE -> {
+                    ui.clearPendingTransfer()
+                    ui.screen = FilesScreenPage.UPLOAD_LOCAL
+                }
+            }
+        }
+
+        FileTransferFlowScreen(
+            filesUi = ui,
+            localFilesUi = localFilesUi,
+            remoteState = remote.value,
+            tasks = tasks,
+            history = history,
+            deviceName = "DESKTOP-2GURODP",
+            onBack = ::previewBack,
+            onOpenQueue = {
+                ui.screen = FilesScreenPage.QUEUE
+                ui.queueTab = FilesQueueTab.QUEUE
+            },
+            onStartRemoteDownload = {
+                ui.clearRemoteSelection()
+                ui.clearPendingTransfer()
+                localFilesUi.close()
+                ui.screen = FilesScreenPage.DOWNLOAD_REMOTE
+                showRemote(remote.value.path)
+            },
+            onStartLocalUpload = {
+                ui.clearLocalSelection()
+                ui.clearPendingTransfer()
+                ui.screen = FilesScreenPage.UPLOAD_LOCAL
+                startLocalFlow(LocalPickerMode.UPLOAD)
+            },
+            onCancelTask = { task ->
+                tasks.removeAll { it.id == task.id }
+                history.add(
+                    0,
+                    TransferHistoryItem(
+                        id = nextId++,
+                        direction = task.direction,
+                        itemType = task.itemType,
+                        name = task.name,
+                        sourcePath = task.sourcePath,
+                        destinationDir = task.destinationDir,
+                        size = task.size,
+                        status = TransferHistoryStatus.CANCELED,
+                        message = "已取消",
+                        timestamp = System.currentTimeMillis(),
+                    ),
+                )
+                val nextIdx = tasks.indexOfFirst { it.status == QueueTaskStatus.ACTIVE }
+                if (nextIdx < 0) {
+                    val waiting = tasks.indexOfFirst { it.status == QueueTaskStatus.WAITING }
+                    if (waiting >= 0) {
+                        tasks[waiting] = tasks[waiting].copy(status = QueueTaskStatus.ACTIVE, progress = 0f)
+                    }
+                }
+                ui.notice = "已取消 ${task.name}"
+            },
+            onRetryHistory = { item ->
+                history.removeAll { it.id == item.id }
+                tasks.add(
+                    TransferTask(
+                        id = nextId++,
+                        direction = item.direction,
+                        itemType = item.itemType,
+                        name = item.name,
+                        sourcePath = item.sourcePath,
+                        destinationDir = item.destinationDir,
+                        size = item.size,
+                    ),
+                )
+                if (tasks.none { it.status == QueueTaskStatus.ACTIVE }) {
+                    val first = tasks.indexOfFirst { it.status == QueueTaskStatus.WAITING }
+                    if (first >= 0) tasks[first] = tasks[first].copy(status = QueueTaskStatus.ACTIVE)
+                }
+                ui.screen = FilesScreenPage.QUEUE
+                ui.queueTab = FilesQueueTab.QUEUE
+                ui.notice = "已重新加入队列"
+            },
+            onDeleteHistory = { item -> history.removeAll { it.id == item.id } },
+            onClearHistory = {
+                history.clear()
+                ui.clearHistoryConfirm = false
+                ui.notice = "已清空历史"
+            },
+            onOpenHistory = { item -> ui.notice = "预览：打开 ${item.name}" },
+            onOpenRemoteFolder = { entry ->
+                showRemote(entry.fullPath.ifBlank { FileTransferState.childOf(remote.value.path, entry.name) })
+            },
+            onRemoteDrive = { path -> ui.clearPendingBackSelection(); showRemote(path) },
+            onRemoteUp = {
+                val parent = FileTransferState.parentOf(remote.value.path)
+                if (parent != null) showRemote(parent)
+            },
+            onRemoteRefresh = { showRemote(remote.value.path) },
+            onOpenPathEditor = { ui.openPathEditor(remote.value.path) },
+            onConfirmPath = {
+                val target = normalizeRemotePath(ui.pathDraft.text, remote.value.path)
+                if (target == null) {
+                    ui.error = "请输入路径"
+                } else {
+                    ui.error = null
+                    ui.closePathEditor()
+                    showRemote(target)
+                }
+            },
+            onClosePathEditor = { ui.closePathEditor() },
+            onToggleRemotePick = { entry -> ui.toggleRemotePick(entry, remote.value.path) },
+            onRemoteNext = {
+                if (ui.remotePicks.isNotEmpty()) {
+                    ui.beginDownloadPending()
+                    ui.screen = FilesScreenPage.DOWNLOAD_LOCAL
+                    startLocalFlow(LocalPickerMode.DOWNLOAD)
+                }
+            },
+            onRemoteUploadHere = {
+                val pending = ui.pendingTransfer?.takeIf { it.upload }?.items.orEmpty()
+                if (pending.isNotEmpty()) {
+                    enqueue(
+                        pending.map { pick ->
+                            TransferTask(
+                                id = nextId++,
+                                direction = TransferDirection.UPLOAD,
+                                itemType = if (pick.isDirectory) TransferItemType.FOLDER else TransferItemType.FILE,
+                                name = pick.name,
+                                sourcePath = pick.path,
+                                destinationDir = remote.value.path,
+                                size = pick.size,
+                            )
+                        },
+                        "已加入队列 · ${pending.size} 项",
+                    )
+                }
+            },
+            onRequestPermission = ::requestLocalPermission,
+            onSelectLocalVolume = ::selectLocalRoot,
+            onLocalUp = ::localFlowUp,
+            onLocalRefresh = ::refreshLocal,
+            onOpenLocalEntry = ::openLocalEntry,
+            onLocalNext = {
+                if (ui.localPicks.isNotEmpty()) {
+                    ui.beginUploadPending()
+                    ui.screen = FilesScreenPage.UPLOAD_REMOTE
+                    showRemote(remote.value.path)
+                }
+            },
+            onLocalDownloadHere = {
+                val pending = ui.pendingTransfer?.takeIf { !it.upload }?.items.orEmpty()
+                val location = localFilesUi.current
+                if (pending.isNotEmpty() && location != null) {
+                    enqueue(
+                        pending.map { pick ->
+                            TransferTask(
+                                id = nextId++,
+                                direction = TransferDirection.DOWNLOAD,
+                                itemType = if (pick.isDirectory) TransferItemType.FOLDER else TransferItemType.FILE,
+                                name = pick.name,
+                                sourcePath = pick.path,
+                                destinationDir = location.path,
+                                size = pick.size,
+                            )
+                        },
+                        "已加入队列 · ${pending.size} 项",
+                    )
+                }
+            },
+            onClearMessage = {
+                ui.error = null
+                ui.notice = null
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    /** Debug-only harness for the read-only top overview. */
+    @Composable
+    private fun FilesTopPreviewContent() {
+        val ui = androidx.compose.runtime.remember { FilesUiState() }
+        val local = androidx.compose.runtime.remember { LocalFilesUiState() }
+        val now = System.currentTimeMillis()
+        val tasks = androidx.compose.runtime.remember {
+            listOf(
+                TransferTask(
+                    id = 1,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "demo.mp4",
+                    sourcePath = "C:\\Work\\demo.mp4",
+                    destinationDir = "/storage/emulated/0/Download",
+                    size = 35_400_000,
+                    progress = 0.62f,
+                    done = 21_948_000,
+                    status = QueueTaskStatus.ACTIVE,
+                ),
+                TransferTask(
+                    id = 2,
+                    direction = TransferDirection.UPLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "photo.zip",
+                    sourcePath = "/storage/emulated/0/Download/photo.zip",
+                    destinationDir = "C:\\Backups",
+                    size = 18_200_000,
+                    status = QueueTaskStatus.WAITING,
+                ),
+            )
+        }
+        val history = androidx.compose.runtime.remember {
+            listOf(
+                TransferHistoryItem(
+                    id = 11,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "report.pdf",
+                    sourcePath = "C:\\Users\\Public\\report.pdf",
+                    destinationDir = "/storage/emulated/0/Download",
+                    size = 4_800_000,
+                    status = TransferHistoryStatus.COMPLETED,
+                    timestamp = now - 1800_000,
+                ),
+                TransferHistoryItem(
+                    id = 12,
+                    direction = TransferDirection.UPLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "big.iso",
+                    sourcePath = "/storage/emulated/0/Download/big.iso",
+                    destinationDir = "D:\\ISO",
+                    size = 512_000_000,
+                    status = TransferHistoryStatus.FAILED,
+                    message = "连接中断",
+                    timestamp = now - 3600_000,
+                ),
+                TransferHistoryItem(
+                    id = 14,
+                    direction = TransferDirection.DOWNLOAD,
+                    itemType = TransferItemType.FILE,
+                    name = "old.zip",
+                    sourcePath = "C:\\Backups\\old.zip",
+                    destinationDir = "/storage/emulated/0/Download",
+                    size = 24_000_000,
+                    status = TransferHistoryStatus.CANCELED,
+                    message = "已取消",
+                    timestamp = now - 7200_000,
+                ),
+            )
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            when (intent.getStringExtra("shell_preview_view")) {
+                "queue" -> ui.screen = FilesScreenPage.QUEUE
+                "history" -> {
+                    ui.screen = FilesScreenPage.QUEUE
+                    ui.queueTab = FilesQueueTab.HISTORY
+                }
+
+                "download1" -> {
+                    ui.screen = FilesScreenPage.DOWNLOAD_REMOTE
+                    ui.toggleRemotePick(
+                        FileEntry(1, "report.pdf", 4_800_000, 0, "C:\\report.pdf"),
+                        "C:\\",
+                    )
+                }
+
+                "download2" -> {
+                    ui.toggleRemotePick(
+                        FileEntry(1, "report.pdf", 4_800_000, 0, "C:\\report.pdf"),
+                        "C:\\",
+                    )
+                    ui.beginDownloadPending()
+                    local.open(LocalPickerMode.DOWNLOAD, "C:\\", emptyList())
+                    local.beginAt(LocalLocation("internal", "本机存储", "/storage/emulated/0"))
+                    local.push(LocalLocation("internal", "Download", "/storage/emulated/0/Download"))
+                    ui.screen = FilesScreenPage.DOWNLOAD_LOCAL
+                }
+
+                "upload1" -> {
+                    ui.screen = FilesScreenPage.UPLOAD_LOCAL
+                    local.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
+                    local.beginAt(LocalLocation("internal", "本机存储", "/storage/emulated/0"))
+                }
+
+                "upload2" -> {
+                    ui.toggleLocalPick(
+                        LocalEntry("report.pdf", false, 4_800_000, 0, "/storage/emulated/0/Download/report.pdf"),
+                    )
+                    ui.beginUploadPending()
+                    local.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
+                    local.beginAt(LocalLocation("internal", "本机存储", "/storage/emulated/0"))
+                    ui.screen = FilesScreenPage.UPLOAD_REMOTE
+                }
+            }
+        }
+        FileTransferTopOverview(
+            filesUi = ui,
+            localFilesUi = local,
+            tasks = tasks,
+            history = history,
+            remotePath = "C:\\Users\\Public\\Documents",
+            deviceName = "DESKTOP-2GURODP",
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
     @Composable
     private fun AccountPageContent(
         entryFocus: FocusRequester? = null,
@@ -2193,25 +2711,229 @@ class MainActivity : ComponentActivity() {
         accountConfirmLogout = false
     }
 
-    private fun openControlCenter() {
-        if (sessionController?.videoTrack == null) return
-        streamingUi.localMenu = false
-        controlCenterPaywall = false
-        controlCenter.open(duoSettings)
-        route = AppRoute.ControlCenter
-    }
-
-    private fun closeControlCenter() {
-        controlCenterPaywall = false
-        controlCenter.cancel(duoSettings)
-        controlCenter.close()
-        route = AppRoute.Home
-    }
-
     private fun openMembershipPage() {
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://uuyc.163.com/membership/")))
         }
+    }
+
+    private fun startLocalFlow(mode: LocalPickerMode) {
+        localFilesUi.open(mode = mode, remoteDir = sessionController?.fileState?.path.orEmpty(), pending = emptyList())
+        if (LocalFileAccess.hasAllFilesAccess(this)) {
+            showLocalVolumes()
+        } else {
+            localFilesUi.showPermissionPrompt()
+        }
+    }
+
+    private fun startDownloadFlow() {
+        val client = sessionController ?: return
+        if (duoSettings.viewOnly) return
+        filesUi.error = null
+        filesUi.notice = null
+        filesUi.clearRemoteSelection()
+        filesUi.clearPendingTransfer()
+        localFilesUi.close()
+        filesUi.screen = FilesScreenPage.DOWNLOAD_REMOTE
+        filesUi.clearPendingBackSelection()
+        filesUi.select(0)
+        client.listFiles(client.fileState.path)
+    }
+
+    private fun startUploadFlow() {
+        if (duoSettings.viewOnly) return
+        filesUi.error = null
+        filesUi.notice = null
+        filesUi.clearLocalSelection()
+        filesUi.clearPendingTransfer()
+        filesUi.screen = FilesScreenPage.UPLOAD_LOCAL
+        startLocalFlow(LocalPickerMode.UPLOAD)
+    }
+
+    private fun downloadFlowNext() {
+        if (filesUi.remotePicks.isEmpty()) return
+        filesUi.beginDownloadPending()
+        filesUi.screen = FilesScreenPage.DOWNLOAD_LOCAL
+        startLocalFlow(LocalPickerMode.DOWNLOAD)
+    }
+
+    private fun uploadFlowNext() {
+        if (filesUi.localPicks.isEmpty()) return
+        val client = sessionController ?: return
+        filesUi.beginUploadPending()
+        filesUi.screen = FilesScreenPage.UPLOAD_REMOTE
+        filesUi.clearPendingBackSelection()
+        filesUi.select(0)
+        client.listFiles(client.fileState.path)
+    }
+
+    private fun downloadFlowEnqueue() {
+        val client = sessionController ?: return
+        if (duoSettings.viewOnly) {
+            filesUi.error = "仅观看模式下不能传输文件"
+            return
+        }
+        val pending = filesUi.pendingTransfer?.takeIf { !it.upload } ?: return
+        val location = localFilesUi.current
+        if (location == null) {
+            localFilesUi.reportError("请选择保存文件夹")
+            return
+        }
+        if (pending.items.isEmpty()) return
+        val tasks = pending.items.map { pick ->
+            TransferTask(
+                direction = TransferDirection.DOWNLOAD,
+                itemType = if (pick.isDirectory) TransferItemType.FOLDER else TransferItemType.FILE,
+                name = pick.name,
+                sourcePath = pick.path,
+                destinationDir = location.path,
+                size = pick.size,
+            )
+        }
+        val added = client.enqueueTransfers(tasks)
+        if (added > 0) {
+            filesUi.clearRemoteSelection()
+            filesUi.clearPendingTransfer()
+            localFilesUi.close()
+            filesUi.screen = FilesScreenPage.QUEUE
+            filesUi.queueTab = FilesQueueTab.QUEUE
+            filesUi.notice = "已加入队列 · $added 项"
+        } else {
+            localFilesUi.reportError(client.fileState.error ?: "无法加入传输队列")
+        }
+    }
+
+    private fun uploadFlowEnqueue() {
+        val client = sessionController ?: return
+        if (duoSettings.viewOnly) {
+            filesUi.error = "仅观看模式下不能传输文件"
+            return
+        }
+        val pending = filesUi.pendingTransfer?.takeIf { it.upload } ?: return
+        if (pending.items.isEmpty()) return
+        val remoteDir = client.fileState.path.ifBlank { "C:\\" }
+        val tasks = pending.items.map { pick ->
+            TransferTask(
+                direction = TransferDirection.UPLOAD,
+                itemType = if (pick.isDirectory) TransferItemType.FOLDER else TransferItemType.FILE,
+                name = pick.name,
+                sourcePath = pick.path,
+                destinationDir = remoteDir,
+                size = pick.size,
+            )
+        }
+        val added = client.enqueueTransfers(tasks)
+        if (added > 0) {
+            filesUi.clearLocalSelection()
+            filesUi.clearPendingTransfer()
+            localFilesUi.close()
+            filesUi.screen = FilesScreenPage.QUEUE
+            filesUi.queueTab = FilesQueueTab.QUEUE
+            filesUi.notice = "已加入队列 · $added 项"
+        } else {
+            filesUi.error = client.fileState.error ?: "无法加入传输队列"
+        }
+    }
+
+    private fun filesFlowBack() {
+        if (filesUi.pathEditorOpen) {
+            filesUi.closePathEditor()
+            return
+        }
+        if (filesUi.clearHistoryConfirm) {
+            filesUi.clearHistoryConfirm = false
+            return
+        }
+        when (filesUi.screen) {
+            FilesScreenPage.HOME -> closeFiles()
+            FilesScreenPage.QUEUE -> {
+                filesUi.screen = FilesScreenPage.HOME
+            }
+
+            FilesScreenPage.DOWNLOAD_REMOTE -> {
+                filesUi.clearPendingTransfer()
+                filesUi.screen = FilesScreenPage.HOME
+            }
+
+            FilesScreenPage.DOWNLOAD_LOCAL -> {
+                localFilesUi.close()
+                filesUi.clearPendingTransfer()
+                filesUi.screen = FilesScreenPage.DOWNLOAD_REMOTE
+            }
+
+            FilesScreenPage.UPLOAD_LOCAL -> {
+                filesUi.clearLocalSelection()
+                filesUi.clearPendingTransfer()
+                localFilesUi.close()
+                filesUi.screen = FilesScreenPage.HOME
+            }
+
+            FilesScreenPage.UPLOAD_REMOTE -> {
+                filesUi.clearPendingTransfer()
+                filesUi.screen = FilesScreenPage.UPLOAD_LOCAL
+            }
+        }
+    }
+
+    private fun openRemoteFlowPath(path: String) {
+        val client = sessionController ?: return
+        filesUi.error = null
+        filesUi.clearPendingBackSelection()
+        filesUi.select(0)
+        client.listFiles(path)
+    }
+
+    private fun openRemoteFlowFolder(entry: FileEntry) {
+        val client = sessionController ?: return
+        val target = entry.fullPath.ifBlank {
+            FileTransferState.childOf(client.fileState.path, entry.name)
+        }
+        openRemoteFlowPath(target)
+    }
+
+    private fun remoteFlowUp() {
+        val client = sessionController ?: return
+        val parent = client.fileState.parentPath() ?: return
+        val child = pathLeafName(client.fileState.path)
+        if (child != null) {
+            filesUi.rememberBackSelection(parent, child)
+        } else {
+            filesUi.clearPendingBackSelection()
+        }
+        filesUi.select(0)
+        client.listFiles(parent)
+    }
+
+    private fun localFlowUp() {
+        if (!localFilesUi.visible) return
+        val target = localFilesUi.pop() ?: return
+        loadLocal(target)
+    }
+
+    private fun openHistoryItem(item: TransferHistoryItem) {
+        if (item.status != TransferHistoryStatus.COMPLETED ||
+            item.direction != TransferDirection.DOWNLOAD ||
+            item.itemType != TransferItemType.FILE
+        ) {
+            filesUi.error = "该记录没有可打开的本地文件"
+            return
+        }
+        val openUri = item.openUri
+        if (openUri.isNullOrBlank()) {
+            filesUi.error = "无法生成文件打开地址"
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                Uri.parse(openUri),
+                item.mime ?: "application/octet-stream",
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val options = ActivityOptions.makeBasic()
+        presentation?.display?.let { options.setLaunchDisplayId(it.displayId) }
+        runCatching { startActivity(intent, options.toBundle()) }
+            .onFailure { filesUi.error = "没有可打开此文件的应用" }
     }
 
     private fun openFiles() {
@@ -2222,7 +2944,7 @@ class MainActivity : ComponentActivity() {
         ) {
             return
         }
-        filesReturnRoute = if (route == AppRoute.ControlCenter) AppRoute.ControlCenter else AppRoute.Home
+        filesReturnRoute = AppRoute.Home
         filesUi.reset()
         localFilesUi.close()
         route = AppRoute.Files
@@ -2239,28 +2961,22 @@ class MainActivity : ComponentActivity() {
         filesReturnRoute = AppRoute.Home
     }
 
-    private fun cancelControlCenter() {
-        controlCenter.cancel(duoSettings)
-    }
-
-    private fun applyControlCenter() {
-        val next = controlCenter.applyTo(duoSettings)
-        updateSettings(next)
-        controlCenter.syncAfterApply(next)
-        route = AppRoute.Home
-        reconnectSession()
-    }
-
-    private fun adjustControlCenter(field: ControlField, delta: Int) {
-        val result = controlCenter.adjust(field, delta, duoSettings, memberState)
-        if (result.locked) {
-            controlCenterPaywall = true
+    /** Returns to the parent listing and restores the cursor to the folder we just left. */
+    private fun goToParentWithSelection() {
+        val client = sessionController ?: return
+        val parent = client.fileState.parentPath()
+        if (parent == null) {
+            closeFiles()
             return
         }
-        result.draft?.let(controlCenter::updateDraft)
-        result.settings?.let(::updateSettings)
-        if (result.openHelp) showHelp = true
-        if (result.openFiles) openFiles()
+        val child = pathLeafName(client.fileState.path)
+        if (child != null) {
+            filesUi.rememberBackSelection(parent, child)
+        } else {
+            filesUi.clearPendingBackSelection()
+        }
+        filesUi.select(0)
+        client.listFiles(parent)
     }
 
     private fun moveAccountSelection(delta: Int) {
@@ -2303,7 +3019,6 @@ class MainActivity : ComponentActivity() {
         settingsReturnRoute = AppRoute.Home
         showHelp = false
         streamingUi.resetForNewSession()
-        controlCenter.close()
         secure.clearSession()
         devices = emptyList()
         selectedId.value = ""
@@ -2344,6 +3059,8 @@ class MainActivity : ComponentActivity() {
                 HostLayout.SINGLE_BOTTOM -> SingleHost.BOTTOM
                 else -> next.singleHost
             },
+            gamepadPassthrough = true,
+            gamepadEmulation = "off",
         )
         duoSettings = resolved
         if (devices.isNotEmpty()) {
@@ -2366,26 +3083,9 @@ class MainActivity : ComponentActivity() {
             invertRightY = resolved.invertRightY,
             viewOnly = resolved.viewOnly,
             gamepadEmulation = resolved.gamepadEmulation,
+            audioPlayback = resolved.audio && !streamingUi.muted,
         )
         lifecycleScope.launch { settingsStore.save(resolved) }
-    }
-
-    private fun toggleGamepadPassthrough() {
-        updateSettings(duoSettings.copy(gamepadPassthrough = !duoSettings.gamepadPassthrough))
-    }
-
-    private fun activateLocalMenu(index: Int) {
-        when (index) {
-            0 -> streamingUi.localMenu = false
-            1 -> openControlCenter()
-            2 -> toggleGamepadPassthrough()
-            3 -> {
-                streamingUi.localMenu = false
-                openSettings()
-            }
-
-            4 -> disconnectSession()
-        }
     }
 
     private fun refreshDevices() {
@@ -2401,7 +3101,6 @@ class MainActivity : ComponentActivity() {
         val effective = memberState.effective(duoSettings)
         val resolution = when (effective.resolution) {
             "1280x720" -> "720p"
-            "window" -> "跟随窗口"
             else -> "1080p"
         }
         val quality = when (effective.quality) {
@@ -2480,19 +3179,18 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    private fun DuoSettings.toConnectOptions(fileTransfer: Boolean = false): ByteArray {
-        val width: Int
-        val height: Int
-        when (resolution) {
-            "1280x720" -> {
-                width = 1280
-                height = 720
-            }
+    private data class CaptureSpec(
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val quality: Int,
+        val bitrateMbps: Int,
+    )
 
-            else -> {
-                width = 1920
-                height = 1080
-            }
+    private fun DuoSettings.captureSpec(): CaptureSpec {
+        val (width, height) = when (resolution) {
+            "1280x720" -> 1280 to 720
+            else -> 1920 to 1080
         }
         val qualityValue = when (quality) {
             "smooth" -> 1
@@ -2500,19 +3198,53 @@ class MainActivity : ComponentActivity() {
             "bluray" -> 4
             else -> 3
         }
-        return ConnectOptions.encode(
+        return CaptureSpec(
             width = width,
             height = height,
             fps = fps,
             quality = qualityValue,
-            maxBitrateMbps = bitrateMbps,
-            followLocal = resolution == "window",
+            bitrateMbps = bitrateMbps,
+        )
+    }
+
+    private fun localDisplaySize(): Pair<Int, Int> {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        return metrics.widthPixels to metrics.heightPixels
+    }
+
+    private fun DuoSettings.toConnectOptions(fileTransfer: Boolean = false): ByteArray {
+        val spec = captureSpec()
+        val (localWidth, localHeight) = localDisplaySize()
+        return ConnectOptions.encode(
+            width = spec.width,
+            height = spec.height,
+            localWidth = localWidth,
+            localHeight = localHeight,
+            fps = spec.fps,
+            quality = spec.quality,
+            maxBitrateMbps = spec.bitrateMbps,
             captureType = if (fileTransfer) {
                 ConnectOptions.CAPTURE_FILE_TRANSFER
             } else {
                 ConnectOptions.CAPTURE_DESKTOP
             },
             typeValue = if (fileTransfer) 0 else -1,
+            deviceId = secure.deviceId(),
+        )
+    }
+
+    private fun DuoSettings.toStreamerData(): String {
+        val spec = captureSpec()
+        val (localWidth, localHeight) = localDisplaySize()
+        return StreamerCapability.encode(
+            localWidth = localWidth,
+            localHeight = localHeight,
+            width = spec.width,
+            height = spec.height,
+            fps = spec.fps,
+            quality = spec.quality,
         )
     }
 
@@ -2562,6 +3294,10 @@ class MainActivity : ComponentActivity() {
             handleLoginBack()
             return
         }
+        if (route == AppRoute.Files) {
+            filesFlowBack()
+            return
+        }
         if (localFilesUi.visible) {
             localBack()
             return
@@ -2569,20 +3305,7 @@ class MainActivity : ComponentActivity() {
         when (route) {
             AppRoute.Settings -> closeSettings()
             AppRoute.Account -> closeAccount()
-            AppRoute.ControlCenter -> closeControlCenter()
-            AppRoute.Files -> {
-                if (filesUi.tab == FilesTab.QUEUE) {
-                    filesUi.tab = FilesTab.BROWSE
-                } else {
-                    val parent = sessionController?.fileState?.parentPath()
-                    if (parent != null) {
-                        sessionController?.listFiles(parent)
-                        filesUi.select(0)
-                    } else {
-                        closeFiles()
-                    }
-                }
-            }
+            AppRoute.Files -> filesFlowBack()
 
             AppRoute.Devices -> closeDeviceManage()
 
@@ -2662,7 +3385,6 @@ class MainActivity : ComponentActivity() {
                         Stage.HOME -> when (route) {
                             AppRoute.Settings -> handleSettingsKey(event)
                             AppRoute.Account -> handleAccountKey(event)
-                            AppRoute.ControlCenter -> handleControlCenterKey(event)
                             AppRoute.Files -> handleFilesKey(event)
                             AppRoute.Devices -> handleDevicesKey(event)
                             AppRoute.Home -> when {
@@ -2705,30 +3427,11 @@ class MainActivity : ComponentActivity() {
         created.show()
         presentation = created
         updateKeepScreenOn()
-        applyScreenBrightness()
-    }
-
-    private fun applyScreenBrightness() {
-        val value = if (duoSettings.screenBrightness <= 0) {
-            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        } else {
-            duoSettings.screenBrightness.coerceIn(1, 100) / 100f
-        }
-        fun apply(target: Window?) {
-            val panel = target ?: return
-            val attributes = panel.attributes
-            if (attributes.screenBrightness != value) {
-                attributes.screenBrightness = value
-                panel.attributes = attributes
-            }
-        }
-        apply(window)
-        apply(presentation?.window)
     }
 
     /** Keeps both panels awake only while a remote video track is active. */
     private fun updateKeepScreenOn() {
-        val keep = sessionController?.videoTrack != null
+        val keep = sessionController?.videoTrack != null && duoSettings.keepScreenOn
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (keep) window.addFlags(flag) else window.clearFlags(flag)
         presentation?.window?.let { panel ->
@@ -2764,7 +3467,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun shellOwnsInput(): Boolean = when (route) {
         AppRoute.Home -> sessionController?.videoTrack == null
-        AppRoute.Settings, AppRoute.Account -> true
+        AppRoute.Settings, AppRoute.Account, AppRoute.Files -> true
         else -> false
     }
 
@@ -2784,11 +3487,15 @@ class MainActivity : ComponentActivity() {
         // hand it to the bottom Compose tree instead of dropping it via shellOwnsInput().
         val bottomOwnsUi = host.layout != HostLayout.SINGLE_TOP && presentation?.isShowing == true
         if (bottomOwnsUi) {
-            // The file page draws its own focus rings and scrolls itself; letting Compose also
-            // see the pad makes its hidden internal focus scroll the list while the rail ring
-            // moves. Keep pad keys away from Compose on that route only.
-            val filePageOwnsPad = route == AppRoute.Files && isFilesPadKey(event.keyCode)
-            if (!filePageOwnsPad) {
+            // Streaming owns its own focus rings and toolbar state. Handle pad keys before
+            // Compose's internal focus traversal can swallow them.
+            if (hasKey && hasToken && route == AppRoute.Home &&
+                sessionController?.videoTrack != null && !systemImeActive &&
+                handleStreamingKey(event)
+            ) {
+                return true
+            }
+            run {
                 // Shell pages are plain Compose clickables; Compose activates them from
                 // DPAD_CENTER/Enter. Pads differ: some send BUTTON_A, some send DPAD_CENTER (the Duo
                 // also synthesizes it as a ghost), so both funnel through one debounced confirm.
@@ -2811,7 +3518,6 @@ class MainActivity : ComponentActivity() {
             val handled = when (route) {
                 AppRoute.Settings -> handleSettingsKey(event)
                 AppRoute.Account -> handleAccountKey(event)
-                AppRoute.ControlCenter -> handleControlCenterKey(event)
                 AppRoute.Files -> handleFilesKey(event)
                 AppRoute.Devices -> handleDevicesKey(event)
                 AppRoute.Home -> when {
@@ -2946,7 +3652,9 @@ class MainActivity : ComponentActivity() {
                 sessionController?.videoTrack != null &&
                 (effectiveGamepadPassthrough || gamepadEmulationActive) &&
                 !streamingUi.localMenu &&
-                streamingUi.imeMode == ImeMode.HIDDEN
+                !streamingUi.superScreenOpen &&
+                !streamingUi.screenPanelOpen &&
+                !systemImeActive
             if (!passthroughOwnsStart) {
                 showHelp = true
                 return true
@@ -2956,121 +3664,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The Presentation owns the toolkit visually, but the Activity window may still receive pad
-     * events. Route them into the shared streaming state so a stray B cannot background the app.
+     * The lower screen is touch-only on the stream page: every pad press is forwarded to the
+     * remote host and never drives local menus or focus rings.
      */
     private fun handleStreamingKey(event: KeyEvent): Boolean {
         if (sessionController?.videoTrack == null) return false
-        val code = event.keyCode
-        if (streamingUi.localMenu) {
-            if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-            return when (code) {
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    streamingUi.localMenuIndex = (streamingUi.localMenuIndex + 4) % 5
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    streamingUi.localMenuIndex = (streamingUi.localMenuIndex + 1) % 5
-                    true
-                }
-
-                // Canonical A is the physical bottom B (confirm); canonical B is physical A.
-                KeyEvent.KEYCODE_BUTTON_A -> {
-                    activateLocalMenu(streamingUi.localMenuIndex)
-                    true
-                }
-
-                KeyEvent.KEYCODE_BUTTON_B -> {
-                    streamingUi.localMenu = false
-                    true
-                }
-
-                else -> isPadKey(code)
-            }
-        }
-        if (streamingUi.imeMode != ImeMode.HIDDEN) {
-            if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-            if (code == KeyEvent.KEYCODE_BUTTON_B) {
-                streamingUi.imeMode = ImeMode.HIDDEN
-                return true
-            }
-            return isPadKey(code)
-        }
         if (effectiveGamepadPassthrough || gamepadEmulationActive) {
-            return sessionController?.handleGamepadKey(code, event.action) == true
+            return sessionController?.handleGamepadKey(event.keyCode, event.action) == true
         }
-        if (event.action != KeyEvent.ACTION_UP) return isPadKey(code)
-        return when (code) {
-            KeyEvent.KEYCODE_BUTTON_L1 -> {
-                sessionController?.releaseAllKeys()
-                sessionController?.releaseAllMouseButtons()
-                streamingUi.moveTab(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_R1 -> {
-                sessionController?.releaseAllKeys()
-                sessionController?.releaseAllMouseButtons()
-                streamingUi.moveTab(1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                streamingUi.moveToolkitFocus(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                streamingUi.moveToolkitFocus(1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                streamingUi.moveToolkitRow(down = false)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                streamingUi.moveToolkitRow(down = true)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_A -> {
-                if (streamingUi.toolkitFocusRow == 0) {
-                    sessionController?.releaseAllKeys()
-                    sessionController?.releaseAllMouseButtons()
-                    streamingUi.activateToolkitFocus(
-                        onSystemIme = { openSystemIme() },
-                    )
-                } else {
-                    activateToolkitBody(
-                        ui = streamingUi,
-                        session = sessionController ?: return true,
-                        onOpenSettings = { openSettings() },
-                        onReconnect = ::reconnectSession,
-                        onBackToList = ::disconnectSession,
-                    )
-                }
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_B -> {
-                streamingUi.localMenu = true
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
-
-            else -> false
-        }
+        return false
     }
 
     private fun handleStreamingMotion(event: MotionEvent): Boolean {
         if (route != AppRoute.Home) return false
         if (sessionController?.videoTrack == null) return false
         if (!effectiveGamepadPassthrough && !gamepadEmulationActive) return false
-        if (streamingUi.localMenu || streamingUi.imeMode != ImeMode.HIDDEN) return false
+        if (streamingUi.localMenu || streamingUi.superScreenOpen || streamingUi.screenPanelOpen || systemImeActive) return false
         return sessionController?.handleGamepadMotion(event) == true
     }
 
@@ -3087,9 +3696,30 @@ class MainActivity : ComponentActivity() {
             code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
             code == KeyEvent.KEYCODE_BACK
 
-    private fun openSystemIme() {
-        streamingUi.tab = ToolTab.KEYBOARD
-        streamingUi.imeMode = ImeMode.SYSTEM
+    private fun copyStreamDiagnostics() {
+        val client = sessionController ?: return
+        val stats = client.stats
+        val settings = memberState.effective(duoSettings)
+        val text = buildString {
+            appendLine("UUYC-Duo 串流诊断")
+            appendLine("设备：${activeDeviceName ?: "—"}")
+            appendLine("画面：${if (stats.width > 0) "${stats.width}×${stats.height}" else "${settings.resolution}"}")
+            appendLine("帧率：${String.format(Locale.US, "%.0f", stats.fps)} FPS")
+            appendLine("码率：${String.format(Locale.US, "%.1f", stats.bitrateMbps)} Mbps")
+            appendLine("延迟：${String.format(Locale.US, "%.0f", stats.rttMs)} ms")
+            appendLine("丢包：${stats.packetsLost} pkts")
+            appendLine("丢帧：${stats.droppedFrames}")
+            appendLine("首帧：${if (stats.firstFrameMs >= 0) "${stats.firstFrameMs} ms" else "—"}")
+            appendLine("编码：${stats.codec?.removePrefix("video/") ?: "H.264"}")
+            appendLine("会话：${stats.elapsedSeconds} s")
+            appendLine("输入：${if (duoSettings.viewOnly) "仅观看" else if (duoSettings.gamepadPassthrough) "直通电脑" else "本地操作"}")
+        }
+        runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("UUYC-Duo 诊断", text))
+            Toast.makeText(this, "诊断信息已复制", Toast.LENGTH_SHORT).show()
+            streamingUi.logEvent("已复制诊断信息")
+        }
     }
 
     private fun handleHomeKey(event: KeyEvent): Boolean {
@@ -3303,110 +3933,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleControlCenterKey(event: KeyEvent): Boolean {
-        if (controlCenterPaywall) {
-            if (event.action == KeyEvent.ACTION_UP && event.keyCode in setOf(
-                    KeyEvent.KEYCODE_BUTTON_A,
-                    KeyEvent.KEYCODE_BUTTON_B,
-                    KeyEvent.KEYCODE_BACK,
-                    KeyEvent.KEYCODE_ESCAPE,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                )
-            ) {
-                controlCenterPaywall = false
-                return true
-            }
-            return isPadKey(event.keyCode) ||
-                event.keyCode == KeyEvent.KEYCODE_BACK ||
-                event.keyCode == KeyEvent.KEYCODE_ESCAPE
-        }
-        if (event.action != KeyEvent.ACTION_UP) return false
-        val rows = controlRows(
-            controlCenter.group,
-            controlCenter.subTab,
-            controlCenter.draft,
-            duoSettings,
-            memberState,
-        )
-        val pending = controlCenter.pendingCount(duoSettings)
-        return when (event.keyCode) {
-            // Labels come from the style (X/Y); handlers stay on physical positions:
-            // ButtonY = top face button (secondary), ButtonX = left face button (action).
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                if (pending > 0) {
-                    applyControlCenter()
-                    true
-                } else {
-                    false
-                }
-            }
-
-            KeyEvent.KEYCODE_BUTTON_X -> {
-                if (pending > 0) {
-                    cancelControlCenter()
-                    true
-                } else {
-                    false
-                }
-            }
-
-            KeyEvent.KEYCODE_BUTTON_L1 -> {
-                controlCenter.moveGroup(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_R1 -> {
-                controlCenter.moveGroup(1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_L2 -> {
-                controlCenter.moveSubTab(-1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_R2 -> {
-                controlCenter.moveSubTab(1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                controlCenter.moveRow(-1, rows.size)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                controlCenter.moveRow(1, rows.size)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                adjustSelectedControl(rows, -1)
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                adjustSelectedControl(rows, 1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_A -> {
-                adjustSelectedControl(rows, 1)
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                closeControlCenter()
-                true
-            }
-
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
-
-            else -> false
-        }
-    }
-
     private fun handleFilesKey(event: KeyEvent): Boolean {
         if (localFilesUi.visible) return handleLocalPickerKey(event)
         val client = sessionController ?: return false
@@ -3437,8 +3963,9 @@ class MainActivity : ComponentActivity() {
         val railItems = filesRailItems(client.fileState.drives)
 
         fun openRemote(path: String) {
-            client.listFiles(path)
+            filesUi.clearPendingBackSelection()
             filesUi.select(0)
+            client.listFiles(path)
         }
 
         fun downloadSelected() {
@@ -3507,6 +4034,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun refreshCurrent() {
+            filesUi.clearPendingBackSelection()
             client.listFiles(client.fileState.path)
             filesUi.select(0)
         }
@@ -3563,7 +4091,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 isBack(event.keyCode) -> {
-                    if (parent != null) openRemote(parent) else closeFiles()
+                    goToParentWithSelection()
                     true
                 }
 
@@ -3705,7 +4233,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     isBack(event.keyCode) -> {
-                        if (parent != null) openRemote(parent) else closeFiles()
+                        goToParentWithSelection()
                         true
                     }
 
@@ -3758,6 +4286,7 @@ class MainActivity : ComponentActivity() {
         }
         filesUi.error = null
         filesUi.closePathEditor()
+        filesUi.clearPendingBackSelection()
         client.listFiles(target)
         filesUi.select(0)
     }
@@ -3765,33 +4294,13 @@ class MainActivity : ComponentActivity() {
     private fun handleLocalPickerKey(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_UP) return isPadKey(event.keyCode)
         localFilesUi.reportError(null)
-        if (localFilesUi.authPrompt) {
+        if (localFilesUi.permissionPrompt) {
             return when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_LEFT,
-                -> {
-                    localFilesUi.moveAuthChoice(-1)
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_RIGHT,
-                -> {
-                    localFilesUi.moveAuthChoice(1)
-                    true
-                }
-
                 KeyEvent.KEYCODE_BUTTON_A,
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 -> {
-                    if (localFilesUi.authChoice == 0) grantLocalFolder() else showAppRoot()
-                    true
-                }
-
-                // Secondary hint is the top face button (printed X / Y).
-                KeyEvent.KEYCODE_BUTTON_Y -> {
-                    showAppRoot()
+                    requestLocalPermission()
                     true
                 }
 
@@ -3804,10 +4313,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val roots = localRootsForMode(localFilesUi.mode)
-        val currentRootIndex = roots.indexOf(localFilesUi.current?.root).coerceAtLeast(0)
+        val roots = localFilesUi.volumes
+        val currentRootIndex = roots.indexOfFirst { it.id == localFilesUi.current?.volumeId }
+            .coerceAtLeast(0)
 
         fun activateRoot(index: Int) {
+            if (roots.isEmpty()) return
             val safe = index.coerceIn(0, roots.lastIndex)
             localFilesUi.region = LocalPickerRegion.RAIL
             localFilesUi.railIndex = safe
@@ -3865,8 +4376,10 @@ class MainActivity : ComponentActivity() {
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1 ||
             event.keyCode == KeyEvent.KEYCODE_BUTTON_R1
         ) {
-            val step = if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
-            activateRoot((currentRootIndex + step + roots.size) % roots.size)
+            if (roots.isNotEmpty()) {
+                val step = if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+                activateRoot((currentRootIndex + step + roots.size) % roots.size)
+            }
             return true
         }
 
@@ -4016,16 +4529,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun adjustSelectedControl(
-        rows: List<com.sour.duoremote.ui.controlcenter.ControlRow>,
-        delta: Int,
-    ) {
-        val row = rows.getOrNull(controlCenter.rowIndex) ?: return
-        if (!row.enabled) return
-        val field = row.field ?: return
-        adjustControlCenter(field, delta)
-    }
-
     private fun selectedDevice(): DemoDevice? =
         devices.firstOrNull { it.id == selectedId.value } ?: devices.firstOrNull()
 
@@ -4109,12 +4612,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        setPickerKeepAlive(false)
         displayManager.unregisterDisplayListener(displayListener)
         loginController?.dispose()
         sessionController?.disconnect()
         dismissPresentation()
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (localFilesUi.visible && localFilesUi.permissionPrompt) {
+            if (LocalFileAccess.hasAllFilesAccess(this)) {
+                showLocalVolumes()
+            } else {
+                localFilesUi.showPermissionPrompt("未授予所有文件访问权限")
+            }
+        }
     }
 
     override fun onStart() {
@@ -4124,7 +4637,10 @@ class MainActivity : ComponentActivity() {
         sessionController?.setAudioPlayout(duoSettings.audio && !streamingUi.muted)
         sessionController?.setInputSuppressed(
             streamingUi.localMenu ||
-                streamingUi.imeMode != ImeMode.HIDDEN ||
+                streamingUi.streamSettingsOpen ||
+                streamingUi.superScreenOpen ||
+                streamingUi.screenPanelOpen ||
+                systemImeActive ||
                 route != AppRoute.Home ||
                 showHelp,
         )

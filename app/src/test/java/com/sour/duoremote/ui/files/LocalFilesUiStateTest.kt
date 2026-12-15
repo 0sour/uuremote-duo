@@ -9,7 +9,7 @@ import org.junit.Test
 class LocalFilesUiStateTest {
 
     private fun location(label: String) = LocalLocation(
-        root = LocalRootKind.APP,
+        volumeId = "vol:C:",
         label = label,
         path = "C:\\$label",
     )
@@ -32,7 +32,7 @@ class LocalFilesUiStateTest {
         assertEquals("C:\\Users\\Public", state.remoteDir)
         assertNull(state.pendingDownload)
         assertTrue(state.stack.isEmpty())
-        assertFalse(state.authPrompt)
+        assertFalse(state.permissionPrompt)
         assertEquals(0, state.index)
     }
 
@@ -62,6 +62,31 @@ class LocalFilesUiStateTest {
     }
 
     @Test
+    fun popSelectsTheFolderWeLeftOnceParentLoads() {
+        val state = LocalFilesUiState()
+        state.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
+        val root = location("root")
+        state.beginAt(root)
+        state.loaded(state.loadToken, root, listOf(entry("root-folder", true)))
+        val child = LocalLocation(
+            volumeId = root.volumeId,
+            label = "folder",
+            path = "C:\\root\\folder",
+        )
+        state.push(child)
+        state.loaded(state.loadToken, child, listOf(entry("inside.txt")))
+
+        assertEquals(root, state.pop())
+        state.loaded(
+            state.loadToken,
+            root,
+            listOf(entry("a.txt"), entry("folder", true), entry("z.txt")),
+        )
+        assertEquals(1, state.index)
+        assertEquals("folder", state.selected?.name)
+    }
+
+    @Test
     fun staleListingCannotReplaceNewerNavigation() {
         val state = LocalFilesUiState()
         state.open(LocalPickerMode.DOWNLOAD, "C:\\", listOf(PendingDownload("a.txt", "C:\\a.txt", 4)))
@@ -82,18 +107,18 @@ class LocalFilesUiStateTest {
     }
 
     @Test
-    fun authPromptKeepsPendingDownloadAndMode() {
+    fun permissionPromptKeepsPendingDownloadAndMode() {
         val state = LocalFilesUiState()
         state.open(LocalPickerMode.DOWNLOAD, "C:\\", listOf(PendingDownload("a.txt", "C:\\a.txt", 4)))
-        state.showAuthPrompt("not granted")
+        state.showPermissionPrompt("not granted")
 
-        assertTrue(state.authPrompt)
+        assertTrue(state.permissionPrompt)
         assertTrue(state.stack.isEmpty())
         assertEquals(LocalPickerMode.DOWNLOAD, state.mode)
         assertEquals("a.txt", state.pendingDownload?.name)
 
-        state.beginAt(location("authorized"))
-        assertFalse(state.authPrompt)
+        state.beginAt(location("storage"))
+        assertFalse(state.permissionPrompt)
         assertNull(state.notice)
         assertEquals("a.txt", state.pendingDownload?.name)
     }

@@ -6,44 +6,37 @@ import androidx.compose.runtime.setValue
 
 enum class LocalPickerMode { UPLOAD, DOWNLOAD }
 
-enum class LocalRootKind { APP, AUTHORIZED, DOWNLOADS }
+enum class LocalVolumeKind { INTERNAL, SD, USB, OTHER }
+
+/** A mounted storage volume shown on the left rail like a drive letter. */
+data class LocalVolume(
+    val id: String,
+    val label: String,
+    val path: String,
+    val kind: LocalVolumeKind,
+    val detail: String = "",
+)
 
 /** Local picker focus zones; every action is reachable with the D-pad and confirm. */
 enum class LocalPickerRegion { RAIL, PATH, LIST, ACTIONS }
 
-fun localRootsForMode(mode: LocalPickerMode): List<LocalRootKind> =
-    if (mode == LocalPickerMode.DOWNLOAD) {
-        listOf(LocalRootKind.DOWNLOADS, LocalRootKind.APP, LocalRootKind.AUTHORIZED)
-    } else {
-        listOf(LocalRootKind.APP, LocalRootKind.AUTHORIZED)
-    }
-
-/**
- * One entry in the in-app local browser.
- *
- * [documentId] is non-null for SAF tree entries; app-directory entries use only [path] (an
- * absolute file path). Tree entries store their content URI in [path] so opening a stream never
- * needs another picker.
- */
+/** One entry in the in-app local browser. */
 data class LocalEntry(
     val name: String,
     val isDirectory: Boolean,
     val size: Long,
     val modifiedTime: Long,
     val path: String,
-    val documentId: String? = null,
 )
 
 /**
  * A folder in the local browser. The stack in [LocalFilesUiState] is the navigation history, so
- * app directories and SAF tree directories share one breadcrumb/up model.
+ * every volume shares one breadcrumb/up model.
  */
 data class LocalLocation(
-    val root: LocalRootKind,
+    val volumeId: String,
     val label: String,
     val path: String,
-    val treeUri: String = "",
-    val documentId: String? = null,
 )
 
 data class PendingDownload(
@@ -62,6 +55,8 @@ class LocalFilesUiState {
     var visible by mutableStateOf(false)
         private set
     var mode by mutableStateOf(LocalPickerMode.UPLOAD)
+        private set
+    var volumes by mutableStateOf<List<LocalVolume>>(emptyList())
         private set
     var stack by mutableStateOf<List<LocalLocation>>(emptyList())
         private set
@@ -88,20 +83,22 @@ class LocalFilesUiState {
         private set
     val pendingDownload: PendingDownload?
         get() = pendingDownloads.firstOrNull()
-    var treeAvailable by mutableStateOf(false)
+    var permissionPrompt by mutableStateOf(false)
         private set
-    var authPrompt by mutableStateOf(false)
-        private set
-    /** 0 = grant a folder, 1 = use the app directory; drives the visible focus ring. */
-    var authChoice by mutableStateOf(0)
+    private var pendingBackParent by mutableStateOf<String?>(null)
+    private var pendingBackChild by mutableStateOf<String?>(null)
+    var restoreFocusIndex by mutableStateOf<Int?>(null)
         private set
 
-    /** Incremented on every navigation/load so a slow tree listing cannot replace a newer one. */
+    /** Incremented on every navigation/load so a slow listing cannot replace a newer one. */
     var loadToken = 0
         private set
 
     val current: LocalLocation?
         get() = stack.lastOrNull()
+
+    val currentVolumeId: String?
+        get() = current?.volumeId
 
     val selected: LocalEntry?
         get() = entries.getOrNull(index.coerceIn(0, maxOf(0, entries.size - 1)))
@@ -132,28 +129,37 @@ class LocalFilesUiState {
         loading = false
         error = null
         notice = null
-        authPrompt = false
-        authChoice = 0
+        permissionPrompt = false
         region = LocalPickerRegion.LIST
         actionIndex = 0
         railIndex = 0
+        pendingBackParent = null
+        pendingBackChild = null
+        restoreFocusIndex = null
         loadToken++
     }
 
-    fun updateTreeAvailable(available: Boolean) {
-        treeAvailable = available
+    fun updateVolumes(volumes: List<LocalVolume>) {
+        this.volumes = volumes
+        if (volumes.isEmpty()) {
+            railIndex = 0
+        } else {
+            railIndex = railIndex.coerceIn(0, volumes.lastIndex)
+        }
     }
 
     fun beginAt(location: LocalLocation) {
         stack = listOf(location)
         entries = emptyList()
         index = 0
-        railIndex = localRootsForMode(mode).indexOf(location.root).coerceAtLeast(0)
+        railIndex = volumes.indexOfFirst { it.id == location.volumeId }.coerceAtLeast(0)
         loading = true
         error = null
         notice = null
-        authPrompt = false
-        authChoice = 0
+        permissionPrompt = false
+        pendingBackParent = null
+        pendingBackChild = null
+        restoreFocusIndex = null
         loadToken++
     }
 
@@ -164,24 +170,30 @@ class LocalFilesUiState {
         loading = true
         error = null
         notice = null
-        authPrompt = false
-        authChoice = 0
+        permissionPrompt = false
+        pendingBackParent = null
+        pendingBackChild = null
+        restoreFocusIndex = null
         loadToken++
     }
 
-    /** Removes the current folder and returns the folder that should be loaded next. */
+    /** Removes the current folder and remembers it so the parent can restore its cursor. */
     fun pop(): LocalLocation? {
         if (stack.size <= 1) return null
+        val child = current?.label
         stack = stack.dropLast(1)
         entries = emptyList()
         index = 0
         loading = true
         error = null
         notice = null
-        authPrompt = false
-        authChoice = 0
+        permissionPrompt = false
+        val parent = stack.lastOrNull()
+        pendingBackParent = parent?.path
+        pendingBackChild = child
+        restoreFocusIndex = null
         loadToken++
-        return stack.lastOrNull()
+        return parent
     }
 
     fun retry() {
@@ -191,23 +203,42 @@ class LocalFilesUiState {
         loading = true
         error = null
         notice = null
+        pendingBackParent = null
+        pendingBackChild = null
+        restoreFocusIndex = null
         loadToken++
     }
 
-    fun showAuthPrompt(message: String? = null) {
+    /** Applies the folder cursor once the parent listing has finished loading. */
+    fun applyPendingBackSelection(path: String?, entries: List<LocalEntry>, loading: Boolean) {
+        val parent = pendingBackParent ?: return
+        if (loading || path != parent) return
+        val child = pendingBackChild
+        pendingBackParent = null
+        pendingBackChild = null
+        if (child == null) return
+        val found = entries.indexOfFirst { it.name.equals(child, ignoreCase = true) }
+        if (found >= 0) {
+            index = found
+            restoreFocusIndex = found
+        }
+    }
+
+    fun consumeRestoreFocus(): Int? {
+        val value = restoreFocusIndex ?: return null
+        restoreFocusIndex = null
+        return value
+    }
+
+    fun showPermissionPrompt(message: String? = null) {
         stack = emptyList()
         entries = emptyList()
         index = 0
         loading = false
         error = null
         notice = message
-        authPrompt = true
-        authChoice = 0
+        permissionPrompt = true
         loadToken++
-    }
-
-    fun moveAuthChoice(delta: Int) {
-        authChoice = if (authChoice + delta < 0) 1 else if (authChoice + delta > 1) 0 else authChoice + delta
     }
 
     fun loaded(token: Int, location: LocalLocation, list: List<LocalEntry>) {
@@ -216,6 +247,7 @@ class LocalFilesUiState {
         index = 0
         loading = false
         error = null
+        applyPendingBackSelection(location.path, list, loading = false)
     }
 
     fun failed(token: Int, message: String) {
@@ -276,6 +308,7 @@ class LocalFilesUiState {
 
     fun close() {
         visible = false
+        volumes = emptyList()
         stack = emptyList()
         entries = emptyList()
         marked = emptyMap()
@@ -283,8 +316,10 @@ class LocalFilesUiState {
         loading = false
         error = null
         notice = null
-        authPrompt = false
-        authChoice = 0
+        permissionPrompt = false
+        pendingBackParent = null
+        pendingBackChild = null
+        restoreFocusIndex = null
         region = LocalPickerRegion.LIST
         actionIndex = 0
         remoteDir = ""

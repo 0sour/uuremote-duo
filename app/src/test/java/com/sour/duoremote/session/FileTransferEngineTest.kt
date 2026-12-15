@@ -66,6 +66,7 @@ class FileTransferEngineTest {
         )
         assertEquals(2, engine.state.transfer?.batchIndex)
         assertEquals(5, engine.state.transfer?.batchTotal)
+        assertEquals("C:\\sample.bin", engine.state.transfer?.destination)
         val receive = lastRequest(sent) as FileRequest.Receive
         val taskId = receive.id.taskId
         assertEquals(taskId.toLong(), lastRequestEnvelope(sent).requestId)
@@ -333,6 +334,15 @@ class FileTransferEngineTest {
         assertEquals("C:\\dir", FileTransferState.parentOf("C:\\dir\\file.txt"))
         assertNull(FileTransferState.parentOf("C:\\"))
         assertEquals("C:\\dir\\file.txt", FileTransferState.childOf("C:\\dir", "file.txt"))
+    }
+
+    @Test
+    fun posixParentAndChildPathsStayPosix() {
+        assertEquals("/", FileTransferState.parentOf("/Users"))
+        assertEquals("/Users/me", FileTransferState.parentOf("/Users/me/docs"))
+        assertNull(FileTransferState.parentOf("/"))
+        assertEquals("/Users/me/docs", FileTransferState.childOf("/Users/me", "docs"))
+        assertEquals("/docs", FileTransferState.childOf("/", "docs"))
     }
 
     private fun winPath(vararg parts: String): String =

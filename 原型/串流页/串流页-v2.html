@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>串流 · 下屏 1280×960 · v2</title>
+<style>
+  :root{
+    --bg:#0B0D10;
+    --s1:#15191F;
+    --s2:#1C222B;
+    --s3:#222932;
+    --s4:#2B3440;
+    --line:#2E3742;
+    --line-strong:#3A4552;
+    --text:#E8EDF4;
+    --muted:#A7B3C2;
+    --faint:#6F7C8C;
+    --accent:#6CCBFF;
+    --accent-soft:rgba(108,203,255,.12);
+    --accent-line:rgba(108,203,255,.38);
+    --on-accent:#00243A;
+    --ring:#EAF6FF;
+    --success:#6BE3A4;
+    --warn:#FFC46B;
+    --vip:#F2C14E;
+    --danger:#FF8A80;
+    --radius:20px;
+    --sidebar:480px;
+    --font:"Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  html{scrollbar-width:none}
+  html::-webkit-scrollbar{display:none}
+  body{
+    overflow-y:auto;overflow-x:hidden;scrollbar-width:none;background:#05070A;color:var(--text);font-family:var(--font);
+    font-size:28px;line-height:1.4;-webkit-font-smoothing:antialiased;
+  }
+  body::-webkit-scrollbar{display:none}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  button:focus-visible{outline:4px solid var(--ring);outline-offset:2px}
+  svg{display:block}
+  .ico{width:36px;height:36px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .ico-sm{width:28px;height:28px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .hidden{display:none!important}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  .stage{width:1280px;height:960px;margin:0 auto;background:#05070A}
+  .screen{
+    width:1280px;height:960px;position:relative;
+    overflow:hidden;display:flex;flex-direction:column;background:var(--bg);
+  }
+
+  /* top bar */
+  .topbar{height:96px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--s1);border-bottom:2px solid var(--line)}
+  .iconbtn{width:68px;height:68px;border-radius:16px;display:grid;place-items:center;color:var(--muted);border:2px solid transparent;flex:none}
+  .iconbtn:hover{background:var(--s2)}
+  .titleblock{display:flex;align-items:baseline;gap:14px;min-width:0}
+  .titleblock h1{font-size:40px;font-weight:600;letter-spacing:-.01em;margin:0}
+  .titleblock span{font-size:20px;color:var(--faint);letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .status{height:60px;padding:0 16px;border-radius:30px;border:2px solid var(--line);background:var(--s2);display:flex;align-items:center;gap:10px;color:var(--muted);font-size:22px;white-space:nowrap}
+  .status .dot{width:10px;height:10px;border-radius:50%;background:var(--success);flex:none}
+  .status .statusText{white-space:nowrap}
+  .status .statusText b{font-size:22px;color:var(--text);font-weight:600}
+  .status .lat{color:var(--muted);font-variant-numeric:tabular-nums}
+
+  /* tabs */
+  .tabbar{height:92px;flex:none;display:flex;align-items:center;gap:4px;padding:0 16px;background:var(--s1);border-bottom:2px solid var(--line)}
+  .tab{height:68px;display:flex;align-items:center;gap:12px;padding:0 24px;border-radius:14px;color:var(--muted);font-size:28px;white-space:nowrap}
+  .tab.active{background:var(--s2);color:var(--text);box-shadow:inset 0 0 0 2px var(--line)}
+  .tab .ico{width:30px;height:30px}
+  .tabhint{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:20px;color:var(--faint);white-space:nowrap}
+  .keycap{font-size:18px;line-height:1.2;padding:2px 8px;border-radius:8px;background:var(--s2);border:2px solid var(--line);color:var(--faint);font-family:var(--mono)}
+
+  /* main */
+  .main{flex:1;min-height:0;padding:20px;display:flex;flex-direction:column}
+  .page{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px}
+
+  /* touchpad */
+  .moderow{height:68px;flex:none;display:flex;align-items:center;gap:16px;min-width:0}
+  .modelabel{font-size:26px;color:var(--muted);flex:none}
+  .seg{display:flex;gap:4px;background:var(--s2);border:2px solid var(--line);border-radius:14px;padding:4px;flex:none}
+  .seg button{height:52px;padding:0 18px;border-radius:10px;color:var(--muted);font-size:24px;white-space:nowrap}
+  .seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .modehint{margin-left:auto;font-size:20px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .padcard{flex:1;min-height:0;background:var(--s1);border:2px solid var(--line);border-radius:var(--radius);padding:14px 18px;display:flex;flex-direction:column}
+  .padhead{flex:none;display:flex;justify-content:space-between;gap:16px;font-size:20px;color:var(--faint)}
+  .padarea{
+    flex:1;min-height:0;position:relative;margin-top:10px;border-radius:14px;
+    background-color:var(--s2);
+    background-image:radial-gradient(circle,rgba(167,179,194,.14) 2px,transparent 2px);
+    background-size:32px 32px;
+  }
+  .padhint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:92%;text-align:center;font-size:20px;color:var(--faint);line-height:1.4}
+  .cursor{position:absolute;left:50%;top:50%;width:36px;height:36px;border-radius:50%;border:3px solid var(--accent);transform:translate(-50%,-50%);box-shadow:0 0 0 8px rgba(108,203,255,.08)}
+  .cursor::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:12px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%)}
+  .actionrow{height:68px;flex:none;display:flex;gap:10px}
+  .padbtn{flex:1;height:68px;border-radius:14px;border:2px solid var(--line);background:var(--s2);color:var(--muted);font-size:26px;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+  .padbtn.accent{color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line)}
+  .padbtn.pressed{background:var(--s3);color:var(--text)}
+  .hintbar{height:34px;flex:none;display:flex;align-items:center;gap:14px;font-size:20px;color:var(--faint);white-space:nowrap;overflow:hidden}
+  .hintbar b{font-weight:500;color:var(--muted)}
+
+  /* input */
+  .subrow{height:60px;flex:none;display:flex;align-items:center;gap:12px;min-width:0}
+  .kbcard{flex:1;min-height:0;background:var(--s1);border:2px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:8px}
+  .kbrow{flex:1;display:flex;gap:8px;min-height:0}
+  .ckey{flex:1;min-width:0;border-radius:10px;border:2px solid var(--line);background:var(--s2);color:var(--muted);font-size:22px;display:grid;place-items:center;padding:0 4px;white-space:nowrap;overflow:hidden}
+  .ckey.w15{flex:1.5}.ckey.w2{flex:2}.ckey.space{flex:5}
+  .ckey.mod{font-size:20px;color:var(--faint)}
+  .ckey.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
+  .kbhint{height:32px;flex:none;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--faint)}
+  .sysgrid{flex:1;min-height:0;display:flex;gap:16px}
+  .sysinput{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .syshead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:22px;color:var(--muted)}
+  .syshead .keycap{font-size:18px}
+  .sysinput input{flex:1;min-height:0;background:var(--s2);border:2px solid var(--line);border-radius:16px;color:var(--text);font:inherit;font-size:28px;padding:20px}
+  .sysinput input::placeholder{color:var(--faint)}
+  .minipad{flex:0 0 400px;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .minipadarea{
+    flex:1;min-height:0;position:relative;border-radius:16px;border:2px solid var(--line);
+    background-color:var(--s2);
+    background-image:radial-gradient(circle,rgba(167,179,194,.16) 1px,transparent 1px);
+    background-size:24px 24px;overflow:hidden;
+  }
+  .minicursor{position:absolute;left:50%;top:50%;width:28px;height:28px;border-radius:50%;border:3px solid var(--accent);transform:translate(-50%,-50%);box-shadow:0 0 0 8px rgba(108,203,255,.08)}
+  .minicursor::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%)}
+  .minipadhint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:90%;text-align:center;font-size:18px;color:var(--faint);line-height:1.4}
+
+  /* shortcuts */
+  .shortcut-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:16px}
+  .shortcut{
+    min-width:0;min-height:0;padding:26px;border-radius:20px;background:var(--s1);
+    border:2px solid var(--line);display:flex;flex-direction:column;align-items:flex-start;
+    text-align:left;transition:background .15s,border-color .15s,transform .1s;
+  }
+  .shortcut:hover{background:var(--s2);border-color:var(--line-strong)}
+  .shortcut:active{transform:scale(.99)}
+  .shortcut .sic{width:64px;height:64px;border-radius:16px;background:var(--s2);border:2px solid var(--line);display:grid;place-items:center;color:var(--accent);flex:none;margin-bottom:18px}
+  .shortcut .sic .ico{width:32px;height:32px}
+  .shortcut .slabel{font-size:32px;font-weight:600;color:var(--text);line-height:1.2}
+  .shortcut .sdesc{font-size:20px;color:var(--faint);margin-top:2px}
+  .shortcut .keys{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap;padding-top:16px}
+  .shortcut .keycap{font-size:20px;padding:3px 10px;border-radius:8px}
+
+  /* details */
+  .detailhead{height:48px;flex:none;display:flex;align-items:center;gap:12px;min-width:0}
+  .detailhead h2{font-size:38px;font-weight:600;margin:0;white-space:nowrap}
+  .pill{font-size:20px;color:var(--success);background:rgba(107,227,164,.1);border:2px solid rgba(107,227,164,.24);padding:2px 12px;border-radius:20px;white-space:nowrap}
+  .detailhead .ro{margin-left:auto;font-size:20px;color:var(--faint);white-space:nowrap}
+  .detailgrid{flex:none;height:324px;display:flex;gap:14px}
+  .statgrid{width:592px;flex:none;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:12px}
+  .stat{background:var(--s1);border:2px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;min-width:0}
+  .stat .k{display:flex;justify-content:space-between;gap:8px;font-size:20px;color:var(--faint)}
+  .stat .k em{font-style:normal;color:var(--success);white-space:nowrap}
+  .stat .v{font-size:42px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin-top:4px;white-space:nowrap}
+  .stat .v small{font-size:20px;color:var(--faint);font-weight:400;margin-left:4px}
+  .stat .latbreak{display:flex;gap:14px;font-size:16px;color:var(--faint);margin-top:1px;white-space:nowrap}
+  .stat .latbreak b{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+  .stat .bar{height:4px;border-radius:4px;background:var(--s3);margin-top:auto;overflow:hidden}
+  .stat .bar i{display:block;height:100%;border-radius:4px;background:var(--accent)}
+    .conncard{
+    position:relative;overflow:hidden;flex:1;min-width:0;
+    background:linear-gradient(150deg,#181E27 0,var(--s1) 58%);
+    border:2px solid var(--line);border-radius:16px;padding:18px 20px;
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .conncard::after{content:"";position:absolute;left:20px;right:20px;top:0;height:2px;background:linear-gradient(90deg,var(--accent),transparent 68%);opacity:.8}
+  .connhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex:none}
+  .connk{font-size:16px;color:var(--faint);letter-spacing:.08em}
+  .conndev{font-size:30px;font-weight:600;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .connstate{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;background:rgba(107,227,164,.1);border:1px solid rgba(107,227,164,.24);color:var(--success);font-size:16px;white-space:nowrap;flex:none}
+  .connstate i{width:8px;height:8px;border-radius:50%;background:var(--success);flex:none}
+  .connchips{display:flex;gap:8px;flex-wrap:wrap;flex:none}
+  .connchip{display:flex;align-items:center;height:30px;padding:0 10px;border-radius:999px;background:var(--s2);border:1px solid var(--line);color:var(--muted);font-size:17px;white-space:nowrap}
+  .connchip.hot{color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line)}
+  .conngrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;min-height:0}
+  .connfact{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .connfact span{font-size:16px;color:var(--faint)}
+  .connfact b{font-size:22px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .connfact.qualitywide{grid-column:1/-1}
+  .connfact b.qline{display:flex;align-items:center;gap:8px;overflow:visible}
+  .qtime{font-size:18px;color:var(--faint);font-weight:400}
+  .qbars{display:flex;align-items:flex-end;gap:2px;height:18px;flex:none}
+  .qbars i{display:block;width:4px;border-radius:2px;background:var(--success)}
+  .qbars i:nth-child(1){height:4px}
+  .qbars i:nth-child(2){height:7px}
+  .qbars i:nth-child(3){height:10px}
+  .qbars i:nth-child(4){height:13px}
+  .qbars i:nth-child(5){height:16px}
+  .qgood{color:var(--success);font-weight:500}
+  .events{flex:1;min-height:0;background:var(--s1);border:2px solid var(--line);border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+  .events .eh{display:flex;justify-content:space-between;font-size:20px;color:var(--faint)}
+  .event{display:flex;align-items:center;gap:12px;font-size:20px;color:var(--muted);line-height:1.45;white-space:nowrap;overflow:hidden}
+  .event .t{font-family:var(--mono);color:var(--faint);width:64px;flex:none}
+  .event .dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+  .event.ok .dot{background:var(--success)}
+  .events .foot{margin-top:auto;font-size:18px;color:var(--faint);opacity:.7}
+
+  /* drawers */
+  .drawer{position:absolute;inset:0;z-index:40}
+  .drawer.hidden{display:none}
+  .dim{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+  .panel{position:absolute;left:0;top:0;bottom:0;width:var(--sidebar);background:var(--s1);border-right:2px solid var(--line);box-shadow:24px 0 80px rgba(0,0,0,.45);display:flex;flex-direction:column;padding:22px;gap:14px}
+  .panelhead{flex:none;display:flex;align-items:flex-start;gap:16px;padding:2px 4px 6px}
+  .panelhead b{display:block;font-size:42px;font-weight:600;line-height:1.2}
+  .panelhead span{display:block;font-size:20px;color:var(--faint);margin-top:6px;letter-spacing:.04em}
+  .panelhead .close{margin-left:auto}
+  .panelbody{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .panelfoot{flex:none;display:flex;gap:12px;border-top:2px solid var(--line);padding-top:14px}
+  .btn{height:72px;border-radius:14px;border:2px solid var(--line);background:var(--s2);color:var(--muted);font-size:26px;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;white-space:nowrap}
+  .btn.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+  .btn.danger{color:var(--danger);border-color:rgba(255,138,128,.32);background:rgba(255,138,128,.08)}
+  .panelfoot .btn{flex:1}
+
+  /* local menu */
+  .lmitems{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
+  .lmitem{min-height:104px;display:flex;align-items:center;gap:16px;padding:12px 16px;border-radius:16px;border:2px solid transparent;text-align:left}
+  .lmitem:hover{background:var(--s2)}
+  .lmitem .ic{width:60px;height:60px;border-radius:14px;background:var(--s2);display:grid;place-items:center;color:var(--faint);flex:none}
+  .lmitem .tx{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .lmitem .tx b{font-size:30px;font-weight:500;color:var(--text)}
+  .lmitem .tx span{font-size:20px;color:var(--faint)}
+  .lmitem .key{margin-left:auto;font-size:20px;color:var(--faint);white-space:nowrap}
+  .lmitem.danger .ic,.lmitem.danger .tx b{color:var(--danger)}
+  .lmfoot{flex:none;font-size:20px;color:var(--faint);text-align:center;padding-top:4px}
+
+  /* settings */
+  .scats{display:flex;flex-direction:column;gap:2px;overflow:auto;min-height:0;scrollbar-width:none}
+  .scats::-webkit-scrollbar{display:none}
+  .scat{min-height:88px;display:flex;align-items:center;gap:16px;padding:10px 14px;border-radius:16px;border:2px solid transparent;text-align:left}
+  .scat:hover{background:var(--s2)}
+  .scat .ic{width:56px;height:56px;border-radius:14px;background:var(--s2);display:grid;place-items:center;color:var(--faint);flex:none}
+  .scat .tx{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .scat .tx b{font-size:30px;font-weight:500;color:var(--text)}
+  .scat .tx span{font-size:20px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .scat .chev{margin-left:auto;color:var(--faint);font-size:30px}
+  .sdetail{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+  #settingsBackRoot{margin-bottom:4px}
+  .sback{
+    width:100%;align-self:stretch;min-height:76px;padding:0 20px;border-radius:14px;
+    border:2px solid var(--line);background:var(--s2);color:var(--text);font-size:26px;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;
+  }
+  .sback:hover{background:var(--s3)}
+  .shead{padding:0 2px}
+  .shead h3{margin:0;font-size:36px;font-weight:600}
+  .shead p{margin:4px 0 0;font-size:20px;color:var(--faint);line-height:1.45}
+  .sbodyScroll{flex:1;min-height:0;overflow:auto;padding:4px 4px 4px 0;scrollbar-width:none}
+  .sbodyScroll::-webkit-scrollbar{display:none}
+  .setitem{display:flex;flex-direction:column;gap:10px;padding:16px 2px;border-bottom:2px solid var(--line)}
+  .setitem:last-child{border-bottom:0}
+  .setitem .t{font-size:30px;color:var(--text);display:flex;align-items:center;gap:10px;min-width:0}
+  .setitem .s{font-size:20px;color:var(--faint);line-height:1.4}
+  .setitem .setcontrol{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .setitem .setseg{width:100%;display:flex;gap:4px;background:var(--s2);border:2px solid var(--line);border-radius:12px;padding:4px}
+  .setitem .setseg button{flex:1;height:60px;border-radius:8px;color:var(--muted);font-size:24px;white-space:nowrap}
+  .setitem .setseg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .setitem .setvalue{width:100%;height:64px;padding:0 18px;border-radius:12px;background:var(--s2);border:2px solid var(--line);display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:26px}
+  .setitem .setvalue .v{color:var(--text)}
+  .setitem .fixedval{width:100%;min-height:64px;padding:0 18px;border-radius:12px;background:var(--s2);border:2px solid var(--line);display:flex;align-items:center;gap:10px;color:var(--muted);font-size:24px}
+  .setitem .fixedval b{color:var(--text);font-weight:500}
+  .setitem .setvalue.danger .v{color:var(--danger)}
+  .setitem .switch{width:84px;height:52px;border-radius:1998px;background:var(--s3);border:2px solid var(--line-strong);position:relative;flex:none}
+  .setitem .switch i{position:absolute;left:6px;top:5px;width:36px;height:36px;border-radius:50%;background:var(--muted);transition:left .15s}
+  .setitem .switch.on{background:var(--accent);border-color:var(--accent)}
+  .setitem .switch.on i{left:40px;background:var(--on-accent)}
+  .rangewrap{width:100%;display:flex;align-items:center;gap:16px}
+  .rangewrap input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--accent);background:transparent}
+  .rangeval{width:60px;text-align:right;font-size:24px;color:var(--text);font-variant-numeric:tabular-nums;flex:none}
+  .rtag{font-size:18px;padding:2px 8px;border-radius:8px;border:2px solid var(--line);color:var(--faint);font-weight:400;white-space:nowrap}
+  .rtag.vip{color:var(--vip);border-color:rgba(242,193,78,.3);background:rgba(242,193,78,.08)}
+  .rtag.reconnect{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+  .rtag.fixed{color:var(--muted);border-color:var(--line);background:var(--s2)}
+
+  /* modals */
+  .modal{position:absolute;inset:0;z-index:60;display:grid;place-items:center}
+  .modal.hidden{display:none}
+  .modal .dim{background:rgba(0,0,0,.62)}
+  .modalpanel{position:relative;width:600px;background:var(--s1);border:2px solid var(--line);border-radius:20px;padding:28px;box-shadow:0 36px 100px rgba(0,0,0,.55)}
+  .modalpanel h3{font-size:32px;font-weight:600;margin:0 0 12px}
+  .modalpanel p{font-size:24px;color:var(--muted);line-height:1.5;margin:0}
+  .modalactions{display:flex;gap:12px;margin-top:24px}
+  .modalactions .btn{flex:1;height:68px}
+  .helprow{display:flex;justify-content:space-between;gap:16px;align-items:center;font-size:22px;color:var(--muted);padding:8px 0;border-bottom:2px solid var(--line)}
+  .helprow:last-of-type{border-bottom:0}
+  .keys{display:flex;gap:6px}
+
+  .toast{
+    position:absolute;left:50%;bottom:24px;transform:translate(-50%,12px);z-index:70;
+    background:rgba(28,34,43,.96);border:2px solid var(--line-strong);border-radius:28px;
+    padding:12px 22px;font-size:24px;color:var(--text);opacity:0;pointer-events:none;
+    transition:opacity .16s,transform .16s;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="screen" id="screen" data-variant="dual">
+
+    <header class="topbar">
+      <button class="iconbtn" id="openLocalMenu" title="本地菜单" aria-label="本地菜单">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+      </button>
+      <div class="titleblock"><h1>串流</h1><span>DESKTOP-2GURODP</span></div>
+      <div class="topright">
+        <button class="status" id="statusChip" title="网络 8ms + 解码 4ms = 12ms">
+          <span class="dot"></span>
+          <span class="statusText"><b>1080p</b> · 60 · <span class="lat">8ms+4ms</span></span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabbar">
+      <button class="tab active" data-page="touchpad">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="4"/><path d="M12 3v7"/></svg>触摸板
+      </button>
+      <button class="tab" data-page="input">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h10"/></svg>输入
+      </button>
+      <button class="tab" data-page="shortcuts">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>快捷键
+      </button>
+      <button class="tab" data-page="details">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 18V9M10 18V5M16 18v-6M22 18H2"/></svg>详情
+      </button>
+      <div class="tabhint">点按切换</div>
+    </nav>
+
+    <main class="main">
+      <section class="page" id="page-touchpad">
+        <div class="moderow">
+          <span class="modelabel">上屏输入</span>
+          <div class="seg" id="screenMode">
+            <button data-mode="off" class="active">关闭</button>
+            <button data-mode="touch">触屏</button>
+            <button data-mode="touchpad">触摸板</button>
+          </div>
+          <span class="modehint" id="modeHint">双屏默认关闭，防误触 · 上屏 832×468 可触摸</span>
+        </div>
+        <div class="padcard">
+          <div class="padhead"><span id="padTitle">触摸板 · 相对光标</span><span class="mono">1.0×</span></div>
+          <div class="padarea" id="padArea">
+            <span class="padhint" id="padHint">单指移动 · 点击左键 · 双指滚动 · 双指点击右键 · 长按拖拽</span>
+            <div class="cursor" id="cursor"></div>
+          </div>
+        </div>
+        <div class="actionrow">
+          <button class="padbtn" data-click="左键">左键</button>
+          <button class="padbtn" data-click="中键">中键</button>
+          <button class="padbtn" data-click="右键">右键</button>
+          <button class="padbtn" id="dragLock">拖拽锁</button>
+          <button class="padbtn accent" id="openKeyboard">键盘 <span style="font-size:18px;color:var(--faint)">输入</span></button>
+        </div>
+      </section>
+
+      <section class="page hidden" id="page-input">
+        <div class="subrow">
+          <span class="modelabel">键盘模式</span>
+          <div class="seg" id="kbMode">
+            <button data-kbmode="custom" class="active">自制键盘</button>
+            <button data-kbmode="system">系统输入法</button>
+          </div>
+          <span class="modehint">自制键盘直发按键 · 系统输入法在本机显示候选</span>
+        </div>
+        <div class="kbcard" id="customKeyboard">
+          <div class="kbrow">
+            <button class="ckey" data-key="1">1</button><button class="ckey" data-key="2">2</button><button class="ckey" data-key="3">3</button><button class="ckey" data-key="4">4</button><button class="ckey" data-key="5">5</button><button class="ckey" data-key="6">6</button><button class="ckey" data-key="7">7</button><button class="ckey" data-key="8">8</button><button class="ckey" data-key="9">9</button><button class="ckey" data-key="0">0</button><button class="ckey" data-key="-">-</button><button class="ckey" data-key="=">=</button>
+          </div>
+          <div class="kbrow">
+            <button class="ckey" data-key="q">q</button><button class="ckey" data-key="w">w</button><button class="ckey" data-key="e">e</button><button class="ckey" data-key="r">r</button><button class="ckey" data-key="t">t</button><button class="ckey" data-key="y">y</button><button class="ckey" data-key="u">u</button><button class="ckey" data-key="i">i</button><button class="ckey" data-key="o">o</button><button class="ckey" data-key="p">p</button><button class="ckey" data-key="[">[</button><button class="ckey" data-key="]">]</button>
+          </div>
+          <div class="kbrow">
+            <button class="ckey" data-key="a">a</button><button class="ckey" data-key="s">s</button><button class="ckey" data-key="d">d</button><button class="ckey" data-key="f">f</button><button class="ckey" data-key="g">g</button><button class="ckey" data-key="h">h</button><button class="ckey" data-key="j">j</button><button class="ckey" data-key="k">k</button><button class="ckey" data-key="l">l</button><button class="ckey" data-key=";">;</button><button class="ckey" data-key="'">'</button><button class="ckey mod" data-key="back">⌫</button>
+          </div>
+          <div class="kbrow">
+            <button class="ckey mod w15" data-key="shift">Shift</button><button class="ckey" data-key="z">z</button><button class="ckey" data-key="x">x</button><button class="ckey" data-key="c">c</button><button class="ckey" data-key="v">v</button><button class="ckey" data-key="b">b</button><button class="ckey" data-key="n">n</button><button class="ckey" data-key="m">m</button><button class="ckey" data-key=",">,</button><button class="ckey" data-key=".">.</button><button class="ckey" data-key="/">/</button><button class="ckey mod" data-key="enter">Enter</button>
+          </div>
+          <div class="kbrow">
+            <button class="ckey mod" data-key="fn">Fn</button><button class="ckey mod" data-key="ctrl">Ctrl</button><button class="ckey mod" data-key="alt">Alt</button><button class="ckey space" data-key="space">空格</button><button class="ckey mod" data-key="left">←</button><button class="ckey mod" data-key="up">↑</button><button class="ckey mod" data-key="down">↓</button><button class="ckey mod" data-key="right">→</button><button class="ckey mod" data-key="lang">中/英</button>
+          </div>
+        </div>
+        <div class="kbcard hidden" id="systemKeyboard">
+          <div class="sysgrid">
+            <div class="sysinput">
+              <div class="syshead"><span>本机输入框</span><span class="keycap">Enter 发送</span></div>
+              <input id="imeInput" placeholder="系统输入法只在本机显示，发送后上屏显示候选">
+            </div>
+            <div class="minipad">
+              <div class="syshead"><span>迷你触控板</span><span class="mono">1.0×</span></div>
+              <div class="minipadarea" id="miniPad">
+                <div class="minicursor"></div>
+                <span class="minipadhint">移动 · 点按左键 · 双指滚动</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page hidden" id="page-shortcuts">
+        <div class="detailhead">
+          <h2>快捷键</h2><span class="pill">点按发送</span>
+          <span class="ro">常用组合 · 发送到远端</span>
+        </div>
+        <div class="shortcut-grid">
+          <button class="shortcut" data-keys="Ctrl+C">
+            <span class="sic"><svg class="ico" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="14" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h2"/></svg></span>
+            <span class="slabel">复制</span><span class="sdesc">复制选中内容</span>
+            <span class="keys"><span class="keycap">Ctrl</span><span class="keycap">C</span></span>
+          </button>
+          <button class="shortcut" data-keys="Ctrl+V">
+            <span class="sic"><svg class="ico" viewBox="0 0 24 24"><path d="M9 4h6v4H9z"/><path d="M8 6H6a2 2 0 0 0-2 2v12h16V8a2 2 0 0 0-2-2h-2"/><path d="M8 13h8M8 17h5"/></svg></span>
+            <span class="slabel">粘贴</span><span class="sdesc">粘贴到远端</span>
+            <span class="keys"><span class="keycap">Ctrl</span><span class="keycap">V</span></span>
+          </button>
+          <button class="shortcut" data-keys="Ctrl+Z">
+            <span class="sic"><svg class="ico" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6"/></svg></span>
+            <span class="slabel">撤销</span><span class="sdesc">撤回上一步</span>
+            <span class="keys"><span class="keycap">Ctrl</span><span class="keycap">Z</span></span>
+          </button>
+          <button class="shortcut" data-keys="Alt+Tab">
+            <span class="sic"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="10" rx="2"/><rect x="9" y="9" width="12" height="10" rx="2"/></svg></span>
+            <span class="slabel">切换窗口</span><span class="sdesc">在窗口间切换</span>
+            <span class="keys"><span class="keycap">Alt</span><span class="keycap">Tab</span></span>
+          </button>
+          <button class="shortcut" data-keys="Win+D">
+            <span class="sic"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+            <span class="slabel">显示桌面</span><span class="sdesc">最小化全部窗口</span>
+            <span class="keys"><span class="keycap">Win</span><span class="keycap">D</span></span>
+          </button>
+          <button class="shortcut" data-keys="Ctrl+Shift+Esc">
+            <span class="sic"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="17" r="2"/></svg></span>
+            <span class="slabel">任务管理器</span><span class="sdesc">打开任务管理器</span>
+            <span class="keys"><span class="keycap">Ctrl</span><span class="keycap">Shift</span><span class="keycap">Esc</span></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="page hidden" id="page-details">
+        <div class="detailhead">
+          <h2>串流详情</h2><span class="pill">已连接</span><span style="font-size:18px;color:var(--faint)">1080p60</span>
+          <span class="ro">只读诊断</span>
+        </div>
+        <div class="detailgrid">
+          <div class="statgrid">
+            <div class="stat"><div class="k"><span>帧率</span><em>稳定</em></div><div class="v">60<small>FPS</small></div><div class="bar"><i style="width:100%;background:var(--success)"></i></div></div>
+            <div class="stat"><div class="k"><span>码率</span><em>自适应</em></div><div class="v">18.4<small>Mbps</small></div><div class="bar"><i style="width:74%"></i></div></div>
+            <div class="stat"><div class="k"><span>延迟</span><em>局域网</em></div><div class="v">12<small>ms</small></div><div class="latbreak"><span>网络 <b>8</b>ms</span><span>解码 <b>4</b>ms</span></div><div class="bar"><i style="width:18%"></i></div></div>
+            <div class="stat"><div class="k"><span>丢包</span><em>正常</em></div><div class="v">0.0<small>%</small></div><div class="bar"><i style="width:2%;background:var(--success)"></i></div></div>
+          </div>
+          <div class="conncard">
+            <div class="connhead">
+              <div><div class="connk">当前连接</div><div class="conndev">DESKTOP-2GURODP</div></div>
+              <span class="connstate"><i></i>P2P 直连</span>
+            </div>
+            <div class="connchips">
+              <span class="connchip hot">WebRTC</span>
+              <span class="connchip">H.264</span>
+              <span class="connchip hot">RTX</span>
+              <span class="connchip">硬件解码</span>
+            </div>
+            <div class="conngrid">
+              <div class="connfact"><span>传输</span><b>UU 云远控</b></div>
+              <div class="connfact"><span>画面</span><b class="mono">1920×1080</b></div>
+              <div class="connfact"><span>会话</span><b class="mono">00:42:18</b></div>
+              <div class="connfact"><span>输入</span><b>直连远程</b></div>
+              <div class="connfact qualitywide"><span>会话质量</span><b class="qline"><span class="qbars"><i></i><i></i><i></i><i></i><i></i></span><span class="qgood">优秀</span><span class="qtime">已稳定 42 分钟</span></b></div>
+            </div>
+          </div>
+        </div>
+        <div class="events">
+          <div class="eh"><span>最近事件</span><span>本地时间</span></div>
+          <div class="event ok"><span class="t">21:47</span><span class="dot"></span>连接建立 · 1080p60</div>
+          <div class="event ok"><span class="t">21:47</span><span class="dot"></span>输入直通已开启</div>
+          <div class="event"><span class="t">21:48</span><span class="dot"></span>码率自适应 18.4 Mbps</div>
+          <div class="event ok"><span class="t">22:01</span><span class="dot"></span>H.264 RTX 已协商</div>
+          <div class="event"><span class="t">22:14</span><span class="dot"></span>触摸板 · 相对光标 1.0×</div>
+          <div class="foot">只读诊断 · 不会修改远端</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- local menu -->
+    <div class="drawer hidden" id="localMenu">
+      <div class="dim" id="localMenuDim"></div>
+      <aside class="panel">
+        <div class="panelhead">
+          <div><b>本地菜单</b><span>DESKTOP-2GURODP · 已连接</span></div>
+          <button class="iconbtn close" id="localMenuClose" title="关闭" aria-label="关闭">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="lmitems" id="lmItems">
+          <button class="lmitem" id="lmSettings">
+            <span class="ic"><svg class="ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span>
+            <span class="tx"><b>串流设置</b><span>画面、手柄、输入与安全</span></span>
+            <span class="key">›</span>
+          </button>
+          <button class="lmitem" id="lmFiles">
+            <span class="ic"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>
+            <span class="tx"><b>文件传输</b><span>打开远端文件页</span></span>
+            <span class="key">›</span>
+          </button>
+          <button class="lmitem" id="lmHelp">
+            <span class="ic"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4v2a3 3 0 0 1-5 2l-1-1H9l-1 1a3 3 0 0 1-5-2v-2a4 4 0 0 1 4-4z"/><path d="M8 12h4M10 10v4"/></svg></span>
+            <span class="tx"><b>手柄说明</b><span>直连远端与触摸操作</span></span>
+            <span class="key">›</span>
+          </button>
+          <button class="lmitem" id="lmCopy">
+            <span class="ic"><svg class="ico-sm" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></span>
+            <span class="tx"><b>复制诊断</b><span>复制当前会话诊断信息</span></span>
+            <span class="key">›</span>
+          </button>
+          <button class="lmitem danger" id="lmDisconnect">
+            <span class="ic"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></span>
+            <span class="tx"><b>断开串流</b><span>回到设备页</span></span>
+            <span class="key">›</span>
+          </button>
+        </div>
+        <div class="lmfoot">点按选择 · 点空白处关闭</div>
+      </aside>
+    </div>
+
+    <!-- settings drawer -->
+    <div class="drawer hidden" id="settingsDrawer">
+      <div class="dim" id="settingsDrawerDim"></div>
+      <aside class="panel">
+        <div class="panelhead">
+          <div><b>串流设置</b><span>DESKTOP-2GURODP · 已连接</span></div>
+          <button class="iconbtn close" id="settingsDrawerClose" title="关闭" aria-label="关闭">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="panelbody">
+          <button class="sback" id="settingsBackRoot">← 返回上一级</button>
+          <div class="scats" id="settingsCats"></div>
+          <div class="sdetail hidden" id="settingsDetail">
+            <button class="sback" id="settingsBack">← 返回分类</button>
+            <div class="shead" id="settingsDetailHead"></div>
+            <div class="sbodyScroll" id="settingsDetailBody"></div>
+          </div>
+        </div>
+        <div class="panelfoot">
+          <button class="btn" id="settingsReset">恢复默认</button>
+          <button class="btn accent" id="settingsApply">应用并重连</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- confirm -->
+    <div class="modal hidden" id="confirmDialog">
+      <div class="dim" id="confirmDim"></div>
+      <div class="modalpanel">
+        <h3 id="confirmTitle">断开串流？</h3>
+        <p id="confirmText">当前会话将结束，输入会立即释放，回到设备页。</p>
+        <div class="modalactions">
+          <button class="btn" id="confirmCancel">取消</button>
+          <button class="btn danger" id="confirmOk">断开</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- help -->
+    <div class="modal hidden" id="helpDialog">
+      <div class="dim" id="helpDim"></div>
+      <div class="modalpanel">
+        <h3>手柄说明</h3>
+        <p>手柄输入始终直连远端，避免与远程游戏的手柄冲突；下屏界面不接收手柄导航，请直接触摸操作。</p>
+        <div style="margin-top:16px">
+          <div class="helprow">串流画面<span>上屏只读</span></div>
+          <div class="helprow">下屏操作<span>触摸板 / 键盘</span></div>
+          <div class="helprow">本地菜单<span>点按左上角 ☰</span></div>
+          <div class="helprow">断开串流<span>本地菜单 → 断开串流</span></div>
+        </div>
+        <div class="modalactions"><button class="btn accent" id="helpClose">知道了</button></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"><span id="toastText"></span></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const toast = $('#toast');
+  const toastText = $('#toastText');
+  let toastTimer = 0;
+  let muted = false;
+  let rumbleOn = true;
+  let fps = 60;
+  const NET_MS = 8;
+  const DECODE_MS = 4;
+  let currentMode = 'off';
+  let currentCategory = null;
+  let confirmAction = null;
+
+  function say(text) {
+    toastText.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 1500);
+  }
+
+  function updateStatus() {
+    const el = $('#statusChip .statusText');
+    if (el) el.innerHTML = '<b>1080p</b> · ' + fps + ' · <span class="lat">' +
+      NET_MS + 'ms+' + DECODE_MS + 'ms</span>';
+  }
+
+  function setPage(page) {
+    $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.page === page));
+    $$('.page').forEach(p => p.classList.add('hidden'));
+    const target = $('#page-' + page);
+    if (target) target.classList.remove('hidden');
+  }
+
+  function setKeyboardMode(mode) {
+    $$('#kbMode button').forEach(b => b.classList.toggle('active', b.dataset.kbmode === mode));
+    const custom = mode === 'custom';
+    $('#customKeyboard').classList.toggle('hidden', !custom);
+    $('#systemKeyboard').classList.toggle('hidden', custom);
+    syncSetting('touchpad', '键盘模式', { active: custom ? 0 : 1 });
+  }
+
+  function applyInputMode(mode) {
+    currentMode = mode;
+    $$('#screenMode button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    const isTouch = mode === 'touch';
+    const isOff = mode === 'off';
+    $('#padTitle').textContent = isTouch ? '触屏 · 绝对定位' : isOff ? '触摸板 · 本机' : '触摸板 · 相对光标';
+    $('#padHint').textContent = isTouch
+      ? '点哪点哪 · 拖动 = 按住拖 · 双指缩放暂未映射'
+      : isOff
+        ? '上屏输入已关闭，防误触；本机触摸板仍可使用'
+        : '单指移动 · 点击左键 · 双指滚动 · 双指点击右键 · 长按拖拽';
+    $('#modeHint').textContent = isTouch
+      ? '全屏触屏 · 上屏 832×468 可触摸'
+      : isOff
+        ? '双屏默认关闭，防误触 · 上屏 832×468 可触摸'
+        : '上屏作为触摸板 · 相对光标';
+    syncSetting('touchpad', '上屏输入', { active: isTouch ? 1 : mode === 'touchpad' ? 2 : 0 });
+  }
+
+  /* ---------- settings data ---------- */
+  const SETTINGS = [
+    {
+      id: 'picture', title: '画面', sub: '分辨率 · 帧率 · 编码',
+      icon: '<svg class="ico-sm" viewBox="0 0 24 24"><path d="M4 18V9M10 18V5M16 18v-6M22 18H2"/></svg>',
+      desc: '调整画质、帧率与编码；画面和帧率改动在重连后生效。',
+      rows: [
+        { t: '分辨率', s: '当前 1920×1080 · 16:9', type: 'value', value: '1920×1080', tag: '重连' },
+        { t: '画质', s: '越高越清晰，占用更多带宽', type: 'seg', options: ['清晰', '均衡', '流畅'], active: 0, tag: 'VIP' },
+        { t: '码率', s: '当前 18.4 Mbps · 自适应', type: 'value', value: '自动', tag: 'VIP' },
+        { t: '帧率', s: '高帧率需要更多带宽', type: 'seg', options: ['30', '60', '90', '144'], active: 1, tag: 'VIP', action: 'fps' },
+        { t: '自适应帧率', s: '网络波动时自动降帧', type: 'switch', on: true },
+        { t: '编码', s: '优先使用硬件编码', type: 'value', value: 'H.264 · 硬件' },
+        { t: '解码', s: '本机硬件解码', type: 'value', value: '硬件' },
+        { t: '低延迟模式', s: '降低首帧与输入延迟', type: 'switch', on: true }
+      ]
+    },
+    {
+      id: 'display', title: '显示', sub: '缩放 · 屏幕 · 常亮',
+      icon: '<svg class="ico-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+      desc: '画面缩放、方向与常亮策略。',
+      rows: [
+        { t: '画面缩放', s: '适应会保留黑边，填充会裁切', type: 'seg', options: ['适应', '填充', '原始'], active: 0 },
+        { t: '保持宽高比', s: '避免画面拉伸', type: 'switch', on: true },
+        { t: '串流时保持常亮', s: '防止上下屏息屏', type: 'switch', on: true },
+        { t: '上屏方向', s: '横屏 / 竖屏', type: 'value', value: '横屏' }
+      ]
+    },
+    {
+      id: 'gamepad', title: '手柄', sub: '直连 · 手感 · 按键',
+      icon: '<svg class="ico-sm" viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4v2a3 3 0 0 1-5 2l-1-1H9l-1 1a3 3 0 0 1-5-2v-2a4 4 0 0 1 4-4z"/><path d="M8 12h4M10 10v4"/><circle cx="16.2" cy="11.4" r="1"/><circle cx="18" cy="13.2" r="1"/></svg>',
+      desc: '手柄输入始终直连远端；本地手柄导航暂停，避免与远程游戏冲突。',
+      rows: [
+        { t: '手柄模式', s: '本地手柄导航暂停；输入始终直达远端', type: 'fixed', value: '始终直连远程', tag: '固定' },
+        { t: 'ABXY 布局', s: '需与设备丝印一致', type: 'seg', options: ['Xbox', 'Retro'], active: 0 },
+        { t: '摇杆死区', s: '越小越灵敏', type: 'seg', options: ['8%', '16%', '25%'], active: 1 },
+        { t: '震动', s: '使用远端手柄震动', type: 'switch', on: true, action: 'rumble' },
+        { t: '手柄说明', s: '直连规则与下屏触摸操作', type: 'value', value: '打开', action: 'help' }
+      ]
+    },
+    {
+      id: 'touchpad', title: '触摸板与键盘', sub: '输入 · 灵敏度 · 键盘',
+      icon: '<svg class="ico-sm" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="4"/><path d="M12 3v7"/></svg>',
+      desc: '上下屏输入模式、触摸板手感和键盘形态。',
+      rows: [
+        { t: '上屏输入', s: '双屏默认关闭防误触', type: 'seg', options: ['关闭', '触屏', '触摸板'], active: 0, action: 'input' },
+        { t: '下屏输入', s: '固定为触摸板 + 键盘', type: 'value', value: '触摸板' },
+        { t: '灵敏度', s: '触摸板相对光标速度', type: 'seg', options: ['0.8×', '1.0×', '1.2×'], active: 1 },
+        { t: '拖拽锁', s: '保持左键按下', type: 'switch' },
+        { t: '三指点按开键盘', s: '可与系统手势冲突', type: 'switch', on: true },
+        { t: '键盘模式', s: '自制键盘发按键，候选在上屏', type: 'seg', options: ['自制键盘', '系统输入法'], active: 0, action: 'keyboard' },
+        { t: '键盘高度', s: '全键盘 / 标准', type: 'value', value: '标准' },
+        { t: '按键音', s: '本机反馈，不发送到电脑', type: 'switch' }
+      ]
+    },
+    {
+      id: 'sound', title: '声音', sub: '输出 · 音量',
+      icon: '<svg class="ico-sm" viewBox="0 0 24 24"><path d="M5 10v4h3l4 3V7L8 10H5z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>',
+      desc: '远端音频输出和本机音量。',
+      rows: [
+        { t: '音频输出', s: '使用设备扬声器', type: 'seg', options: ['设备扬声器', '静音'], active: 0, action: 'mute' },
+        { t: '音频传输', s: '关闭可降低带宽', type: 'switch', on: true },
+        { t: '音量', s: '本机播放音量', type: 'range', value: 60 },
+        { t: '按键音', s: '自制键盘按键反馈', type: 'switch' }
+      ]
+    },
+    {
+      id: 'security', title: '安全', sub: '输入 · 剪贴板',
+      icon: '<svg class="ico-sm" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg>',
+      desc: '输入门控和剪贴板同步。',
+      rows: [
+        { t: '仅观看', s: '本机输入不发送到远端', type: 'switch' },
+        { t: '锁定远端输入', s: '暂停键盘和触摸板', type: 'switch' },
+        { t: '剪贴板同步', s: '双向同步文本', type: 'switch', on: true },
+        { t: '自动粘贴', s: '仅在本机复制后提示', type: 'switch' }
+      ]
+    }
+  ];
+  const SETTINGS_DEFAULTS = JSON.parse(JSON.stringify(SETTINGS));
+
+  function tagHtml(row) {
+    if (!row.tag) return '';
+    const cls = row.tag === 'VIP' ? 'vip' : row.tag === '固定' ? 'fixed' : 'reconnect';
+    return '<span class="rtag ' + cls + '">' + row.tag + '</span>';
+  }
+
+  function controlHtml(row) {
+    if (row.type === 'seg') {
+      return '<div class="setseg" data-role="seg">' + row.options.map((o, i) =>
+        '<button class="' + (i === row.active ? 'active' : '') + '">' + o + '</button>').join('') + '</div>';
+    }
+    if (row.type === 'switch') {
+      return '<button class="switch ' + (row.on ? 'on' : '') + '" data-role="switch" aria-label="' + row.t + '"><i></i></button>';
+    }
+    if (row.type === 'fixed') {
+      return '<div class="fixedval"><svg class="ico-sm" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><b>' +
+        row.value + '</b></div>';
+    }
+    if (row.type === 'value') {
+      return '<button class="setvalue ' + (row.danger ? 'danger' : '') + '" data-role="value"><span class="v">' +
+        row.value + '</span><span>›</span></button>';
+    }
+    if (row.type === 'range') {
+      return '<div class="rangewrap"><input type="range" min="0" max="100" value="' + row.value +
+        '" data-role="range"><span class="rangeval">' + row.value + '</span></div>';
+    }
+    return '<span class="mono" style="font-size:22px;color:var(--faint)">' + row.value + '</span>';
+  }
+
+  function rowHtml(row, i) {
+    return '<div class="setitem" data-i="' + i + '">' +
+      '<div class="settop"><div class="t">' + row.t + tagHtml(row) + '</div><div class="s">' + row.s + '</div></div>' +
+      '<div class="setcontrol">' + controlHtml(row) + '</div></div>';
+  }
+
+  function renderCats() {
+    $('#settingsCats').innerHTML = SETTINGS.map(cat =>
+      '<button class="scat" data-cat="' + cat.id + '">' +
+      '<span class="ic">' + cat.icon + '</span>' +
+      '<span class="tx"><b>' + cat.title + '</b><span>' + cat.sub + '</span></span>' +
+      '<span class="chev">›</span></button>').join('');
+  }
+
+  function renderDetail(cat, keepScroll) {
+    if (!cat) return;
+    const top = $('#settingsDetailBody').scrollTop;
+    $('#settingsDetailHead').innerHTML = '<h3>' + cat.title + '</h3><p>' + cat.desc + '</p>';
+    $('#settingsDetailBody').innerHTML = cat.rows.map(rowHtml).join('');
+    $('#settingsDetailBody').scrollTop = keepScroll ? top : 0;
+  }
+
+  function syncSetting(catId, title, patch) {
+    const cat = SETTINGS.find(c => c.id === catId);
+    const row = cat && cat.rows.find(r => r.t === title);
+    if (!row) return;
+    Object.assign(row, patch);
+    if (currentCategory && currentCategory.id === catId &&
+        !$('#settingsDetail').classList.contains('hidden')) {
+      renderDetail(currentCategory, true);
+    }
+  }
+
+  function openCategory(id) {
+    const cat = SETTINGS.find(c => c.id === id);
+    if (!cat) return;
+    currentCategory = cat;
+    $('#settingsBackRoot').classList.add('hidden');
+    $('#settingsCats').classList.add('hidden');
+    $('#settingsDetail').classList.remove('hidden');
+    renderDetail(cat, false);
+  }
+
+  function setSettingsDrawer(open) {
+    $('#settingsDrawer').classList.toggle('hidden', !open);
+    if (!open) return;
+    renderCats();
+    currentCategory = null;
+    $('#settingsBackRoot').classList.remove('hidden');
+    $('#settingsCats').classList.remove('hidden');
+    $('#settingsDetail').classList.add('hidden');
+  }
+
+  function setLocalMenu(open) {
+    $('#localMenu').classList.toggle('hidden', !open);
+  }
+
+  function setMuted(next) {
+    muted = next;
+    syncSetting('sound', '音频输出', {
+      active: muted ? 1 : 0,
+      s: muted ? '当前已静音' : '使用设备扬声器'
+    });
+    say(muted ? '串流声音已静音' : '串流声音已恢复');
+  }
+
+  function setHelp(open) {
+    $('#helpDialog').classList.toggle('hidden', !open);
+  }
+
+  function openConfirm(title, text, okLabel, action, danger = true) {
+    $('#confirmTitle').textContent = title;
+    $('#confirmText').textContent = text;
+    const ok = $('#confirmOk');
+    ok.className = 'btn ' + (danger ? 'danger' : 'accent');
+    ok.textContent = okLabel;
+    confirmAction = action;
+    $('#confirmDialog').classList.remove('hidden');
+  }
+
+  function closeConfirm() {
+    $('#confirmDialog').classList.add('hidden');
+    confirmAction = null;
+  }
+
+  function requestDisconnect() {
+    setLocalMenu(false);
+    setSettingsDrawer(false);
+    openConfirm('断开串流？', '当前会话将结束，输入会立即释放，回到设备页。', '断开', () => {
+      say('已断开串流（示意）');
+    });
+  }
+
+  /* ---------- global controls ---------- */
+  $('#openLocalMenu').addEventListener('click', () => setLocalMenu(true));
+  $('#localMenuClose').addEventListener('click', () => setLocalMenu(false));
+  $('#localMenuDim').addEventListener('click', () => setLocalMenu(false));
+  $('#lmSettings').addEventListener('click', () => { setLocalMenu(false); setSettingsDrawer(true); });
+  $('#lmFiles').addEventListener('click', () => { setLocalMenu(false); say('正在打开文件传输页（示意）'); });
+  $('#lmHelp').addEventListener('click', () => { setLocalMenu(false); setHelp(true); });
+  $('#lmCopy').addEventListener('click', () => { setLocalMenu(false); copyDiagnostics(); });
+  $('#lmDisconnect').addEventListener('click', requestDisconnect);
+
+  $('#statusChip').addEventListener('click', () => { setPage('details'); say('已打开串流详情'); });
+  $$('.tab').forEach(t => t.addEventListener('click', () => {
+    setPage(t.dataset.page);
+    say('切换到 ' + t.textContent.trim());
+  }));
+
+
+  $('#screenMode').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    applyInputMode(b.dataset.mode);
+    say('上屏输入：' + b.textContent.trim());
+  });
+
+  $('#padArea').addEventListener('click', (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cursor = $('#cursor');
+    cursor.style.left = (e.clientX - rect.left) + 'px';
+    cursor.style.top = (e.clientY - rect.top) + 'px';
+    say(currentMode === 'touch' ? '触屏点击 · 已发送主机' : '触摸板点击 · 左键');
+  });
+
+  $$('.padbtn[data-click]').forEach(b => b.addEventListener('click', () => {
+    b.classList.add('pressed');
+    setTimeout(() => b.classList.remove('pressed'), 150);
+    say('已发送 ' + b.dataset.click + '点击');
+  }));
+
+  $('#dragLock').addEventListener('click', () => {
+    const on = $('#dragLock').classList.toggle('active');
+    $('#dragLock').textContent = on ? '拖拽锁 开' : '拖拽锁';
+    say(on ? '拖拽锁已开启' : '拖拽锁已关闭');
+  });
+
+  $('#openKeyboard').addEventListener('click', () => {
+    setPage('input');
+    setKeyboardMode('custom');
+    say('已打开自制键盘');
+  });
+
+  $('#kbMode').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kbmode]');
+    if (!b) return;
+    setKeyboardMode(b.dataset.kbmode);
+    say(b.textContent.trim() + (b.dataset.kbmode === 'custom' ? '：主方案' : '：备用'));
+  });
+
+  $$('#customKeyboard .ckey').forEach(k => k.addEventListener('click', () => {
+    const key = k.dataset.key;
+    if (['fn', 'ctrl', 'alt', 'shift'].includes(key)) {
+      k.classList.toggle('active');
+      say(k.textContent.trim() + (k.classList.contains('active') ? ' 粘滞开启' : ' 已释放'));
+      return;
+    }
+    if (key === 'lang') { say('发送 Ctrl+Space · 切换中/英'); return; }
+    if (key === 'back') { say('已发送 Backspace'); return; }
+    if (key === 'enter') { say('已发送 Enter'); return; }
+    if (key === 'space') { say('已发送 空格'); return; }
+    if (key === 'left' || key === 'up' || key === 'down' || key === 'right') { say('已发送方向键'); return; }
+    say('已发送 ' + k.textContent.trim());
+  }));
+
+  $$('.shortcut').forEach(b => b.addEventListener('click', () => {
+    say('已发送 ' + b.dataset.keys);
+  }));
+
+  $('#imeInput').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const text = e.target.value.trim();
+    if (!text) return;
+    say('已发送：' + text);
+    e.target.value = '';
+  });
+
+  $('#miniPad').addEventListener('click', (e) => {
+    const area = e.currentTarget;
+    const rect = area.getBoundingClientRect();
+    const cursor = area.querySelector('.minicursor');
+    if (cursor) {
+      cursor.style.left = (e.clientX - rect.left) + 'px';
+      cursor.style.top = (e.clientY - rect.top) + 'px';
+    }
+    say('迷你触控板 · 左键点击');
+  });
+
+  async function copyDiagnostics() {
+    const text = `DuoRemote 诊断
+设备 DESKTOP-2GURODP
+1080p60 · H.264 + RTX · 网络 ${NET_MS}ms + 解码 ${DECODE_MS}ms`;
+    try {
+      await navigator.clipboard.writeText(text);
+      say('诊断信息已复制');
+    } catch (_) {
+      say('诊断信息已复制（示意）');
+    }
+  }
+
+  /* ---------- settings interaction ---------- */
+  $('#settingsCats').addEventListener('click', (e) => {
+    const b = e.target.closest('.scat');
+    if (b) openCategory(b.dataset.cat);
+  });
+
+  $('#settingsBack').addEventListener('click', () => {
+    currentCategory = null;
+    $('#settingsDetail').classList.add('hidden');
+    $('#settingsBackRoot').classList.remove('hidden');
+    $('#settingsCats').classList.remove('hidden');
+  });
+
+  $('#settingsBackRoot').addEventListener('click', () => {
+    setSettingsDrawer(false);
+    setLocalMenu(true);
+  });
+
+  $('#settingsDrawerClose').addEventListener('click', () => setSettingsDrawer(false));
+  $('#settingsDrawerDim').addEventListener('click', () => setSettingsDrawer(false));
+
+  function resetSettings() {
+    SETTINGS.forEach((cat, i) => { cat.rows = JSON.parse(JSON.stringify(SETTINGS_DEFAULTS[i].rows)); });
+    muted = false;
+    rumbleOn = true;
+    fps = 60;
+    updateStatus();
+    applyInputMode('off');
+    if (currentCategory) renderDetail(currentCategory, true);
+    say('已恢复默认设置');
+  }
+
+  $('#settingsReset').addEventListener('click', () => {
+    openConfirm('恢复默认设置？', '所有串流设置将恢复默认值，未应用的修改会丢失。', '恢复', resetSettings, true);
+  });
+
+  $('#settingsApply').addEventListener('click', () => {
+    openConfirm('应用并重连？', '应用后当前会话会断开并重新连接，可能出现短暂黑屏。', '应用', () => {
+      setSettingsDrawer(false);
+      say('已应用设置，正在重连…');
+      setTimeout(() => say('重连成功（示意）'), 1000);
+    }, false);
+  });
+
+  $('#settingsDetailBody').addEventListener('click', (e) => {
+    if (!currentCategory) return;
+    const item = e.target.closest('.setitem');
+    if (!item) return;
+    const row = currentCategory.rows[Number(item.dataset.i)];
+    if (!row) return;
+
+    const seg = e.target.closest('.setseg button');
+    if (seg) {
+      const buttons = Array.from(seg.parentElement.querySelectorAll('button'));
+      buttons.forEach(b => b.classList.toggle('active', b === seg));
+      row.active = buttons.indexOf(seg);
+      say(row.t + '：' + seg.textContent.trim());
+      if (row.action === 'fps') {
+        fps = Number(seg.textContent.trim());
+        updateStatus();
+      } else if (row.action === 'input') {
+        applyInputMode(['off', 'touch', 'touchpad'][row.active]);
+      } else if (row.action === 'mute') {
+        setMuted(row.active === 1);
+      } else if (row.action === 'keyboard') {
+        setKeyboardMode(row.active === 0 ? 'custom' : 'system');
+      }
+      return;
+    }
+
+    const sw = e.target.closest('.switch');
+    if (sw) {
+      sw.classList.toggle('on');
+      const on = sw.classList.contains('on');
+      row.on = on;
+      say(row.t + '：' + (on ? '开启' : '关闭'));
+      if (row.action === 'rumble') rumbleOn = on;
+      return;
+    }
+
+    const val = e.target.closest('.setvalue');
+    if (val) {
+      if (row.action === 'disconnect') {
+        setSettingsDrawer(false);
+        requestDisconnect();
+      } else if (row.action === 'reconnect') {
+        setSettingsDrawer(false);
+        say('正在重新连接主机…');
+        setTimeout(() => say('重连成功（示意）'), 1200);
+      } else if (row.action === 'copy') {
+        copyDiagnostics();
+      } else if (row.action === 'file') {
+        setSettingsDrawer(false);
+        say('正在打开文件传输页（示意）');
+      } else if (row.action === 'details') {
+        setSettingsDrawer(false);
+        setPage('details');
+        say('已打开串流详情');
+      } else if (row.action === 'help') {
+        setSettingsDrawer(false);
+        setHelp(true);
+      } else if (row.action === 'queue') {
+        say('传输队列为空（示意）');
+      } else {
+        say(row.t + '：打开选择器（示意）');
+      }
+    }
+  });
+
+  $('#settingsDetailBody').addEventListener('input', (e) => {
+    if (!e.target.matches('input[type=range]')) return;
+    const out = e.target.nextElementSibling;
+    if (out) out.textContent = e.target.value;
+    const item = e.target.closest('.setitem');
+    if (item && currentCategory) {
+      const row = currentCategory.rows[Number(item.dataset.i)];
+      if (row) row.value = Number(e.target.value);
+    }
+  });
+
+  /* ---------- modal ---------- */
+  $('#helpClose').addEventListener('click', () => setHelp(false));
+  $('#helpDim').addEventListener('click', () => setHelp(false));
+  $('#confirmCancel').addEventListener('click', closeConfirm);
+  $('#confirmDim').addEventListener('click', closeConfirm);
+  $('#confirmOk').addEventListener('click', () => {
+    const action = confirmAction;
+    closeConfirm();
+    if (action) action();
+  });
+
+  /* ---------- boot ---------- */
+  renderCats();
+  updateStatus();
+  const params = new URLSearchParams(location.search);
+  if (params.get('tab')) setPage(params.get('tab'));
+  if (params.get('settings') === '1') setSettingsDrawer(true);
+  if (params.get('localmenu') === '1') setLocalMenu(true);
+})();
+</script>
+</body>
+</html>

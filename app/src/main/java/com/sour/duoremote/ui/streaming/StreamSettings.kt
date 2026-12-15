@@ -1,0 +1,1336 @@
+package com.sour.duoremote.ui.streaming
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mouse
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
+import com.sour.duoremote.session.SessionController
+import com.sour.duoremote.ui.components.feedbackAction
+import com.sour.duoremote.ui.input.GamepadStyle
+import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaMotion
+import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.theme.DuoMonoStyle
+import kotlin.math.roundToInt
+
+enum class StreamSettingType { SEG, SWITCH, VALUE, RANGE, FIXED, STATIC }
+
+enum class StreamSettingTag { VIP, RECONNECT, FIXED }
+
+enum class StreamSettingAction {
+    NONE,
+    FPS,
+    QUALITY,
+    RESOLUTION,
+    BITRATE,
+    INPUT,
+    KEYBOARD,
+    MUTE,
+    SCALE,
+    GAMEPAD_STYLE,
+    DEADZONE,
+    SENSITIVITY,
+    VIBRATION,
+    VIEW_ONLY,
+    CLIPBOARD,
+    SOUND,
+    DRAG_LOCK,
+    KEEP_SCREEN_ON,
+    THREE_FINGER,
+    HELP,
+}
+
+data class StreamSettingRow(
+    val title: String,
+    val desc: String,
+    val type: StreamSettingType,
+    val options: List<String> = emptyList(),
+    val selected: Int = 0,
+    val on: Boolean = false,
+    val value: String = "",
+    val range: Int = 0,
+    val tag: StreamSettingTag? = null,
+    val action: StreamSettingAction = StreamSettingAction.NONE,
+    val danger: Boolean = false,
+)
+
+data class StreamSettingCategory(
+    val id: String,
+    val title: String,
+    val sub: String,
+    val desc: String,
+    val icon: ImageVector,
+    val rows: List<StreamSettingRow>,
+)
+
+class StreamSettingsState(private val version: String = "") {
+    var categories by mutableStateOf(defaultCategories(version))
+        private set
+    var categoryId by mutableStateOf<String?>(null)
+
+    val current: StreamSettingCategory?
+        get() = categories.firstOrNull { it.id == categoryId }
+
+    fun updateRow(
+        catId: String,
+        index: Int,
+        transform: (StreamSettingRow) -> StreamSettingRow,
+    ) {
+        categories = categories.map { cat ->
+            if (cat.id != catId) {
+                cat
+            } else {
+                cat.copy(
+                    rows = cat.rows.mapIndexed { rowIndex, row ->
+                        if (rowIndex == index) transform(row) else row
+                    },
+                )
+            }
+        }
+    }
+
+    fun reset() {
+        categories = defaultCategories(version)
+    }
+
+    fun syncFrom(ui: StreamingUiState, settings: DuoSettings, member: MemberState? = null) {
+        val effective = member?.effective(settings) ?: settings
+        val resolution = if (effective.resolution == "1280x720") "1280×720" else "1920×1080"
+        updateByTitle("picture", "分辨率") {
+            it.copy(value = resolution, desc = "当前 $resolution · 16:9")
+        }
+        setSeg(
+            "picture",
+            "画质",
+            when (effective.quality) {
+                "smooth" -> 2
+                "standard" -> 1
+                else -> 0
+            },
+        )
+        val bitrate = if (effective.bitrateMbps <= 0) "自动" else "${effective.bitrateMbps} Mbps"
+        updateByTitle("picture", "码率") {
+            it.copy(value = bitrate, desc = "当前 $bitrate · 自适应")
+        }
+        setSeg("picture", "帧率", listOf(30, 60, 90, 144).indexOf(effective.fps).coerceAtLeast(0))
+        setSeg("display", "画面缩放", listOf("fit", "fill", "original").indexOf(settings.videoScale).coerceAtLeast(0))
+        setSwitch("display", "串流时保持常亮", settings.keepScreenOn)
+        setSeg("gamepad", "ABXY 布局", if (settings.gamepadStyle == GamepadStyle.RETRO) 1 else 0)
+        setSeg(
+            "gamepad",
+            "摇杆死区",
+            listOf(0.08f, 0.16f, 0.25f).minByOrNull { kotlin.math.abs(it - settings.gamepadDeadzone) }
+                ?.let { listOf(0.08f, 0.16f, 0.25f).indexOf(it) } ?: 1,
+        )
+        setSwitch("gamepad", "震动", settings.vibration)
+        setSeg("touchpad", "上屏输入", ui.screenInput.ordinal)
+        setSeg(
+            "touchpad",
+            "灵敏度",
+            listOf(0.8f, 1.0f, 1.2f).minByOrNull { kotlin.math.abs(it - settings.touchpadSensitivity) }
+                ?.let { listOf(0.8f, 1.0f, 1.2f).indexOf(it) } ?: 1,
+        )
+        setSwitch("touchpad", "拖拽锁", ui.dragLock)
+        setSwitch("touchpad", "三指点按开键盘", settings.threeFingerKeyboard)
+        setSeg("touchpad", "键盘模式", ui.kbMode.ordinal)
+        val muted = !settings.audio || ui.muted
+        updateByTitle("sound", "音频输出") {
+            it.copy(selected = if (muted) 1 else 0, desc = if (muted) "当前已静音" else "使用设备扬声器")
+        }
+        setSwitch("sound", "按键音", settings.soundFeedback)
+        setSwitch("security", "仅观看", settings.viewOnly)
+        setSwitch("security", "剪贴板同步", settings.clipboardSync)
+    }
+
+    private fun setSeg(catId: String, title: String, selected: Int) {
+        updateByTitle(catId, title) { it.copy(selected = selected.coerceIn(0, (it.options.size - 1).coerceAtLeast(0))) }
+    }
+
+    private fun setSwitch(catId: String, title: String, on: Boolean) {
+        updateByTitle(catId, title) { it.copy(on = on) }
+    }
+
+    private fun updateByTitle(catId: String, title: String, transform: (StreamSettingRow) -> StreamSettingRow) {
+        val cat = categories.firstOrNull { it.id == catId } ?: return
+        val index = cat.rows.indexOfFirst { it.title == title }
+        if (index >= 0) updateRow(catId, index, transform)
+    }
+}
+
+private fun defaultCategories(version: String): List<StreamSettingCategory> = listOf(
+    StreamSettingCategory(
+        "picture", "画面", "分辨率 · 帧率 · 编码",
+        "调整画质、帧率与编码；画面和帧率改动在重连后生效。",
+        Icons.Outlined.BarChart,
+        listOf(
+            StreamSettingRow("分辨率", "当前 1920×1080 · 16:9", StreamSettingType.VALUE, value = "1920×1080", tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.RESOLUTION),
+            StreamSettingRow("画质", "越高越清晰，占用更多带宽", StreamSettingType.SEG, options = listOf("高清", "清晰", "流畅"), selected = 0, tag = StreamSettingTag.VIP, action = StreamSettingAction.QUALITY),
+            StreamSettingRow("码率", "当前 自动 · 自适应", StreamSettingType.VALUE, value = "自动", tag = StreamSettingTag.VIP, action = StreamSettingAction.BITRATE),
+            StreamSettingRow("帧率", "高帧率需要更多带宽", StreamSettingType.SEG, options = listOf("30", "60", "90", "144"), selected = 1, tag = StreamSettingTag.VIP, action = StreamSettingAction.FPS),
+            StreamSettingRow("编码", "优先使用硬件编码", StreamSettingType.FIXED, value = "H.264 · 硬件"),
+            StreamSettingRow("解码", "本机硬件解码", StreamSettingType.FIXED, value = "硬件"),
+        ),
+    ),
+    StreamSettingCategory(
+        "display", "显示", "缩放 · 屏幕 · 常亮",
+        "画面缩放、方向与常亮策略。",
+        Icons.Outlined.DesktopWindows,
+        listOf(
+            StreamSettingRow("画面缩放", "适应会保留黑边，填充会裁切", StreamSettingType.SEG, options = listOf("适应", "填充", "原始"), selected = 0, action = StreamSettingAction.SCALE),
+            StreamSettingRow("串流时保持常亮", "防止上下屏息屏", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.KEEP_SCREEN_ON),
+            StreamSettingRow("上屏方向", "横屏 / 竖屏", StreamSettingType.FIXED, value = "横屏"),
+        ),
+    ),
+    StreamSettingCategory(
+        "gamepad", "手柄", "直连 · 手感 · 按键",
+        "手柄输入始终直连远端；本地手柄导航暂停，避免与远程游戏冲突。",
+        Icons.Outlined.SportsEsports,
+        listOf(
+            StreamSettingRow("手柄模式", "本地手柄导航暂停；输入始终直达远端", StreamSettingType.FIXED, value = "始终直连远程", tag = StreamSettingTag.FIXED),
+            StreamSettingRow("ABXY 布局", "需与设备丝印一致", StreamSettingType.SEG, options = listOf("Xbox", "Retro"), selected = 0, action = StreamSettingAction.GAMEPAD_STYLE),
+            StreamSettingRow("摇杆死区", "越小越灵敏", StreamSettingType.SEG, options = listOf("8%", "16%", "25%"), selected = 1, action = StreamSettingAction.DEADZONE),
+            StreamSettingRow("震动", "使用远端手柄震动", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.VIBRATION),
+            StreamSettingRow("手柄说明", "直连规则与下屏触摸操作", StreamSettingType.VALUE, value = "打开", action = StreamSettingAction.HELP),
+        ),
+    ),
+    StreamSettingCategory(
+        "touchpad", "触摸板与键盘", "输入 · 灵敏度 · 键盘",
+        "上下屏输入模式、触摸板手感和键盘形态。",
+        Icons.Outlined.Mouse,
+        listOf(
+            StreamSettingRow("上屏输入", "双屏默认关闭防误触", StreamSettingType.SEG, options = listOf("关闭", "触屏", "触摸板"), selected = 0, action = StreamSettingAction.INPUT),
+            StreamSettingRow("下屏输入", "固定为触摸板 + 键盘", StreamSettingType.FIXED, value = "触摸板"),
+            StreamSettingRow("灵敏度", "触摸板相对光标速度", StreamSettingType.SEG, options = listOf("0.8×", "1.0×", "1.2×"), selected = 1, action = StreamSettingAction.SENSITIVITY),
+            StreamSettingRow("拖拽锁", "保持左键按下", StreamSettingType.SWITCH, action = StreamSettingAction.DRAG_LOCK),
+            StreamSettingRow("三指点按开键盘", "可与系统手势冲突", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.THREE_FINGER),
+            StreamSettingRow("键盘模式", "自制键盘发按键，候选在上屏", StreamSettingType.SEG, options = listOf("自制键盘", "系统输入法"), selected = 0, action = StreamSettingAction.KEYBOARD),
+            StreamSettingRow("键盘高度", "全键盘 / 标准", StreamSettingType.FIXED, value = "标准"),
+        ),
+    ),
+    StreamSettingCategory(
+        "sound", "声音", "输出 · 反馈",
+        "远端音频输出开关与本机按键音。",
+        Icons.Outlined.VolumeUp,
+        listOf(
+            StreamSettingRow("音频输出", "使用设备扬声器", StreamSettingType.SEG, options = listOf("设备扬声器", "静音"), selected = 0, action = StreamSettingAction.MUTE),
+            StreamSettingRow("按键音", "自制键盘按键反馈", StreamSettingType.SWITCH, action = StreamSettingAction.SOUND),
+        ),
+    ),
+    StreamSettingCategory(
+        "security", "安全", "输入 · 剪贴板",
+        "输入门控和剪贴板同步。",
+        Icons.Outlined.Security,
+        listOf(
+            StreamSettingRow("仅观看", "本机输入不发送到远端", StreamSettingType.SWITCH, action = StreamSettingAction.VIEW_ONLY),
+            StreamSettingRow("剪贴板同步", "双向同步文本", StreamSettingType.SWITCH, action = StreamSettingAction.CLIPBOARD),
+        ),
+    ),
+)
+
+@Composable
+fun StreamSettingsDrawer(
+    state: StreamSettingsState,
+    ui: StreamingUiState,
+    settings: DuoSettings,
+    member: MemberState,
+    session: SessionController,
+    deviceName: String,
+    onClose: () -> Unit,
+    onBackToMenu: () -> Unit,
+    onUpdateSettings: (DuoSettings) -> Unit,
+    onHelp: () -> Unit,
+    onResetConfirmed: () -> Unit,
+    onApplyConfirmed: () -> Unit,
+    onConfirm: (String, String, String, Boolean, () -> Unit) -> Unit,
+    onShowPicker: (PickerRequest) -> Unit,
+    say: (String) -> Unit,
+) {
+    fun selectSeg(cat: StreamSettingCategory, index: Int, row: StreamSettingRow) {
+        val qualityKeys = listOf("hd", "standard", "smooth")
+        val allowed = when (row.action) {
+            StreamSettingAction.FPS -> {
+                val fps = row.options.getOrNull(index)?.toIntOrNull()
+                fps == null || !member.known || member.allowsFps(fps)
+            }
+
+            StreamSettingAction.QUALITY -> {
+                val key = qualityKeys.getOrElse(index) { "hd" }
+                !member.known || member.allowsQuality(key)
+            }
+
+            else -> true
+        }
+        if (!allowed) {
+            say("当前会员档位不支持该选项")
+            return
+        }
+        state.updateRow(cat.id, cat.rows.indexOf(row)) { it.copy(selected = index) }
+        when (row.action) {
+            StreamSettingAction.FPS -> row.options.getOrNull(index)?.toIntOrNull()?.let {
+                onUpdateSettings(settings.copy(fps = it))
+            }
+
+            StreamSettingAction.QUALITY -> onUpdateSettings(
+                settings.copy(quality = qualityKeys[index.coerceIn(0, 2)]),
+            )
+
+            StreamSettingAction.INPUT -> {
+                val mode = ScreenInputMode.entries.getOrNull(index) ?: ScreenInputMode.OFF
+                ui.selectScreenInput(mode)
+                ui.logEvent("上屏输入：${mode.label}")
+            }
+
+            StreamSettingAction.KEYBOARD -> {
+                releaseKeyboardModifiers(ui, session)
+                session.releaseAllKeys()
+                ui.selectKbMode(if (index == 0) KbMode.CUSTOM else KbMode.SYSTEM)
+            }
+
+            StreamSettingAction.MUTE -> {
+                val muted = index == 1
+                ui.muted = muted
+                onUpdateSettings(settings.copy(audio = !muted))
+                session.setAudioPlayout(!muted)
+                state.updateRow(cat.id, cat.rows.indexOf(row)) {
+                    it.copy(desc = if (muted) "当前已静音" else "使用设备扬声器")
+                }
+            }
+
+            StreamSettingAction.SCALE -> onUpdateSettings(
+                settings.copy(videoScale = listOf("fit", "fill", "original")[index.coerceIn(0, 2)]),
+            )
+
+            StreamSettingAction.GAMEPAD_STYLE -> onUpdateSettings(
+                settings.copy(gamepadStyle = if (index == 0) GamepadStyle.XBOX else GamepadStyle.RETRO),
+            )
+
+            StreamSettingAction.DEADZONE -> onUpdateSettings(
+                settings.copy(gamepadDeadzone = listOf(0.08f, 0.16f, 0.25f)[index.coerceIn(0, 2)]),
+            )
+
+            StreamSettingAction.SENSITIVITY -> onUpdateSettings(
+                settings.copy(touchpadSensitivity = listOf(0.8f, 1.0f, 1.2f)[index.coerceIn(0, 2)]),
+            )
+
+            else -> Unit
+        }
+        say("${row.title}：${row.options.getOrNull(index) ?: ""}")
+    }
+
+    fun toggleSwitch(cat: StreamSettingCategory, index: Int, row: StreamSettingRow) {
+        val next = !row.on
+        state.updateRow(cat.id, index) { it.copy(on = next) }
+        when (row.action) {
+            StreamSettingAction.VIBRATION -> onUpdateSettings(settings.copy(vibration = next))
+            StreamSettingAction.VIEW_ONLY -> onUpdateSettings(settings.copy(viewOnly = next))
+            StreamSettingAction.CLIPBOARD -> onUpdateSettings(settings.copy(clipboardSync = next))
+            StreamSettingAction.SOUND -> onUpdateSettings(settings.copy(soundFeedback = next))
+            StreamSettingAction.KEEP_SCREEN_ON -> onUpdateSettings(settings.copy(keepScreenOn = next))
+            StreamSettingAction.THREE_FINGER -> onUpdateSettings(settings.copy(threeFingerKeyboard = next))
+            StreamSettingAction.DRAG_LOCK -> {
+                ui.dragLock = next
+                session.mouseButton(1, next)
+            }
+
+            else -> Unit
+        }
+        say("${row.title}：${if (next) "开启" else "关闭"}")
+    }
+
+    fun activateValue(catId: String, row: StreamSettingRow) {
+        fun updateValue(value: String, desc: String) {
+            val cat = state.categories.firstOrNull { it.id == catId } ?: return
+            val rowIndex = cat.rows.indexOfFirst { it.title == row.title }
+            if (rowIndex >= 0) {
+                state.updateRow(catId, rowIndex) { it.copy(value = value, desc = desc) }
+            }
+        }
+        when (row.action) {
+            StreamSettingAction.RESOLUTION -> {
+                val options = listOf("1920×1080", "1280×720")
+                val values = listOf("1920x1080", "1280x720")
+                val selected = values.indexOf(settings.resolution).coerceAtLeast(0)
+                onShowPicker(
+                    PickerRequest("分辨率", options, selected) { index ->
+                        updateValue(options[index], "当前 ${options[index]} · 16:9")
+                        onUpdateSettings(settings.copy(resolution = values[index]))
+                        say("分辨率：${options[index]}")
+                    },
+                )
+            }
+
+            StreamSettingAction.BITRATE -> {
+                val options = listOf("自动", "20 Mbps", "50 Mbps", "100 Mbps", "200 Mbps", "500 Mbps")
+                val values = listOf(0, 20, 50, 100, 200, 500)
+                val selected = values.indexOf(settings.bitrateMbps).let { if (it < 0) 0 else it }
+                onShowPicker(
+                    PickerRequest("码率", options, selected) pick@{ index ->
+                        if (member.known && !member.allowsBitrate(values[index])) {
+                            say("当前会员档位不支持该码率")
+                            return@pick
+                        }
+                        updateValue(options[index], "当前 ${options[index]} · 自适应")
+                        onUpdateSettings(settings.copy(bitrateMbps = values[index]))
+                        say("码率：${options[index]}")
+                    },
+                )
+            }
+
+            StreamSettingAction.HELP -> onHelp()
+            StreamSettingAction.NONE -> Unit
+            else -> say("${row.title}：打开选择器（示意）")
+        }
+    }
+
+    Column(
+        Modifier
+            .width(240.dp)
+                .fillMaxHeight()
+                .shadow(18.dp, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
+                .clip(RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
+                .background(LumaColors.Surface1)
+                .border(
+                    1.dp,
+                    LumaColors.Outline,
+                    RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
+                )
+                .clickable { }
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "串流设置",
+                        style = LumaType.titleL.copy(fontSize = 21.sp, lineHeight = 25.sp),
+                        color = LumaColors.Text,
+                    )
+                    Text(
+                        "$deviceName · 已连接",
+                        style = LumaType.micro.copy(fontSize = 10.sp, letterSpacing = 0.3.sp),
+                        color = LumaColors.Tertiary,
+                        modifier = Modifier.padding(top = 3.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = feedbackAction(onClose)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "关闭",
+                        tint = LumaColors.Secondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f)) {
+                AnimatedContent(
+                    targetState = state.categoryId,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    transitionSpec = {
+                        if (targetState != null) {
+                            (
+                                slideInHorizontally(tween(LumaMotion.LevelIn)) { it } +
+                                    fadeIn(tween(LumaMotion.LevelIn))
+                                ).togetherWith(
+                                slideOutHorizontally(tween(LumaMotion.LevelOut)) { -it / 3 } +
+                                    fadeOut(tween(LumaMotion.LevelOut)),
+                            )
+                        } else {
+                            (
+                                slideInHorizontally(tween(LumaMotion.LevelIn)) { -it / 3 } +
+                                    fadeIn(tween(LumaMotion.LevelIn))
+                                ).togetherWith(
+                                slideOutHorizontally(tween(LumaMotion.LevelOut)) { it } +
+                                    fadeOut(tween(LumaMotion.LevelOut)),
+                            )
+                        }.using(SizeTransform(clip = true))
+                    },
+                    contentAlignment = Alignment.TopStart,
+                    label = "settings-level",
+                ) { categoryId ->
+                    val cat = state.categories.firstOrNull { it.id == categoryId }
+                    if (cat == null) {
+                        SettingsRoot(
+                            state = state,
+                            onBack = onBackToMenu,
+                            onOpen = { state.categoryId = it.id },
+                        )
+                    } else {
+                        SettingsDetail(
+                            state = state,
+                            cat = cat,
+                            onBack = { state.categoryId = null },
+                            onSeg = { index, row -> selectSeg(cat, index, row) },
+                            onSwitch = { index, row -> toggleSwitch(cat, index, row) },
+                            onValue = ::activateValue,
+                            onRange = { index, row, value ->
+                                state.updateRow(cat.id, index) { it.copy(range = value) }
+                            },
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        drawLine(
+                            LumaColors.Outline,
+                            Offset(0f, 0f),
+                            Offset(size.width, 0f),
+                            1.dp.toPx(),
+                        )
+                    }
+                    .padding(top = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DrawerButton(
+                    label = "恢复默认",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onConfirm(
+                        "恢复默认设置？",
+                        "所有串流设置将恢复默认值，未应用的修改会丢失。",
+                        "恢复",
+                        true,
+                        onResetConfirmed,
+                    )
+                }
+                DrawerButton(
+                    label = "应用并重连",
+                    accent = true,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onConfirm(
+                        "应用并重连？",
+                        "应用后当前会话会断开并重新连接，可能出现短暂黑屏。",
+                        "应用",
+                        false,
+                        onApplyConfirmed,
+                    )
+                }
+            }
+        }
+}
+
+@Composable
+private fun SettingsRoot(
+    state: StreamSettingsState,
+    onBack: () -> Unit,
+    onOpen: (StreamSettingCategory) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        BackButton("← 返回上一级", onBack)
+        Spacer(Modifier.height(2.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            state.categories.forEach { cat ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = feedbackAction { onOpen(cat) })
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(LumaColors.Surface2),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(cat.icon, null, tint = LumaColors.Tertiary, modifier = Modifier.size(14.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            cat.title,
+                            style = LumaType.bodyL.copy(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+                            color = LumaColors.Text,
+                            maxLines = 1,
+                        )
+                        Text(
+                            cat.sub,
+                            style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                            color = LumaColors.Tertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text("›", style = LumaType.bodyL.copy(fontSize = 15.sp), color = LumaColors.Tertiary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDetail(
+    state: StreamSettingsState,
+    cat: StreamSettingCategory,
+    onBack: () -> Unit,
+    onSeg: (Int, StreamSettingRow) -> Unit,
+    onSwitch: (Int, StreamSettingRow) -> Unit,
+    onValue: (String, StreamSettingRow) -> Unit,
+    onRange: (Int, StreamSettingRow, Int) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        BackButton("← 返回分类", onBack)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Column(Modifier.padding(bottom = 2.dp)) {
+                Text(
+                    cat.title,
+                    style = LumaType.titleM.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+                    color = LumaColors.Text,
+                    maxLines = 1,
+                )
+                Text(
+                    cat.desc,
+                    style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 14.sp),
+                    color = LumaColors.Tertiary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            cat.rows.forEachIndexed { index, row ->
+                SettingRow(
+                    row = row,
+                    onSeg = { onSeg(it, row) },
+                    onSwitch = { onSwitch(index, row) },
+                    onValue = { onValue(cat.id, row) },
+                    onRange = { onRange(index, row, it) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    row: StreamSettingRow,
+    onSeg: (Int) -> Unit,
+    onSwitch: () -> Unit,
+    onValue: () -> Unit,
+    onRange: (Int) -> Unit,
+) {
+    if (row.type == StreamSettingType.SWITCH) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SettingTitle(row)
+                Text(
+                    row.desc,
+                    style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 14.sp),
+                    color = LumaColors.Tertiary,
+                )
+            }
+            DesignSwitch(row.on, onSwitch)
+        }
+        return
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        SettingTitle(row)
+        Text(
+            row.desc,
+            style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 14.sp),
+            color = LumaColors.Tertiary,
+        )
+        when (row.type) {
+            StreamSettingType.SEG -> SegControl(row.options, row.selected, onSeg)
+            StreamSettingType.SWITCH -> Unit
+            StreamSettingType.VALUE -> ValueControl(row.value, row.danger, onValue)
+            StreamSettingType.RANGE -> RangeControl(row.range, onRange)
+            StreamSettingType.FIXED -> FixedControl(row.value)
+            StreamSettingType.STATIC -> Text(
+                row.value,
+                style = DuoMonoStyle.copy(fontSize = 11.sp),
+                color = LumaColors.Tertiary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingTitle(row: StreamSettingRow) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            row.title,
+            style = LumaType.bodyM.copy(fontSize = 15.sp, lineHeight = 19.sp),
+            color = LumaColors.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        row.tag?.let { SettingTag(it) }
+    }
+}
+
+private fun Modifier.drawBottomLine(): Modifier = this.then(
+    Modifier.drawBehind {
+        drawLine(
+            LumaColors.Outline,
+            Offset(0f, size.height),
+            Offset(size.width, size.height),
+            1.dp.toPx(),
+        )
+    },
+)
+
+@Composable
+private fun BackButton(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(LumaColors.Surface2)
+            .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
+            .clickable(onClick = feedbackAction(onClick))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = LumaType.bodyM.copy(fontSize = 13.sp), color = LumaColors.Text)
+    }
+}
+
+@Composable
+private fun DrawerButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (accent) LumaColors.Accent else LumaColors.Surface2)
+            .border(
+                1.dp,
+                if (accent) LumaColors.Accent else LumaColors.Outline,
+                RoundedCornerShape(7.dp),
+            )
+            .clickable(onClick = feedbackAction(onClick)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = LumaType.bodyM.copy(fontSize = 13.sp, fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (accent) LumaColors.OnAccent else LumaColors.Secondary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SettingTag(tag: StreamSettingTag) {
+    val (label, color) = when (tag) {
+        StreamSettingTag.VIP -> "VIP" to LumaColors.Vip
+        StreamSettingTag.RECONNECT -> "重连" to LumaColors.Accent
+        StreamSettingTag.FIXED -> "固定" to LumaColors.Secondary
+    }
+    Text(
+        label,
+        style = LumaType.micro.copy(fontSize = 9.sp, lineHeight = 11.sp),
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(color.copy(alpha = if (tag == StreamSettingTag.FIXED) 0f else 0.08f))
+            .border(1.dp, color.copy(alpha = 0.30f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun SegControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(LumaColors.Surface2)
+            .border(1.dp, LumaColors.Outline, RoundedCornerShape(6.dp))
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEachIndexed { index, option ->
+            val active = index == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (active) LumaColors.AccentSoft else Color.Transparent)
+                    .clickable(onClick = feedbackAction { onSelect(index) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    option,
+                    style = LumaType.bodyM.copy(
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = if (active) LumaColors.Accent else LumaColors.Secondary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesignSwitch(on: Boolean, onToggle: () -> Unit) {
+    val thumb by animateDpAsState(if (on) 20.dp else 4.dp, tween(150), label = "switch-thumb")
+    val bg by animateColorAsState(
+        if (on) LumaColors.Accent else LumaColors.Surface3,
+        tween(150),
+        label = "switch-bg",
+    )
+    Box(
+        Modifier
+            .width(42.dp)
+            .height(26.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(
+                1.dp,
+                if (on) LumaColors.Accent else LumaColors.OutlineStrong,
+                RoundedCornerShape(50),
+            )
+            .clickable(onClick = feedbackAction(onToggle)),
+    ) {
+        Box(
+            Modifier
+                .offset(x = thumb, y = 4.dp)
+                .size(18.dp)
+                .background(if (on) LumaColors.OnAccent else LumaColors.Secondary, CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun ValueControl(value: String, danger: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(LumaColors.Surface2)
+            .border(1.dp, LumaColors.Outline, RoundedCornerShape(6.dp))
+            .clickable(onClick = feedbackAction(onClick))
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            value,
+            style = LumaType.bodyM.copy(fontSize = 13.sp),
+            color = if (danger) LumaColors.Error else LumaColors.Text,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text("›", style = LumaType.bodyL.copy(fontSize = 13.sp), color = LumaColors.Tertiary)
+    }
+}
+
+@Composable
+private fun FixedControl(value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(LumaColors.Surface2)
+            .border(1.dp, LumaColors.Outline, RoundedCornerShape(6.dp))
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            Icons.Outlined.Lock,
+            contentDescription = null,
+            tint = LumaColors.Tertiary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            value,
+            style = LumaType.bodyM.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            color = LumaColors.Text,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun RangeControl(value: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(22.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        onChange((offset.x / size.width * 100f).roundToInt().coerceIn(0, 100))
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        onChange((change.position.x / size.width * 100f).roundToInt().coerceIn(0, 100))
+                        change.consume()
+                    }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val centerY = size.height / 2f
+                val stroke = 2.dp.toPx()
+                drawLine(
+                    LumaColors.Surface3,
+                    Offset(0f, centerY),
+                    Offset(size.width, centerY),
+                    stroke,
+                    cap = StrokeCap.Round,
+                )
+                val x = size.width * (value / 100f)
+                drawLine(
+                    LumaColors.Accent,
+                    Offset(0f, centerY),
+                    Offset(x, centerY),
+                    stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(LumaColors.Accent, 5.dp.toPx(), Offset(x, centerY))
+                drawCircle(LumaColors.Bg, 3.dp.toPx(), Offset(x, centerY))
+            }
+        }
+        Text(
+            value.toString(),
+            style = LumaType.bodyM.copy(fontSize = 12.sp),
+            color = LumaColors.Text,
+            modifier = Modifier.width(30.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        )
+    }
+}
+
+/** Slides a left-hand drawer panel in/out while keeping its content composed during the exit. */
+@Composable
+fun LeftDrawerPanel(
+    visible: Boolean,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    BackHandler(enabled = visible, onBack = onBack)
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.CenterStart),
+            enter = slideInHorizontally(
+                animationSpec = tween(LumaMotion.DrawerIn, easing = FastOutSlowInEasing),
+            ) { -it },
+            exit = slideOutHorizontally(
+                animationSpec = tween(LumaMotion.DrawerOut, easing = FastOutLinearInEasing),
+            ) { -it },
+        ) {
+            content()
+        }
+    }
+}
+
+data class PickerRequest(
+    val title: String,
+    val options: List<String>,
+    val selected: Int,
+    val onSelect: (Int) -> Unit,
+)
+
+@Composable
+fun ValuePickerDialog(
+    request: PickerRequest,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(onClick = feedbackAction(onDismiss)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(300.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(LumaColors.Surface1)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
+                .clickable { }
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                request.title,
+                style = LumaType.titleM.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                color = LumaColors.Text,
+            )
+            Column(
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                request.options.forEachIndexed { index, option ->
+                    val selected = index == request.selected
+                    val shape = RoundedCornerShape(7.dp)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(shape)
+                            .background(if (selected) LumaColors.AccentSoft else LumaColors.Surface2)
+                            .border(
+                                1.dp,
+                                if (selected) LumaColors.Accent.copy(alpha = 0.55f) else LumaColors.Outline,
+                                shape,
+                            )
+                            .clickable(
+                                onClick = feedbackAction {
+                                    request.onSelect(index)
+                                    onDismiss()
+                                },
+                            )
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            option,
+                            style = LumaType.bodyM.copy(
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = if (selected) LumaColors.Accent else LumaColors.Text,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                        if (selected) {
+                            Text(
+                                "✓",
+                                style = LumaType.bodyM.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                color = LumaColors.Accent,
+                            )
+                        }
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(LumaColors.Surface2)
+                    .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
+                    .clickable(onClick = feedbackAction(onDismiss)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("取消", style = LumaType.bodyM.copy(fontSize = 13.sp), color = LumaColors.Secondary)
+            }
+        }
+    }
+}
+
+data class ConfirmRequest(
+    val title: String,
+    val text: String,
+    val okLabel: String,
+    val danger: Boolean,
+    val action: () -> Unit,
+)
+
+@Composable
+fun ConfirmDialog(
+    request: ConfirmRequest,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    BackHandler(onBack = onCancel)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(onClick = feedbackAction(onCancel)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(300.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(LumaColors.Surface1)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
+                .clickable { }
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                request.title,
+                style = LumaType.titleM.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                color = LumaColors.Text,
+            )
+            Text(
+                request.text,
+                style = LumaType.bodyM.copy(fontSize = 12.sp, lineHeight = 18.sp),
+                color = LumaColors.Secondary,
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(LumaColors.Surface2)
+                        .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
+                        .clickable(onClick = feedbackAction(onCancel)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "取消",
+                        style = LumaType.bodyM.copy(fontSize = 13.sp),
+                        color = LumaColors.Secondary,
+                    )
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            if (request.danger) LumaColors.Error.copy(alpha = 0.08f) else LumaColors.Accent,
+                        )
+                        .border(
+                            1.dp,
+                            if (request.danger) LumaColors.Error.copy(alpha = 0.32f) else LumaColors.Accent,
+                            RoundedCornerShape(7.dp),
+                        )
+                        .clickable(onClick = feedbackAction(onConfirm)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        request.okLabel,
+                        style = LumaType.bodyM.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                        color = if (request.danger) LumaColors.Error else LumaColors.OnAccent,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HelpDialog(onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(onClick = feedbackAction(onClose)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(300.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(LumaColors.Surface1)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
+                .clickable { }
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                "手柄说明",
+                style = LumaType.titleM.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                color = LumaColors.Text,
+            )
+            Text(
+                "手柄输入始终直连远端，避免与远程游戏的手柄冲突；下屏界面不接收手柄导航，请直接触摸操作。",
+                style = LumaType.bodyM.copy(fontSize = 12.sp, lineHeight = 18.sp),
+                color = LumaColors.Secondary,
+            )
+            Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                HelpRow("串流画面", "上屏只读")
+                HelpRow("下屏操作", "触摸板 / 键盘")
+                HelpRow("本地菜单", "点按下屏左上角 ☰")
+                HelpRow("断开串流", "本地菜单 → 断开串流", last = true)
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(LumaColors.Accent)
+                    .clickable(onClick = feedbackAction(onClose)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "知道了",
+                    style = LumaType.bodyM.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    color = LumaColors.OnAccent,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpRow(label: String, value: String, last: Boolean = false) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .then(if (last) Modifier else Modifier.drawBottomLine()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = LumaType.bodyM.copy(fontSize = 11.sp), color = LumaColors.Secondary)
+        Spacer(Modifier.weight(1f))
+        Text(value, style = LumaType.bodyM.copy(fontSize = 11.sp), color = LumaColors.Text)
+    }
+}
+
+@Composable
+fun ToastHost(text: String?) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible = text != null,
+            enter = fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 2 },
+        ) {
+            Row(
+                Modifier
+                    .padding(bottom = 12.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LumaColors.Surface2.copy(alpha = 0.96f))
+                    .border(1.dp, LumaColors.OutlineStrong, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text ?: "",
+                    style = LumaType.bodyM.copy(fontSize = 12.sp),
+                    color = LumaColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

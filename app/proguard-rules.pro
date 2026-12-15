@@ -14,3 +14,9 @@
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 
+
+# File-transfer queue/history models are serialized to SharedPreferences by Gson.
+-keep class com.sour.duoremote.session.TransferHistoryItem { *; }
+-keep enum com.sour.duoremote.session.TransferDirection { *; }
+-keep enum com.sour.duoremote.session.TransferItemType { *; }
+-keep enum com.sour.duoremote.session.TransferHistoryStatus { *; }

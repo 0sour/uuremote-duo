@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Monitor
@@ -94,6 +95,7 @@ internal data class SettingRow(
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
     SettingsCategory.PICTURE -> Icons.Outlined.PlayArrow
     SettingsCategory.SCREEN -> Icons.Outlined.Monitor
+    SettingsCategory.SUPER -> Icons.Outlined.DesktopWindows
     SettingsCategory.PERIPHERAL -> Icons.Outlined.SportsEsports
     SettingsCategory.SECURITY -> Icons.Outlined.Lock
     SettingsCategory.NETWORK -> Icons.Outlined.Wifi
@@ -189,7 +191,7 @@ fun SettingsTopPreview(
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusPill("7 类设置", colors.accent, colors.accentSoft)
+                    StatusPill("${SettingsCategory.entries.size} 类设置", colors.accent, colors.accentSoft)
                     StatusPill("设置只保存在本机", colors.textTertiary, Color.Transparent)
                 }
             }
@@ -339,7 +341,7 @@ private fun SettingsPane(
         Column(Modifier.fillMaxSize()) {
             DuoPageHeader(
                 title = "设置",
-                subtitle = "画面 · 屏幕 · 外设 · 安全 · 网络 · 外观 · 关于",
+                subtitle = "画面 · 屏幕 · 超级屏 · 外设 · 安全 · 网络 · 外观 · 关于",
                 onBack = onBack,
                 trailing = if (wide) "改动即时保存" else null,
                 compact = !wide,
@@ -668,9 +670,9 @@ internal fun settingsRows(
         SettingsCategory.PICTURE -> listOf(
             choiceRow(
                 "分辨率",
-                "修改后需重连视频",
+                "1080p / 720p",
                 resolutionLabel(settings.resolution),
-                listOf("1920x1080", "1280x720", "window"),
+                listOf("1920x1080", "1280x720"),
                 settings.resolution,
                 ::resolutionLabel,
             ) { onChange(settings.copy(resolution = it)) },
@@ -734,14 +736,6 @@ internal fun settingsRows(
                 settings.pipOnBackground,
             ) { onChange(settings.copy(pipOnBackground = it)) },
             choiceRow(
-                "双屏亮度",
-                "同时作用于上下屏；跟随系统不覆盖",
-                if (settings.screenBrightness <= 0) "跟随系统" else "${settings.screenBrightness}%",
-                listOf(0, 30, 50, 70, 100),
-                settings.screenBrightness,
-                { if (it <= 0) "跟随系统" else "$it%" },
-            ) { onChange(settings.copy(screenBrightness = it)) },
-            choiceRow(
                 "设备排序",
                 "主页与设备管理页的列表顺序",
                 DeviceSort.fromStorage(settings.deviceSort).label,
@@ -749,6 +743,32 @@ internal fun settingsRows(
                 DeviceSort.fromStorage(settings.deviceSort),
                 { it.label },
             ) { onChange(settings.copy(deviceSort = it.storage)) },
+        )
+
+        SettingsCategory.SUPER -> listOf(
+            choiceRow(
+                "分辨率",
+                "超级屏分辨率；跟随当前屏幕最安全",
+                superScreenResolutionLabel(settings.superScreenResolution),
+                listOf("follow", "1920x1080", "2560x1440", "3840x2160"),
+                settings.superScreenResolution,
+                ::superScreenResolutionLabel,
+            ) { onChange(settings.copy(superScreenResolution = it)) },
+            choiceRow(
+                "缩放",
+                "超级屏 DPI 缩放比例",
+                "${settings.superScreenScale}%",
+                listOf(100, 125, 150, 175, 200),
+                settings.superScreenScale,
+                { "$it%" },
+            ) { onChange(settings.copy(superScreenScale = it)) },
+            row(
+                "开启方式",
+                "在串流中通过本地菜单或 串流设置 → 超级屏 开关进入/退出",
+                "串流内",
+                enabled = false,
+                tag = "说明",
+            ),
         )
 
         SettingsCategory.PERIPHERAL -> listOf(
@@ -760,22 +780,13 @@ internal fun settingsRows(
                 settings.gamepadStyle,
                 ::gamepadStyleLabel,
             ) { onChange(settings.copy(gamepadStyle = it)) },
-            choiceRow(
-                "串流默认",
-                "直通电脑或本地操作工具箱",
-                if (settings.gamepadPassthrough) "直通电脑" else "本地操作",
-                listOf(true, false),
-                settings.gamepadPassthrough,
-                { if (it) "直通电脑" else "本地操作" },
-            ) { onChange(settings.copy(gamepadPassthrough = it)) },
-            choiceRow(
-                "手柄映射",
-                "实体手柄转键鼠模板；关闭时直通电脑或本地操作",
-                GamepadEmulationMode.fromStorage(settings.gamepadEmulation).label,
-                GamepadEmulationMode.entries,
-                GamepadEmulationMode.fromStorage(settings.gamepadEmulation),
-                { it.label },
-            ) { onChange(settings.copy(gamepadEmulation = it.storage)) },
+            row(
+                "手柄模式",
+                "串流时始终直连远端，本地不处理按键",
+                "直通电脑",
+                enabled = false,
+                tag = "固定",
+            ),
             boolRow(
                 "振动",
                 "远端 gpd_vibration",
@@ -881,20 +892,12 @@ internal fun settingsRows(
 
         SettingsCategory.APPEARANCE -> listOf(
             choiceRow(
-                "主题",
-                "暗色 / 亮色 / 跟随系统",
-                themeLabel(settings.theme),
-                listOf("dark", "light", "system"),
-                settings.theme,
-                ::themeLabel,
-            ) { onChange(settings.copy(theme = it)) },
-            choiceRow(
                 "焦点环",
-                "白环 + 柔光，或纯青色",
-                if (settings.focusRingStyle == "cyan") "纯青色" else "白环 + 柔光",
+                "白色或纯青色",
+                if (settings.focusRingStyle == "cyan") "纯青色" else "白色",
                 listOf("white", "cyan"),
                 settings.focusRingStyle,
-                { if (it == "cyan") "纯青色" else "白环 + 柔光" },
+                { if (it == "cyan") "纯青色" else "白色" },
             ) { onChange(settings.copy(focusRingStyle = it)) },
             boolRow(
                 "触感反馈",
@@ -943,7 +946,6 @@ internal fun settingsRows(
 
 private fun resolutionLabel(value: String): String = when (value) {
     "1280x720" -> "720p"
-    "window" -> "跟随窗口"
     else -> "1080p"
 }
 
@@ -952,6 +954,13 @@ private fun qualityLabel(value: String): String = when (value) {
     "standard" -> "清晰"
     "bluray" -> "原画"
     else -> "高清"
+}
+
+private fun superScreenResolutionLabel(value: String): String = when (value) {
+    "1920x1080" -> "1920×1080"
+    "2560x1440" -> "2560×1440"
+    "3840x2160" -> "3840×2160"
+    else -> "跟随当前屏"
 }
 
 private fun scaleLabel(value: String): String = when (value) {
@@ -975,10 +984,4 @@ private fun singleHostLabel(value: SingleHost): String = when (value) {
 private fun gamepadStyleLabel(value: GamepadStyle): String = when (value) {
     GamepadStyle.XBOX -> "Xbox 模式"
     GamepadStyle.RETRO -> "Retro 模式"
-}
-
-private fun themeLabel(value: String): String = when (value) {
-    "light" -> "亮色"
-    "system" -> "跟随系统"
-    else -> "暗色"
 }

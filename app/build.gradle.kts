@@ -12,6 +12,13 @@ val keystoreProperties = Properties().apply {
 val releaseStorePath = keystoreProperties.getProperty("storeFile")
     ?: System.getenv("DUOREMOTE_KEYSTORE")
 val hasReleaseSigning = !releaseStorePath.isNullOrBlank()
+val signingStoreFile = releaseStorePath?.let { rootProject.file(it) }
+val signingStorePassword = keystoreProperties.getProperty("storePassword")
+    ?: System.getenv("DUOREMOTE_KEYSTORE_PASSWORD")
+val signingKeyAlias = keystoreProperties.getProperty("keyAlias")
+    ?: System.getenv("DUOREMOTE_KEY_ALIAS")
+val signingKeyPassword = keystoreProperties.getProperty("keyPassword")
+    ?: System.getenv("DUOREMOTE_KEY_PASSWORD")
 
 android {
     namespace = "com.sour.duoremote"
@@ -34,13 +41,18 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(releaseStorePath!!)
-                storePassword = keystoreProperties.getProperty("storePassword")
-                    ?: System.getenv("DUOREMOTE_KEYSTORE_PASSWORD")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                    ?: System.getenv("DUOREMOTE_KEY_ALIAS")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                    ?: System.getenv("DUOREMOTE_KEY_PASSWORD")
+                storeFile = signingStoreFile
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+            // Keep debug and release on the same key so test builds upgrade in place and
+            // beta packages share one stable signature.
+            getByName("debug").apply {
+                storeFile = signingStoreFile
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
             }
         }
     }
@@ -48,6 +60,9 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
         release {
             isMinifyEnabled = true

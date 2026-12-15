@@ -94,7 +94,7 @@ fun GamepadHelpOverlay(onClose: () -> Unit) {
                 HelpColumn(
                     Modifier.weight(1f),
                     listOf(
-                        "L2 / R2" to "二级页签（控制中心）",
+                        "L2 / R2" to "二级页签",
                         "X / Y" to "页面动作",
                         "START" to "打开本说明",
                         "触摸" to "点按即聚焦并执行",

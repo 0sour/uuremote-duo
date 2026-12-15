@@ -14,12 +14,16 @@ class ConnectOptionsTest {
         assertEquals(1uL, top.single(1).long)
         assertEquals(ULong.MAX_VALUE, top.single(2).long)
         assertEquals(2uL, top.single(8).long)
+        assertEquals(1uL, top.single(10).long)
+        assertEquals("4.46.0", String(top.single(12).bytes))
 
         val capture = fields(top.single(3).bytes)
         assertEquals(2uL, capture.single(1).long)
         assertEquals(3uL, capture.single(2).long)
         assertEquals(1uL, capture.single(3).long)
-        assertEquals(2uL, capture.single(4).long)
+        assertEquals(4uL, capture.single(4).long)
+        assertEquals(0uL, capture.single(10).long)
+        assertEquals(60uL, capture.single(11).long)
         val resolution = fields(capture.single(5).bytes)
         assertEquals(1920uL, resolution.single(1).long)
         assertEquals(1080uL, resolution.single(2).long)
@@ -29,6 +33,33 @@ class ConnectOptionsTest {
         assertEquals(1uL, decoder.single(2).long)
         assertEquals(1920uL, decoder.single(3).long)
         assertEquals(1080uL, decoder.single(4).long)
+    }
+
+    @Test
+    fun sendsControllerDeviceId() {
+        val top = fields(ConnectOptions.encode(deviceId = "abcdef0123456789"))
+
+        assertEquals("abcdef0123456789", String(top.single(9).bytes))
+    }
+
+    @Test
+    fun keepsLocalResolutionSeparateFromStreamResolution() {
+        val top = fields(
+            ConnectOptions.encode(
+                width = 1280,
+                height = 720,
+                localWidth = 1920,
+                localHeight = 1080,
+            ),
+        )
+        val capture = fields(top.single(3).bytes)
+        val local = fields(capture.single(5).bytes)
+        val requested = fields(capture.single(6).bytes)
+
+        assertEquals(1920uL, local.single(1).long)
+        assertEquals(1080uL, local.single(2).long)
+        assertEquals(1280uL, requested.single(1).long)
+        assertEquals(720uL, requested.single(2).long)
     }
 
     @Test
@@ -54,7 +85,7 @@ class ConnectOptionsTest {
     }
 
     @Test
-    fun sendsBitrateCapAndFollowLocal() {
+    fun sendsBitrateCapWithExplicitResolution() {
         val top = fields(
             ConnectOptions.encode(
                 width = 1920,
@@ -62,11 +93,10 @@ class ConnectOptionsTest {
                 fps = 60,
                 quality = 3,
                 maxBitrateMbps = 50,
-                followLocal = true,
             ),
         )
         val capture = fields(top.single(3).bytes)
-        assertEquals(2uL, capture.single(4).long)
+        assertEquals(4uL, capture.single(4).long)
         assertEquals(50uL, capture.single(8).long)
     }
 

@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文件传输 · 新流程原型 · 1280×960</title>
+<style>
+  :root{
+    --bg:#0B0D10;
+    --s1:#15191F;
+    --s2:#1C222B;
+    --s3:#222932;
+    --s4:#2B3440;
+    --line:#2E3742;
+    --line-strong:#3A4552;
+    --text:#E8EDF4;
+    --muted:#A7B3C2;
+    --faint:#6F7C8C;
+    --accent:#6CCBFF;
+    --accent-soft:rgba(108,203,255,.12);
+    --accent-line:rgba(108,203,255,.38);
+    --on-accent:#00243A;
+    --ring:#EAF6FF;
+    --success:#6BE3A4;
+    --warn:#FFC46B;
+    --danger:#FF8A80;
+    --radius:12px;
+    --font:"Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{min-height:100%;scrollbar-width:none}
+  html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
+  body{
+    margin:0;background:#05070A;color:var(--text);font-family:var(--font);
+    font-size:20px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  svg{display:block}
+  .ico{width:26px;height:26px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .ico-sm{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .ico-lg{width:48px;height:48px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .hidden{display:none!important}
+  .proto-bar{
+    height:44px;display:flex;align-items:center;gap:10px;padding:0 18px;
+    background:#080B0F;border-bottom:1px solid #1B2027;position:sticky;top:0;z-index:999;
+    color:var(--faint);font-size:14px;
+  }
+  .proto-bar button{
+    height:28px;padding:0 12px;border-radius:7px;border:1px solid #2E3742;
+    background:#15191F;color:#A7B3C2;font-size:13px;
+  }
+  .proto-bar button.active{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+  body.clean .proto-bar{display:none}
+  body.clean{background:#000}
+  .stage{width:1280px;height:960px;margin:0 auto;position:relative;background:#05070A}
+  .screen{position:absolute;inset:0;overflow:hidden;background:var(--bg)}
+  .view{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
+  .view.enter{animation:viewIn .18s ease-out}
+  @keyframes viewIn{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+  .topglow{position:absolute;inset:0;background:radial-gradient(circle at 83% 50%,rgba(108,203,255,.13),transparent 55%)}
+
+  /* topbar */
+  .topbar{
+    height:76px;flex:none;display:flex;align-items:center;gap:14px;padding:0 16px;
+    background:var(--s1);border-bottom:1px solid var(--line);
+  }
+  .back{
+    width:52px;height:52px;flex:none;display:grid;place-items:center;border-radius:10px;color:var(--muted);
+  }
+  .back:hover{background:var(--s2);color:var(--text)}
+  .titleblock{min-width:0;display:flex;align-items:baseline;gap:14px}
+  .titleblock h1{font-size:30px;line-height:1.1;margin:0;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+  .titleblock .sub{font-size:17px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .ro-chip{
+    height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--s2);
+    color:var(--faint);font-size:16px;display:flex;align-items:center;gap:8px;white-space:nowrap;
+  }
+  .ro-chip i{width:8px;height:8px;border-radius:50%;background:var(--success)}
+  .summary-chip{
+    height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--s2);
+    color:var(--muted);font-size:17px;display:flex;align-items:center;gap:10px;white-space:nowrap;
+  }
+  .summary-chip b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .step-pills{display:flex;align-items:center;gap:10px}
+  .step-pill{
+    height:40px;padding:0 16px 0 8px;border-radius:999px;border:1px solid var(--line);background:var(--s2);
+    color:var(--faint);font-size:16px;display:flex;align-items:center;gap:9px;white-space:nowrap;
+  }
+  .step-pill b{
+    width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+    background:var(--s3);color:var(--muted);font-size:14px;font-family:var(--mono);font-weight:600;
+  }
+  .step-pill.active{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+  .step-pill.active b{background:var(--accent);color:var(--on-accent)}
+  .step-pill.done{color:var(--success);border-color:rgba(107,227,164,.28)}
+  .step-pill.done b{background:rgba(107,227,164,.16);color:var(--success)}
+  .step-line{width:26px;height:2px;background:var(--line);flex:none}
+
+  /* home */
+  .home-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:28px 30px 22px;gap:16px}
+  .hero{flex:none}
+  .eyebrow{font-size:15px;letter-spacing:.2em;color:var(--accent);font-weight:500;text-transform:uppercase}
+  .hero h2{font-size:38px;line-height:1.15;margin:6px 0 4px;font-weight:600;letter-spacing:-.01em}
+  .hero p{margin:0;font-size:18px;color:var(--muted)}
+  .launch-grid{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px}
+  .launch-card{
+    position:relative;text-align:left;background:linear-gradient(150deg,#181E27 0,var(--s1) 58%);
+    border:1px solid var(--line);border-radius:16px;padding:24px 26px;display:flex;align-items:center;gap:20px;
+    transition:border-color .15s,background .15s,transform .1s;overflow:hidden;
+  }
+  .launch-card:hover{border-color:var(--line-strong);background:linear-gradient(150deg,#1D2530 0,var(--s1) 58%)}
+  .launch-card:active{transform:scale(.995)}
+  .launch-card.queue-card{flex:none;height:228px;align-items:stretch}
+  .launch-card.queue-card::after{
+    content:"";position:absolute;left:26px;right:26px;top:0;height:2px;opacity:.8;
+    background:linear-gradient(90deg,var(--accent),transparent 68%);
+  }
+  .card-ic{
+    width:76px;height:76px;flex:none;border-radius:18px;background:var(--s2);border:1px solid var(--line);
+    display:grid;place-items:center;color:var(--accent);align-self:flex-start;
+  }
+  .card-ic .ico-lg{width:38px;height:38px}
+  .queue-main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .launch-title{font-size:30px;font-weight:600;line-height:1.2;display:flex;align-items:center;gap:12px}
+  .launch-desc{font-size:18px;color:var(--muted);margin-top:5px}
+  .badge{
+    height:28px;padding:0 11px;border-radius:999px;display:inline-flex;align-items:center;
+    font-size:15px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);font-weight:500;
+  }
+  .badge.muted{border-color:var(--line);background:var(--s2);color:var(--muted)}
+  .badge.good{border-color:rgba(107,227,164,.28);background:rgba(107,227,164,.10);color:var(--success)}
+  .queue-live{
+    width:420px;flex:none;border-radius:14px;background:rgba(11,13,16,.45);border:1px solid var(--line);
+    padding:16px 18px;display:flex;flex-direction:column;justify-content:center;gap:8px;
+  }
+  .queue-live .ql-top{display:flex;align-items:center;gap:10px;font-size:17px;color:var(--muted)}
+  .queue-live .ql-top b{color:var(--text);font-weight:600;margin-left:auto;font-family:var(--mono);font-size:19px}
+  .ql-bar{height:8px;border-radius:5px;background:var(--s4);overflow:hidden}
+  .ql-bar i{display:block;height:100%;border-radius:5px;background:var(--accent);transition:width .3s}
+  .ql-sub{font-size:14px;color:var(--faint);display:flex;justify-content:space-between;gap:10px}
+  .ql-sub span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .home-row{flex:1;min-height:0;display:flex;gap:16px}
+  .launch-card.half{flex:1;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:14px;padding:28px 28px 24px}
+  .half .launch-title{margin-top:4px;font-size:32px}
+  .half .launch-desc{font-size:19px;line-height:1.45;max-width:340px}
+  .half-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;padding-top:12px}
+  .half-steps{font-size:16px;color:var(--faint);display:flex;align-items:center;gap:8px}
+  .half-steps b{color:var(--muted);font-weight:500}
+  .go{display:inline-flex;align-items:center;gap:8px;color:var(--accent);font-size:19px;font-weight:500}
+  .go .ico{width:22px;height:22px}
+  .home-foot{flex:none;text-align:center;font-size:15px;color:var(--faint)}
+
+  /* queue / history */
+  .queue-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 22px 14px;gap:14px}
+  .queue-toolbar{flex:none;display:flex;align-items:center;gap:14px}
+  .seg{display:flex;gap:4px;background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:4px}
+  .seg button{
+    height:46px;padding:0 22px;border-radius:9px;color:var(--muted);font-size:19px;display:flex;align-items:center;gap:8px;
+  }
+  .seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .seg button i{font-style:normal;font-size:15px;color:var(--faint);font-family:var(--mono)}
+  .seg button.active i{color:var(--accent)}
+  .qtools{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .qtools .note{font-size:15px;color:var(--faint)}
+  .hist-filter{display:flex;gap:6px;margin-right:6px}
+  .hist-filter button{height:38px;padding:0 12px;border-radius:8px;border:1px solid transparent;color:var(--faint);font-size:15px}
+  .hist-filter button.active{border-color:var(--line);background:var(--s2);color:var(--text)}
+  .btn{
+    height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--s2);
+    color:var(--muted);font-size:18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;
+  }
+  .btn:hover{border-color:var(--line-strong);color:var(--text)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+  .btn.primary:hover{filter:brightness(1.05);color:var(--on-accent)}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:var(--danger);border-color:rgba(255,138,128,.32);background:rgba(255,138,128,.08)}
+  .btn.small{height:38px;padding:0 14px;font-size:15px;border-radius:8px}
+  .btn.icon{width:38px;height:38px;padding:0}
+  .btn:disabled{opacity:.38;cursor:not-allowed;filter:none}
+  .btn.full{width:100%}
+  .queue-scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px;scrollbar-width:none}
+  .queue-scroll::-webkit-scrollbar{display:none}
+  .qcard{
+    flex:none;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .qcard.active{border-color:var(--accent-line);background:linear-gradient(160deg,#18212B 0,var(--s1) 65%)}
+  .qhead{display:flex;align-items:center;gap:12px}
+  .qic{
+    width:48px;height:48px;border-radius:12px;background:var(--s2);display:grid;place-items:center;color:var(--accent);flex:none;
+  }
+  .qcard.waiting .qic{color:var(--muted)}
+  .qmain{flex:1;min-width:0}
+  .qname{font-size:21px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tag{font-size:14px;font-weight:500;padding:2px 8px;border-radius:6px;background:var(--s2);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .qpath{font-size:16px;color:var(--faint);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .qstatus{font-size:20px;font-weight:600;color:var(--accent);font-family:var(--mono);flex:none}
+  .qcard.waiting .qstatus{font-size:16px;color:var(--faint);font-family:var(--font);font-weight:400}
+  .qbar{height:8px;border-radius:5px;background:var(--s4);overflow:hidden}
+  .qbar i{display:block;height:100%;border-radius:5px;background:var(--accent);transition:width .3s}
+  .qfoot{display:flex;align-items:center;gap:12px;font-size:15px;color:var(--faint)}
+  .qfoot .btn{margin-left:auto}
+  .empty-card{
+    margin:auto;text-align:center;color:var(--faint);display:flex;flex-direction:column;align-items:center;gap:8px;
+    padding:36px;border:1px dashed var(--line);border-radius:14px;background:rgba(21,25,31,.45);
+  }
+  .empty-card .ico-lg{color:var(--faint);width:42px;height:42px}
+  .empty-card b{font-size:22px;color:var(--muted);font-weight:500}
+  .empty-card span{font-size:16px}
+  .hcard{
+    flex:none;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:14px 16px;
+    display:flex;align-items:center;gap:14px;
+  }
+  .hic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
+  .hic.completed{background:rgba(107,227,164,.12);color:var(--success)}
+  .hic.failed{background:rgba(255,138,128,.10);color:var(--danger)}
+  .hic.canceled{background:var(--s2);color:var(--faint)}
+  .hmain{flex:1;min-width:0}
+  .hname{font-size:19px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hpath{font-size:15px;color:var(--faint);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .hmeta{font-size:14px;color:var(--faint);margin-top:2px}
+  .hact{display:flex;gap:8px;flex:none}
+  .queue-foot{flex:none;font-size:15px;color:var(--faint);padding:0 4px}
+
+  /* flow pages */
+  .flow-body{
+    flex:1;min-height:0;display:grid;grid-template-columns:222px minmax(0,1fr) 322px;gap:14px;padding:14px;
+  }
+  .rail{min-height:0;display:flex;flex-direction:column}
+  .railcard{
+    flex:1;min-height:0;background:var(--s1);border:1px solid var(--line);border-radius:12px;
+    padding:12px;display:flex;flex-direction:column;gap:6px;overflow:hidden;
+  }
+  .raillabel{font-size:14px;color:var(--faint);letter-spacing:.08em;padding:6px 8px 2px}
+  .loc{
+    display:flex;align-items:center;gap:12px;min-height:58px;padding:6px 10px;border-radius:9px;
+    color:var(--muted);text-align:left;font-size:17px;border:1px solid transparent;
+  }
+  .loc:hover{background:var(--s2)}
+  .loc.active{background:var(--s3);color:var(--text);border-color:var(--line)}
+  .loc .ico{width:22px;height:22px;color:var(--faint)}
+  .loc.active .ico{color:var(--accent)}
+  .loc .ltx{min-width:0;display:flex;flex-direction:column}
+  .loc .ltx b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .loc .ltx span{font-size:13px;color:var(--faint);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .railfoot{margin-top:auto;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .railfoot .k{font-size:14px;color:var(--faint);letter-spacing:.05em}
+  .railfoot .v{font-size:18px;color:var(--text);margin-top:2px;font-variant-numeric:tabular-nums}
+  .railfoot .v b{color:var(--accent);font-weight:600}
+  .mid{min-height:0;display:flex;flex-direction:column;gap:10px}
+  .pathbar{
+    flex:none;height:54px;display:flex;align-items:center;gap:8px;padding:0 8px;
+    background:var(--s1);border:1px solid var(--line);border-radius:11px;
+  }
+  .pathbar .pbtn{width:38px;height:38px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
+  .pathbar .pbtn:hover{background:var(--s2);color:var(--text)}
+  .pathbar .pbtn:disabled{opacity:.35;cursor:default}
+  .pathbar .ptext{
+    flex:1;min-width:0;display:flex;align-items:center;gap:9px;color:var(--text);font-size:19px;font-family:var(--mono);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .pathbar .ptext .ico{width:20px;height:20px;color:var(--accent)}
+  .target-note{
+    flex:none;height:44px;display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:10px;
+    background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent);font-size:16px;
+  }
+  .listcard{
+    flex:1;min-height:0;background:var(--s1);border:1px solid var(--line);border-radius:12px;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .listhead{
+    flex:none;height:42px;display:grid;grid-template-columns:minmax(0,1fr) 106px 156px 86px;
+    align-items:center;padding:0 16px;border-bottom:1px solid var(--line);
+    color:var(--faint);font-size:14px;letter-spacing:.04em;
+  }
+  .listhead span:nth-child(2),.listhead span:nth-child(3){text-align:right}
+  .listrows{flex:1;min-height:0;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:4px;scrollbar-width:none}
+  .listrows::-webkit-scrollbar{display:none}
+  .row{
+    flex:none;min-height:72px;display:grid;grid-template-columns:minmax(0,1fr) 106px 156px 86px;
+    align-items:center;padding:0 8px 0 10px;border-radius:10px;border:1px solid transparent;cursor:pointer;
+    text-align:left;
+  }
+  .row:hover{background:var(--s2)}
+  .row.selected{background:rgba(108,203,255,.09);border-color:var(--accent-line)}
+  .row.disabled{opacity:.42;cursor:default}
+  .row.disabled:hover{background:transparent}
+  .rname{min-width:0;display:flex;align-items:center;gap:12px}
+  .ficon{
+    width:42px;height:42px;border-radius:10px;background:var(--s2);display:grid;place-items:center;color:var(--muted);flex:none;
+  }
+  .ficon.dir{color:var(--accent);background:rgba(108,203,255,.10)}
+  .ftext{min-width:0;display:flex;flex-direction:column}
+  .ftext b{font-size:19px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ftext span{font-size:14px;color:var(--faint);margin-top:1px}
+  .fsize,.ftime{font-size:16px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ftime{color:var(--faint);font-size:15px}
+  .ftrail{display:flex;justify-content:flex-end;align-items:center;gap:10px}
+  .check{
+    width:30px;height:30px;border-radius:8px;border:2px solid var(--line-strong);background:var(--s2);
+    display:grid;place-items:center;color:transparent;cursor:pointer;flex:none;
+  }
+  .check:hover{border-color:var(--accent)}
+  .check.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  .check .ico{width:18px;height:18px;stroke-width:2.4}
+  .rowenter{color:var(--faint);display:grid;place-items:center}
+  .rowenter .ico{width:20px;height:20px}
+  .detailcard{
+    min-height:0;background:var(--s1);border:1px solid var(--line);border-radius:12px;
+    padding:16px;display:flex;flex-direction:column;gap:12px;overflow:hidden;
+  }
+  .detail-k{font-size:14px;color:var(--faint);letter-spacing:.08em}
+  .detail-title{font-size:24px;font-weight:600;line-height:1.25;word-break:break-word}
+  .detail-sub{font-size:16px;color:var(--muted);margin-top:2px}
+  .detail-path{
+    font-family:var(--mono);font-size:16px;line-height:1.5;color:var(--text);background:var(--s2);
+    border:1px solid var(--line);border-radius:10px;padding:11px 12px;word-break:break-all;
+  }
+  .selist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px;scrollbar-width:none}
+  .selist::-webkit-scrollbar{display:none}
+  .selrow{
+    flex:none;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;background:var(--s2);
+    border:1px solid var(--line);font-size:16px;
+  }
+  .selrow .sname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .selrow .ssize{font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums;flex:none}
+  .selrow .sremove{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--faint);flex:none}
+  .selrow .sremove:hover{background:var(--s3);color:var(--danger)}
+  .selrow .sremove .ico{width:16px;height:16px}
+  .empty-sel{
+    flex:1;min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    gap:8px;color:var(--faint);font-size:16px;border:1px dashed var(--line);border-radius:10px;padding:20px;
+  }
+  .empty-sel .ico{width:34px;height:34px;color:var(--faint)}
+  .detail-actions{margin-top:auto;display:flex;flex-direction:column;gap:8px}
+  .flowbar{
+    flex:none;height:78px;display:flex;align-items:center;gap:14px;padding:0 16px;
+    background:var(--s1);border-top:1px solid var(--line);
+  }
+  .flowbar .hint{font-size:15px;color:var(--faint);white-space:nowrap}
+  .flowbar .actions{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .flowbar .btn{height:50px;font-size:19px;border-radius:11px;padding:0 22px}
+
+  /* top screen */
+  .top-screen{background:#05070A;color:var(--text)}
+  .top-inner{position:absolute;inset:0;padding:48px 60px;display:flex;flex-direction:column}
+  .top-brand{display:flex;align-items:center;gap:12px;font-size:20px}
+  .brandmark{
+    width:44px;height:44px;border-radius:11px;background:var(--s1);border:1px solid var(--line);
+    display:grid;place-items:center;color:var(--accent);
+  }
+  .brandmark .ico{width:26px;height:26px}
+  .top-brand b{font-weight:700;letter-spacing:.01em}
+  .top-brand .dim{color:var(--faint);font-size:16px}
+  .top-brand .spacer{flex:1}
+  .readonly{font-size:15px;letter-spacing:.24em;color:var(--faint);font-weight:600}
+  .top-main{flex:1;min-height:0;display:flex;align-items:center;gap:40px;padding-top:22px}
+  .top-copy{flex:1;min-width:0;display:flex;flex-direction:column}
+  .top-copy .eyebrow{font-size:20px;letter-spacing:.16em}
+  .top-title{font-size:66px;line-height:1.08;font-weight:600;letter-spacing:-.02em;margin:10px 0 8px}
+  .top-sub{font-size:25px;color:var(--muted);margin:0 0 24px;line-height:1.45;max-width:760px}
+  .top-cards{display:flex;flex-direction:column;gap:14px;max-width:790px}
+  .top-card{
+    background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:22px 24px;
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .top-card .tk{font-size:15px;color:var(--faint);letter-spacing:.08em;display:flex;justify-content:space-between;gap:12px}
+  .top-card .tv{font-size:27px;font-weight:600;line-height:1.25;display:flex;align-items:center;gap:12px}
+  .top-card .tv .mono{font-size:24px;color:var(--accent);margin-left:auto}
+  .top-card .tpath{font-family:var(--mono);font-size:19px;color:var(--muted);word-break:break-all}
+  .top-bar{height:12px;border-radius:8px;background:var(--s4);overflow:hidden}
+  .top-bar i{display:block;height:100%;background:var(--accent);border-radius:8px}
+  .top-chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .top-chip{
+    height:42px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--s1);
+    display:flex;align-items:center;gap:8px;color:var(--muted);font-size:17px;
+  }
+  .top-chip b{color:var(--text);font-weight:600;font-family:var(--mono)}
+  .top-feature{
+    display:flex;align-items:center;gap:14px;font-size:20px;color:var(--muted);padding:6px 0;
+  }
+  .top-feature .fico{
+    width:40px;height:40px;border-radius:10px;background:var(--s2);display:grid;place-items:center;color:var(--accent);flex:none;
+  }
+  .top-art{
+    width:260px;height:260px;flex:none;border-radius:34px;background:linear-gradient(160deg,#1A222C,#12171D);
+    border:1px solid var(--line);display:grid;place-items:center;color:var(--accent);
+    box-shadow:0 30px 80px rgba(0,0,0,.35);
+  }
+  .top-art .ico{width:118px;height:118px;stroke-width:1.25}
+  .top-foot{flex:none;display:flex;align-items:center;justify-content:space-between;color:var(--faint);font-size:16px;padding-top:14px}
+
+  /* toast */
+  .toast{
+    position:absolute;left:50%;bottom:28px;transform:translate(-50%,12px);z-index:900;
+    background:rgba(28,34,43,.97);border:1px solid var(--line-strong);border-radius:999px;
+    padding:13px 24px;font-size:19px;color:var(--text);opacity:0;pointer-events:none;
+    transition:opacity .16s,transform .16s;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;
+    box-shadow:0 14px 40px rgba(0,0,0,.45);
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button id="protoBottom" class="active">下屏 · 1280×960</button>
+  <button id="protoTop">上屏只读预览</button>
+  <button id="protoReset">重置演示</button>
+  <span>原型控制条，不属于界面 · 可加 ?view=home|queue|download1|download2|upload1|upload2&amp;top=1&amp;clean=1</span>
+</div>
+<div class="stage">
+  <div class="screen" id="bottomScreen">
+
+    <!-- ================= home ================= -->
+    <div class="view" id="view-home">
+      <header class="topbar">
+        <div class="titleblock"><h1>文件传输</h1><span class="sub">DESKTOP-2GURODP · 已连接</span></div>
+        <div class="topright"><span class="ro-chip"><i></i>上屏只读 · 下屏操作</span></div>
+      </header>
+      <div class="home-body">
+        <div class="hero">
+          <div class="eyebrow">FILE TRANSFER</div>
+          <h2>选择要做什么</h2>
+          <p>从上屏查看流程与进度，所有操作在下屏点按完成。</p>
+        </div>
+        <div class="launch-grid">
+          <button class="launch-card queue-card" data-act="go-queue">
+            <div class="card-ic"><svg class="ico"><use href="#i-queue"/></svg></div>
+            <div class="queue-main">
+              <div class="launch-title">传输队列 / 历史 <span class="badge" id="homeQueueBadge">0 个进行中</span></div>
+              <div class="launch-desc" id="homeQueueDesc">查看正在传输、等待中的任务和最近记录</div>
+              <div class="half-foot" style="padding-top:14px">
+                <div class="half-steps" id="homeQueueChips"></div>
+                <span class="go">打开 <svg class="ico"><use href="#i-arrow-right"/></svg></span>
+              </div>
+            </div>
+            <div class="queue-live" id="homeQueueLive"></div>
+          </button>
+          <div class="home-row">
+            <button class="launch-card half" data-act="go-download1">
+              <div class="card-ic"><svg class="ico-lg"><use href="#i-download"/></svg></div>
+              <div class="launch-title">从远程下载</div>
+              <div class="launch-desc">浏览电脑上的文件夹，多选或单选需要的文件，保存到本机存储、SD 卡或 U 盘。</div>
+              <div class="half-foot">
+                <div class="half-steps"><b>1</b> 远程选文件 <span>→</span> <b>2</b> 本机选位置</div>
+                <span class="go">开始 <svg class="ico"><use href="#i-arrow-right"/></svg></span>
+              </div>
+            </button>
+            <button class="launch-card half" data-act="go-upload1">
+              <div class="card-ic"><svg class="ico-lg"><use href="#i-upload"/></svg></div>
+              <div class="launch-title">从本地上传</div>
+              <div class="launch-desc">在本机选择文件，再浏览电脑目录，把文件上传到指定文件夹。</div>
+              <div class="half-foot">
+                <div class="half-steps"><b>1</b> 本机选文件 <span>→</span> <b>2</b> 远程选目录</div>
+                <span class="go">开始 <svg class="ico"><use href="#i-arrow-right"/></svg></span>
+              </div>
+            </button>
+          </div>
+        </div>
+        <div class="home-foot">点按卡片进入 · 上屏只读 · 下屏触摸操作</div>
+      </div>
+    </div>
+
+    <!-- ================= queue / history ================= -->
+    <div class="view hidden" id="view-queue">
+      <header class="topbar">
+        <button class="back" data-act="go-home" aria-label="返回"><svg class="ico"><use href="#i-back"/></svg></button>
+        <div class="titleblock"><h1>传输队列 / 历史</h1><span class="sub">DESKTOP-2GURODP · 已连接</span></div>
+        <div class="topright"><span class="summary-chip" id="queueSummary"></span></div>
+      </header>
+      <div class="queue-body">
+        <div class="queue-toolbar">
+          <div class="seg" id="queueTabs">
+            <button data-qtab="queue" class="active">队列 <i id="qCount">0</i></button>
+            <button data-qtab="history">历史 <i id="hCount">0</i></button>
+          </div>
+          <div class="qtools" id="queueTools"></div>
+        </div>
+        <div class="queue-scroll" id="queueContent"></div>
+        <div class="queue-foot" id="queueFoot"></div>
+      </div>
+    </div>
+
+    <!-- ================= remote browser (download 1 / upload 2) ================= -->
+    <div class="view hidden" id="view-remote">
+      <header class="topbar">
+        <button class="back" data-act="flow-back" aria-label="返回"><svg class="ico"><use href="#i-back"/></svg></button>
+        <div class="titleblock"><h1 id="remoteTitle">从远程下载</h1><span class="sub">DESKTOP-2GURODP · 已连接</span></div>
+        <div class="topright"><div class="step-pills" id="remoteSteps"></div></div>
+      </header>
+      <div class="flow-body">
+        <aside class="rail">
+          <div class="railcard">
+            <div class="raillabel">位置</div>
+            <div id="remoteRail"></div>
+            <div class="railfoot" id="remoteRailFoot"></div>
+          </div>
+        </aside>
+        <section class="mid">
+          <div class="pathbar" id="remotePathbar"></div>
+          <div class="target-note hidden" id="remoteTargetNote"></div>
+          <div class="listcard">
+            <div class="listhead"><span>名称</span><span>大小</span><span>修改时间</span><span></span></div>
+            <div class="listrows" id="remoteRows"></div>
+          </div>
+        </section>
+        <aside class="detailcard" id="remoteDetail"></aside>
+      </div>
+      <div class="flowbar" id="remoteBar"></div>
+    </div>
+
+    <!-- ================= local browser (upload 1 / download 2) ================= -->
+    <div class="view hidden" id="view-local">
+      <header class="topbar">
+        <button class="back" data-act="flow-back" aria-label="返回"><svg class="ico"><use href="#i-back"/></svg></button>
+        <div class="titleblock"><h1 id="localTitle">从本地上传</h1><span class="sub" id="localSub">本机存储 · 已授权所有文件访问</span></div>
+        <div class="topright"><div class="step-pills" id="localSteps"></div></div>
+      </header>
+      <div class="flow-body">
+        <aside class="rail">
+          <div class="railcard">
+            <div class="raillabel">位置</div>
+            <div id="localRail"></div>
+            <div class="railfoot" id="localRailFoot"></div>
+          </div>
+        </aside>
+        <section class="mid">
+          <div class="pathbar" id="localPathbar"></div>
+          <div class="target-note hidden" id="localTargetNote"></div>
+          <div class="listcard">
+            <div class="listhead"><span>名称</span><span>大小</span><span>修改时间</span><span></span></div>
+            <div class="listrows" id="localRows"></div>
+          </div>
+        </section>
+        <aside class="detailcard" id="localDetail"></aside>
+      </div>
+      <div class="flowbar" id="localBar"></div>
+    </div>
+
+  </div>
+
+  <!-- ================= top screen ================= -->
+  <div class="screen top-screen hidden" id="topScreen">
+    <div class="topglow"></div>
+    <div class="top-inner">
+      <div class="top-brand">
+        <div class="brandmark"><svg class="ico"><use href="#i-brand"/></svg></div>
+        <b>DuoRemote</b><span class="dim">· 文件</span>
+        <span class="spacer"></span>
+        <span class="readonly">READ ONLY</span>
+      </div>
+      <div class="top-main">
+        <div class="top-copy">
+          <div class="eyebrow" id="topEyebrow"></div>
+          <div class="top-title" id="topTitle"></div>
+          <div class="top-sub" id="topSub"></div>
+          <div class="top-cards" id="topCards"></div>
+          <div class="top-chips" id="topChips"></div>
+        </div>
+        <div class="top-art"><svg class="ico"><use id="topArtIcon" href="#i-download"/></svg></div>
+      </div>
+      <div class="top-foot"><span>上屏只读 · 操作全部在下屏</span><span id="topFootRight">DESKTOP-2GURODP · 已连接</span></div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 13l5-5 5 5M5 4h14"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h8"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2-5"/><path d="M4 4v4h4M12 8v4l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2-5"/><path d="M4 4v4h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-sd" viewBox="0 0 24 24"><path d="M7 3h8l3 3v15H7z"/><path d="M10 7v3M13 7v3M16 7v3"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 21V4M8 8l4-4 4 4M7 13h10"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-brand" viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="7" rx="1.5"/><rect x="11" y="13" width="10" height="5" rx="1.5"/><path d="M12 3l2 3-3 1"/></symbol>
+</svg>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const icon = (name, cls = 'ico') => `<svg class="${cls}"><use href="#${name}"/></svg>`;
+
+  const VOLUMES = [
+    {id:'internal', label:'本机存储', path:'/storage/emulated/0', detail:'/storage/emulated/0', icon:'i-phone'},
+    {id:'sd', label:'SD 卡', path:'/storage/7BA7-B2FF', detail:'/storage/7BA7-B2FF', icon:'i-sd'},
+    {id:'usb', label:'U盘', path:'/storage/USB-OTG', detail:'/storage/USB-OTG', icon:'i-usb'},
+  ];
+  const DRIVES = [
+    {id:'C', label:'C:', path:'C:\\', detail:'本地磁盘'},
+    {id:'D', label:'D:', path:'D:\\', detail:'数据盘'},
+  ];
+
+  const file = (name, size, mtime, ext) => ({name, type:'file', size, mtime, ext});
+  const dir = (name, mtime = '12-15 14:20') => ({name, type:'dir', size:0, mtime});
+
+  const REMOTE_FS = {
+    'C:\\': [dir('Users'), dir('Backups'), dir('Work'), file('readme.txt', 2_100, '12-14 09:12', 'TXT 文件'), file('demo.mp4', 35_400_000, '12-15 13:42', 'MP4 文件')],
+    'C:\\Users': [dir('Public'), dir('sour'), file('notes.txt', 16_800, '12-13 20:05', 'TXT 文件')],
+    'C:\\Users\\Public': [dir('Documents'), dir('Pictures'), file('report.pdf', 4_800_000, '12-14 16:22', 'PDF 文件')],
+    'C:\\Users\\Public\\Documents': [dir('project'), file('plan.docx', 1_200_000, '12-15 10:11', 'DOCX 文件'), file('data.csv', 8_400_000, '12-14 18:30', 'CSV 文件')],
+    'C:\\Backups': [dir('old-project'), file('photo.zip', 18_200_000, '12-12 22:10', 'ZIP 文件'), file('backup.tar', 64_000_000, '12-10 03:00', 'TAR 文件')],
+    'C:\\Work': [dir('spec'), file('spec.docx', 1_200_000, '12-15 11:05', 'DOCX 文件'), file('demo.mp4', 35_400_000, '12-15 13:42', 'MP4 文件')],
+    'D:\\': [dir('Archive'), dir('Media'), dir('ISO'), file('notes.txt', 16_800, '12-11 08:30', 'TXT 文件')],
+    'D:\\Archive': [dir('2025'), file('old.zip', 24_000_000, '12-01 12:00', 'ZIP 文件')],
+    'D:\\Media': [dir('Videos'), file('clip.mp4', 48_000_000, '12-14 21:15', 'MP4 文件')],
+  };
+  const LOCAL_FS = {
+    '/storage/emulated/0': [dir('Download'), dir('Documents'), dir('Pictures'), dir('DCIM'), dir('Movies'), file('notes.txt', 16_800, '12-14 19:20', 'TXT 文件'), file('demo.mp4', 35_400_000, '12-15 10:42', 'MP4 文件')],
+    '/storage/emulated/0/Download': [dir('duotest'), file('report.pdf', 4_800_000, '12-15 14:21', 'PDF 文件'), file('video.mp4', 35_400_000, '12-15 11:05', 'MP4 文件')],
+    '/storage/emulated/0/Download/duotest': [dir('sub'), file('a.txt', 16, '12-15 14:21', 'TXT 文件'), file('b.txt', 32, '12-15 14:21', 'TXT 文件')],
+    '/storage/emulated/0/Documents': [dir('work'), file('plan.txt', 4_096, '12-14 17:02', 'TXT 文件'), file('budget.xlsx', 220_000, '12-13 09:40', 'XLSX 文件')],
+    '/storage/emulated/0/Pictures': [file('screenshot.png', 840_000, '12-15 08:30', 'PNG 文件')],
+    '/storage/7BA7-B2FF': [dir('Movies'), dir('Backup'), file('sd-readme.txt', 2_048, '12-10 12:00', 'TXT 文件')],
+    '/storage/7BA7-B2FF/Movies': [file('movie.mkv', 128_000_000, '12-08 20:30', 'MKV 文件')],
+    '/storage/USB-OTG': [dir('photos'), dir('install'), file('readme.txt', 1_024, '12-14 10:00', 'TXT 文件')],
+  };
+
+  const joinWin = (base, name) => base.endsWith('\\') ? base + name : base + '\\' + name;
+  const parentWin = p => {
+    const n = p.replace(/[\\/]+$/, '');
+    const i = Math.max(n.lastIndexOf('\\'), n.lastIndexOf('/'));
+    if (i <= 0) return null;
+    const parent = n.slice(0, i);
+    return parent.length === 2 && parent[1] === ':' ? parent + '\\' : parent;
+  };
+  const joinLocal = (base, name) => base.endsWith('/') ? base + name : base + '/' + name;
+  const parentLocal = p => {
+    const n = p.replace(/\/+$/, '');
+    const i = n.lastIndexOf('/');
+    if (i <= 0) return null;
+    return n.slice(0, i) || '/';
+  };
+  const leaf = p => {
+    if (/^[A-Za-z]:\\$/.test(p)) return p.slice(0, 2) + ' 盘';
+    const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] || p;
+  };
+  const volumeById = id => VOLUMES.find(v => v.id === id) || VOLUMES[0];
+  const volumeForPath = p => VOLUMES.find(v => p === v.path || p.startsWith(v.path + '/')) || VOLUMES[0];
+  const driveForPath = p => DRIVES.find(d => p.toUpperCase().startsWith(d.path.toUpperCase())) || DRIVES[0];
+
+  const fmtSize = bytes => {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    const kb = bytes / 1024;
+    if (kb < 1024) return kb.toFixed(1) + ' KB';
+    const mb = kb / 1024;
+    if (mb < 1024) return mb.toFixed(1) + ' MB';
+    return (mb / 1024).toFixed(1) + ' GB';
+  };
+
+  let nextTaskId = 200;
+  const state = {
+    view: 'home',
+    queueTab: 'queue',
+    histFilter: 'all',
+    top: false,
+    remotePath: 'C:\\',
+    localPath: '/storage/emulated/0/Download',
+    remoteSelected: new Map(),
+    localSelected: new Map(),
+    pending: null,
+    queue: [
+      {id: 1, name: 'demo.mp4', kind: 'download', type: 'file', target: '/storage/emulated/0/Download/demo.mp4', targetLabel: '本机存储 / Download', progress: 0.62, total: 35_400_000, speed: '4.2 MB/s', status: 'active'},
+      {id: 2, name: 'photo.zip', kind: 'upload', type: 'file', target: 'C:\\Backups\\photo.zip', targetLabel: 'C:\\Backups', progress: 0, total: 18_200_000, speed: '', status: 'waiting'},
+      {id: 3, name: 'spec.docx', kind: 'download', type: 'file', target: '/storage/emulated/0/Documents/spec.docx', targetLabel: '本机存储 / Documents', progress: 0, total: 1_200_000, speed: '', status: 'waiting'},
+    ],
+    history: [
+      {id: 11, name: 'report.pdf', kind: 'download', type: 'file', target: '/storage/emulated/0/Download/report.pdf', targetLabel: '本机存储 / Download', size: 4_800_000, status: 'completed', time: '今天 14:21'},
+      {id: 12, name: 'big.iso', kind: 'upload', type: 'file', target: 'D:\\ISO\\big.iso', targetLabel: 'D:\\ISO', size: 512_000_000, status: 'failed', time: '今天 13:58', error: '连接中断'},
+      {id: 13, name: 'notes.txt', kind: 'upload', type: 'file', target: 'C:\\Users\\Public\\notes.txt', targetLabel: 'C:\\Users\\Public', size: 16_800, status: 'completed', time: '今天 12:05'},
+      {id: 14, name: 'old.zip', kind: 'download', type: 'file', target: '/storage/emulated/0/Download/old.zip', targetLabel: '本机存储 / Download', size: 24_000_000, status: 'canceled', time: '昨天 21:44'},
+    ],
+  };
+
+  let toastTimer = 0;
+  const toast = $('#toast');
+  function say(text) {
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+  }
+
+  function setView(view) {
+    state.view = view;
+    render();
+    const el = $('#view-' + view);
+    if (el) {
+      el.classList.remove('enter');
+      void el.offsetWidth;
+      el.classList.add('enter');
+    }
+  }
+
+  function selectedRemoteItems() { return Array.from(state.remoteSelected.values()); }
+  function selectedLocalItems() { return Array.from(state.localSelected.values()); }
+  function sumSize(items) { return items.reduce((a, b) => a + (b.size || 0), 0); }
+
+  function render() {
+    $('#topScreen').classList.toggle('hidden', !state.top);
+    $('#bottomScreen').classList.toggle('hidden', !!state.top);
+    $('#protoBottom').classList.toggle('active', !state.top);
+    $('#protoTop').classList.toggle('active', !!state.top);
+    const views = {home: 'view-home', queue: 'view-queue', download1: 'view-remote', upload2: 'view-remote', download2: 'view-local', upload1: 'view-local'};
+    $$('.view').forEach(el => el.classList.add('hidden'));
+    if (!state.top) {
+      const id = views[state.view] || 'view-home';
+      $('#' + id).classList.remove('hidden');
+    }
+    if (state.view === 'home') renderHome();
+    else if (state.view === 'queue') renderQueue();
+    else if (state.view === 'download1' || state.view === 'upload2') renderRemote();
+    else if (state.view === 'download2' || state.view === 'upload1') renderLocal();
+    renderTop();
+  }
+
+  /* ---------------- home ---------------- */
+  function renderHome() {
+    const active = state.queue.find(q => q.status === 'active');
+    const waiting = state.queue.filter(q => q.status === 'waiting').length;
+    const badge = $('#homeQueueBadge');
+    if (active) {
+      badge.textContent = '1 个进行中';
+      badge.className = 'badge';
+      $('#homeQueueDesc').textContent = active.name + ' · ' + (active.kind === 'upload' ? '上传' : '下载') + '中，另有 ' + waiting + ' 个等待';
+      $('#homeQueueLive').innerHTML = `
+        <div class="ql-top">${icon(active.kind === 'upload' ? 'i-upload' : 'i-download', 'ico-sm')}<span>${esc(active.name)}</span><b>${Math.round(active.progress * 100)}%</b></div>
+        <div class="ql-bar"><i style="width:${Math.round(active.progress * 100)}%"></i></div>
+        <div class="ql-sub"><span>${active.kind === 'upload' ? '上传到 ' : '保存到 '}${esc(active.targetLabel)}</span><span>${active.speed || ''}</span></div>`;
+    } else {
+      badge.textContent = '队列空闲';
+      badge.className = 'badge muted';
+      $('#homeQueueDesc').textContent = '当前没有传输任务，选择下方功能开始';
+      $('#homeQueueLive').innerHTML = `
+        <div class="ql-top">${icon('i-queue', 'ico-sm')}<span>队列空闲</span></div>
+        <div class="ql-sub"><span>从远程下载或从本地上传开始任务</span></div>`;
+    }
+    const completed = state.history.filter(h => h.status === 'completed').length;
+    $('#homeQueueChips').innerHTML = `<span class="badge muted">队列 ${state.queue.length}</span><span class="badge good">历史 ${state.history.length} · 完成 ${completed}</span>`;
+  }
+
+  /* ---------------- queue / history ---------------- */
+  function historyVisible() {
+    if (state.histFilter === 'all') return state.history;
+    if (state.histFilter === 'completed') return state.history.filter(h => h.status === 'completed');
+    if (state.histFilter === 'failed') return state.history.filter(h => h.status === 'failed' || h.status === 'canceled');
+    return state.history;
+  }
+
+  function renderQueue() {
+    const active = state.queue.find(q => q.status === 'active');
+    $('#queueSummary').innerHTML = active
+      ? `<b>${state.queue.length}</b> 项队列 · <b>${state.history.length}</b> 条历史`
+      : `队列空闲 · <b>${state.history.length}</b> 条历史`;
+    $$('#queueTabs button').forEach(b => b.classList.toggle('active', b.dataset.qtab === state.queueTab));
+    $('#qCount').textContent = state.queue.length;
+    $('#hCount').textContent = state.history.length;
+    const tools = $('#queueTools');
+    if (state.queueTab === 'history') {
+      tools.innerHTML = `
+        <div class="hist-filter">
+          ${[['all','全部'],['completed','已完成'],['failed','失败/取消']].map(([k, l]) =>
+            `<button data-hf="${k}" class="${state.histFilter === k ? 'active' : ''}">${l}</button>`).join('')}
+        </div>
+        <button class="btn small danger" data-act="clear-history" ${state.history.length ? '' : 'disabled'}>${icon('i-trash', 'ico-sm')} 清空历史</button>`;
+    } else {
+      tools.innerHTML = `<span class="note">同一时间只执行一个任务，其余按顺序等待</span>`;
+    }
+    const box = $('#queueContent');
+    if (state.queueTab === 'queue') {
+      if (!state.queue.length) {
+        box.innerHTML = `<div class="empty-card">${icon('i-queue', 'ico-lg')}<b>队列为空</b><span>返回首页，从远程下载或从本地上传开始新任务</span></div>`;
+      } else {
+        box.innerHTML = state.queue.map(q => {
+          const pct = Math.round((q.progress || 0) * 100);
+          const activeCard = q.status === 'active';
+          return `<div class="qcard ${activeCard ? 'active' : 'waiting'}" data-qid="${q.id}">
+            <div class="qhead">
+              <div class="qic">${icon(q.kind === 'upload' ? 'i-upload' : 'i-download')}</div>
+              <div class="qmain">
+                <div class="qname">${esc(q.name)}<span class="tag">${q.kind === 'upload' ? '上传' : '下载'} · ${q.type === 'folder' ? '文件夹' : '文件'}</span></div>
+                <div class="qpath">${q.kind === 'upload' ? '上传到 ' : '保存到 '}${esc(q.target)}</div>
+              </div>
+              <div class="qstatus">${activeCard ? pct + '%' : '等待中'}</div>
+            </div>
+            ${activeCard ? `
+              <div class="qbar"><i style="width:${pct}%"></i></div>
+              <div class="qfoot"><span>${fmtSize(Math.round((q.total || 0) * (q.progress || 0)))} / ${fmtSize(q.total || 0)}${q.speed ? ' · ' + q.speed : ''}</span>
+                <button class="btn small danger" data-act="cancel-queue" data-id="${q.id}">取消</button></div>`
+            : `<div class="qfoot"><span>排队中 · 前一个完成后自动开始</span>
+                <button class="btn small danger" data-act="cancel-queue" data-id="${q.id}">取消</button></div>`}
+          </div>`;
+        }).join('');
+      }
+      $('#queueFoot').textContent = '取消会立即停止当前传输并记入历史 · 上屏只读显示当前进度';
+    } else {
+      const list = historyVisible();
+      if (!list.length) {
+        box.innerHTML = `<div class="empty-card">${icon('i-history', 'ico-lg')}<b>暂无历史记录</b><span>完成、失败或取消的任务会保留在这里</span></div>`;
+      } else {
+        const iconFor = st => st === 'completed' ? 'i-check' : st === 'failed' ? 'i-warn' : 'i-close';
+        const labelFor = st => st === 'completed' ? '已完成' : st === 'failed' ? '失败' : '已取消';
+        box.innerHTML = list.map(h => `
+          <div class="hcard" data-hid="${h.id}">
+            <div class="hic ${h.status}">${icon(iconFor(h.status))}</div>
+            <div class="hmain">
+              <div class="hname">${esc(h.name)}<span class="tag">${h.kind === 'upload' ? '上传' : '下载'} · ${labelFor(h.status)}</span></div>
+              <div class="hpath">${h.kind === 'upload' ? '上传到 ' : '保存到 '}${esc(h.target)}</div>
+              <div class="hmeta">${esc(h.time)} · ${fmtSize(h.size || 0)}${h.error ? ' · ' + esc(h.error) : ''}</div>
+            </div>
+            <div class="hact">
+              ${h.status === 'completed' && h.kind === 'download' ? `<button class="btn small" data-act="hist-open" data-id="${h.id}">${icon('i-open', 'ico-sm')} 打开</button>` : ''}
+              ${h.status !== 'completed' ? `<button class="btn small" data-act="hist-retry" data-id="${h.id}">${icon('i-retry', 'ico-sm')} 重试</button>` : ''}
+              <button class="btn small icon" data-act="hist-delete" data-id="${h.id}" aria-label="删除记录">${icon('i-trash', 'ico-sm')}</button>
+            </div>
+          </div>`).join('');
+      }
+      $('#queueFoot').textContent = '历史记录保存最近记录 · 重启应用后仍保留（原型为演示数据）';
+    }
+  }
+
+  /* ---------------- remote browser ---------------- */
+  function renderRemote() {
+    const mode = state.view === 'download1' ? 'download' : 'upload-target';
+    $('#remoteTitle').textContent = mode === 'download' ? '从远程下载' : '从本地上传';
+    $('#remoteSteps').innerHTML = mode === 'download'
+      ? `<span class="step-pill active"><b>1</b>选择文件</span><span class="step-line"></span><span class="step-pill"><b>2</b>选择保存位置</span>`
+      : `<span class="step-pill done"><b>✓</b>选择本机文件</span><span class="step-line"></span><span class="step-pill active"><b>2</b>选择电脑目录</span>`;
+
+    const drive = driveForPath(state.remotePath);
+    $('#remoteRail').innerHTML = DRIVES.map(d => `
+      <button class="loc ${d.id === drive.id ? 'active' : ''}" data-act="remote-drive" data-drive="${d.id}">
+        ${icon('i-drive')}<span class="ltx"><b>${d.label}</b><span>${d.detail}</span></span>
+      </button>`).join('') + `
+      <button class="loc" data-act="remote-path-tip">${icon('i-chev')}<span class="ltx"><b>跳转路径</b><span>输入绝对路径</span></span></button>`;
+    const entries = REMOTE_FS[state.remotePath] || [];
+    const selItems = selectedRemoteItems();
+    const pendingItems = state.pending && state.pending.kind === 'upload' ? state.pending.items : [];
+    const count = mode === 'download' ? selItems.length : pendingItems.length;
+    const size = mode === 'download' ? sumSize(selItems) : sumSize(pendingItems);
+    $('#remoteRailFoot').innerHTML = `<div class="k">${mode === 'download' ? '已选项目' : '待上传'}</div>
+      <div class="v"><b>${count}</b> 项${count ? ' · ' + fmtSize(size) : ''}</div>`;
+
+    const parent = parentWin(state.remotePath);
+    $('#remotePathbar').innerHTML = `
+      <button class="pbtn" data-act="remote-up" ${parent ? '' : 'disabled'} aria-label="上一级">${icon('i-up')}</button>
+      <div class="ptext">${icon('i-folder')}<span>${esc(state.remotePath)}</span></div>
+      <button class="pbtn" data-act="remote-refresh" aria-label="刷新">${icon('i-refresh')}</button>`;
+    const note = $('#remoteTargetNote');
+    note.classList.toggle('hidden', mode !== 'upload-target');
+    if (mode === 'upload-target') {
+      note.innerHTML = `${icon('i-upload', 'ico-sm')} 当前文件夹将作为上传目标 · 点击文件夹可继续进入`;
+    }
+
+    $('#remoteRows').innerHTML = entries.map(e => {
+      const full = joinWin(state.remotePath, e.name);
+      const selected = mode === 'download' && state.remoteSelected.has(full);
+      const disabled = mode === 'upload-target' && e.type === 'file';
+      const trail = `${e.type === 'dir' ? `<span class="rowenter">${icon('i-chev')}</span>` : ''}` +
+        (mode === 'download'
+          ? `<span class="check ${selected ? 'on' : ''}" data-act="remote-check" data-name="${esc(e.name)}" aria-label="选择 ${esc(e.name)}">${icon('i-check')}</span>`
+          : '');
+      return `<button class="row ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}" data-act="remote-row" data-name="${esc(e.name)}">
+        <span class="rname">
+          <span class="ficon ${e.type === 'dir' ? 'dir' : ''}">${icon(e.type === 'dir' ? 'i-folder' : 'i-file')}</span>
+          <span class="ftext"><b>${esc(e.name)}</b><span>${e.type === 'dir' ? '文件夹 · 点名称进入，勾选整夹下载' : esc(e.ext || '文件')}</span></span>
+        </span>
+        <span class="fsize">${e.type === 'dir' ? '—' : fmtSize(e.size)}</span>
+        <span class="ftime">${e.mtime}</span>
+        <span class="ftrail">${trail}</span>
+      </button>`;
+    }).join('') || `<div class="empty-card">${icon('i-folder', 'ico-lg')}<b>此文件夹为空</b><span>返回上一级选择其它目录</span></div>`;
+
+    const detail = $('#remoteDetail');
+    if (mode === 'download') {
+      const hasFile = selItems.some(it => it.type !== 'folder');
+      const listHtml = selItems.length ? selItems.map(it => `
+        <div class="selrow">
+          ${icon(it.type === 'folder' ? 'i-folder' : 'i-file', 'ico-sm')}
+          <span class="sname">${esc(it.name)}</span>
+          <span class="ssize">${it.type === 'folder' ? '文件夹' : fmtSize(it.size)}</span>
+          <button class="sremove" data-act="remote-remove" data-path="${esc(it.fullPath)}" aria-label="移除">${icon('i-close')}</button>
+        </div>`).join('') : `<div class="empty-sel">${icon('i-check')}<span>勾选文件或文件夹加入下载列表<br>可多选，跨文件夹保留</span></div>`;
+      detail.innerHTML = `
+        <div><div class="detail-k">已选项目</div><div class="detail-title">${selItems.length} 项</div>
+        <div class="detail-sub">${hasFile ? '共 ' + fmtSize(sumSize(selItems)) + ' · ' : ''}下一步选择保存位置</div></div>
+        <div class="selist">${listHtml}</div>`;
+    } else {
+      const listHtml = pendingItems.length ? pendingItems.map(it => `
+        <div class="selrow">
+          ${icon(it.type === 'folder' ? 'i-folder' : 'i-file', 'ico-sm')}
+          <span class="sname">${esc(it.name)}</span>
+          <span class="ssize">${it.type === 'folder' ? '文件夹' : fmtSize(it.size)}</span>
+        </div>`).join('') : `<div class="empty-sel">${icon('i-upload')}<span>没有待上传文件<br>返回上一步重新选择</span></div>`;
+      detail.innerHTML = `
+        <div><div class="detail-k">上传到</div><div class="detail-title">${esc(state.remotePath)}</div>
+        <div class="detail-sub">此文件夹将接收 ${pendingItems.length} 项本机选择</div></div>
+        <div class="detail-path">${esc(state.remotePath)}</div>
+        <div class="detail-k">待上传内容 · ${fmtSize(sumSize(pendingItems))}</div>
+        <div class="selist">${listHtml}</div>`;
+    }
+
+    const primaryText = mode === 'download'
+      ? `下一步：选择保存位置${selItems.length ? ' (' + selItems.length + ')' : ''}`
+      : `上传到此文件夹${pendingItems.length ? ' (' + pendingItems.length + ')' : ''}`;
+    const primaryDisabled = mode === 'download' ? selItems.length === 0 : pendingItems.length === 0;
+    $('#remoteBar').innerHTML = `
+      <button class="btn ghost" data-act="${mode === 'download' ? 'go-home' : 'flow-left'}">${mode === 'download' ? '取消' : '上一步：重新选择文件'}</button>
+      <span class="hint">B 确认 · A 返回 · Y 多选</span>
+      <div class="actions">
+        <button class="btn primary" data-act="remote-next" ${primaryDisabled ? 'disabled' : ''}>${primaryText}</button>
+      </div>`;
+  }
+
+  /* ---------------- local browser ---------------- */
+  function renderLocal() {
+    const mode = state.view === 'upload1' ? 'upload' : 'download-target';
+    const vol = volumeForPath(state.localPath);
+    $('#localTitle').textContent = mode === 'upload' ? '从本地上传' : '从远程下载';
+    $('#localSub').textContent = vol.label + ' · 已授权所有文件访问';
+    $('#localSteps').innerHTML = mode === 'upload'
+      ? `<span class="step-pill active"><b>1</b>选择本机文件</span><span class="step-line"></span><span class="step-pill"><b>2</b>选择电脑目录</span>`
+      : `<span class="step-pill done"><b>✓</b>选择远程文件</span><span class="step-line"></span><span class="step-pill active"><b>2</b>选择保存位置</span>`;
+
+    $('#localRail').innerHTML = VOLUMES.map(v => `
+      <button class="loc ${v.id === vol.id ? 'active' : ''}" data-act="local-vol" data-vol="${v.id}">
+        ${icon(v.icon)}<span class="ltx"><b>${v.label}</b><span>${v.detail}</span></span>
+      </button>`).join('');
+    const entries = LOCAL_FS[state.localPath] || [];
+    const selItems = selectedLocalItems();
+    const pendingItems = state.pending && state.pending.kind === 'download' ? state.pending.items : [];
+    const count = mode === 'upload' ? selItems.length : pendingItems.length;
+    const size = mode === 'upload' ? sumSize(selItems) : sumSize(pendingItems);
+    $('#localRailFoot').innerHTML = `<div class="k">${mode === 'upload' ? '已选项目' : '待下载'}</div>
+      <div class="v"><b>${count}</b> 项${count ? ' · ' + fmtSize(size) : ''}</div>`;
+
+    const parent = state.localPath === vol.path ? null : parentLocal(state.localPath);
+    const upDisabled = !parent || !(parent === vol.path || parent.startsWith(vol.path + '/'));
+    $('#localPathbar').innerHTML = `
+      <button class="pbtn" data-act="local-up" ${upDisabled ? 'disabled' : ''} aria-label="上一级">${icon('i-up')}</button>
+      <div class="ptext">${icon('i-folder')}<span>${esc(state.localPath)}</span></div>
+      <button class="pbtn" data-act="local-refresh" aria-label="刷新">${icon('i-refresh')}</button>`;
+    const note = $('#localTargetNote');
+    note.classList.toggle('hidden', mode !== 'download-target');
+    if (mode === 'download-target') {
+      note.innerHTML = `${icon('i-download', 'ico-sm')} 当前文件夹将保存 ${pendingItems.length} 项 · 点击文件夹可继续进入`;
+    }
+
+    $('#localRows').innerHTML = entries.map(e => {
+      const full = joinLocal(state.localPath, e.name);
+      const selected = mode === 'upload' && state.localSelected.has(full);
+      const disabled = mode === 'download-target' && e.type === 'file';
+      const trail = `${e.type === 'dir' ? `<span class="rowenter">${icon('i-chev')}</span>` : ''}` +
+        (mode === 'upload'
+          ? `<span class="check ${selected ? 'on' : ''}" data-act="local-check" data-name="${esc(e.name)}" aria-label="选择 ${esc(e.name)}">${icon('i-check')}</span>`
+          : '');
+      return `<button class="row ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}" data-act="local-row" data-name="${esc(e.name)}">
+        <span class="rname">
+          <span class="ficon ${e.type === 'dir' ? 'dir' : ''}">${icon(e.type === 'dir' ? 'i-folder' : 'i-file')}</span>
+          <span class="ftext"><b>${esc(e.name)}</b><span>${e.type === 'dir' ? '文件夹 · 点名称进入，勾选整夹上传' : esc(e.ext || '文件')}</span></span>
+        </span>
+        <span class="fsize">${e.type === 'dir' ? '—' : fmtSize(e.size)}</span>
+        <span class="ftime">${e.mtime}</span>
+        <span class="ftrail">${trail}</span>
+      </button>`;
+    }).join('') || `<div class="empty-card">${icon('i-folder', 'ico-lg')}<b>此文件夹为空</b><span>返回上一级选择其它目录</span></div>`;
+
+    const detail = $('#localDetail');
+    if (mode === 'upload') {
+      const hasFile = selItems.some(it => it.type !== 'folder');
+      const listHtml = selItems.length ? selItems.map(it => `
+        <div class="selrow">
+          ${icon(it.type === 'folder' ? 'i-folder' : 'i-file', 'ico-sm')}
+          <span class="sname">${esc(it.name)}</span>
+          <span class="ssize">${it.type === 'folder' ? '文件夹' : fmtSize(it.size)}</span>
+          <button class="sremove" data-act="local-remove" data-path="${esc(it.fullPath)}" aria-label="移除">${icon('i-close')}</button>
+        </div>`).join('') : `<div class="empty-sel">${icon('i-check')}<span>勾选文件或文件夹加入上传列表<br>可多选，跨文件夹保留</span></div>`;
+      detail.innerHTML = `
+        <div><div class="detail-k">已选项目</div><div class="detail-title">${selItems.length} 项</div>
+        <div class="detail-sub">${hasFile ? '共 ' + fmtSize(sumSize(selItems)) + ' · ' : ''}下一步选择电脑目录</div></div>
+        <div class="selist">${listHtml}</div>`;
+    } else {
+      const listHtml = pendingItems.length ? pendingItems.map(it => `
+        <div class="selrow">
+          ${icon(it.type === 'folder' ? 'i-folder' : 'i-file', 'ico-sm')}
+          <span class="sname">${esc(it.name)}</span>
+          <span class="ssize">${it.type === 'folder' ? '文件夹' : fmtSize(it.size)}</span>
+        </div>`).join('') : `<div class="empty-sel">${icon('i-download')}<span>没有待下载文件<br>返回上一步重新选择</span></div>`;
+      detail.innerHTML = `
+        <div><div class="detail-k">保存位置</div><div class="detail-title">${esc(leaf(state.localPath))}</div>
+        <div class="detail-sub">${esc(vol.label)} · ${pendingItems.length} 项待下载</div></div>
+        <div class="detail-path">${esc(state.localPath)}</div>
+        <div class="detail-k">将从远程下载 · ${fmtSize(sumSize(pendingItems))}</div>
+        <div class="selist">${listHtml}</div>`;
+    }
+
+    const primaryText = mode === 'upload'
+      ? `下一步：选择电脑目录${selItems.length ? ' (' + selItems.length + ')' : ''}`
+      : `下载到此处${pendingItems.length ? ' (' + pendingItems.length + ')' : ''}`;
+    const primaryDisabled = mode === 'upload' ? selItems.length === 0 : pendingItems.length === 0;
+    $('#localBar').innerHTML = `
+      <button class="btn ghost" data-act="${mode === 'upload' ? 'go-home' : 'flow-left'}">${mode === 'upload' ? '取消' : '上一步：重新选择文件'}</button>
+      <span class="hint">B 确认 · A 返回 · Y 多选</span>
+      <div class="actions">
+        <button class="btn primary" data-act="local-next" ${primaryDisabled ? 'disabled' : ''}>${primaryText}</button>
+      </div>`;
+  }
+
+  /* ---------------- top screen ---------------- */
+  function renderTop() {
+    const active = state.queue.find(q => q.status === 'active');
+    const waiting = state.queue.filter(q => q.status === 'waiting').length;
+    const pending = state.pending;
+    const pendingItems = pending ? pending.items : [];
+    const pendingSize = sumSize(pendingItems);
+    let eyebrow = '文件传输', title = '文件传输', sub = '从上屏查看流程与进度，在下屏选择操作';
+    let cards = '', chips = '', art = 'i-download';
+
+    const progressCard = (label, name, target, progress) => `
+      <div class="top-card">
+        <div class="tk"><span>${label}</span><span>${Math.round(progress * 100)}%</span></div>
+        <div class="tv">${esc(name)}<span class="mono">${Math.round(progress * 100)}%</span></div>
+        <div class="tpath">${esc(target)}</div>
+        <div class="top-bar"><i style="width:${Math.round(progress * 100)}%"></i></div>
+      </div>`;
+
+    if (state.view === 'home') {
+      cards = `<div class="top-card">
+        <div class="tk"><span>开始</span><span>下屏操作</span></div>
+        <div class="top-feature"><span class="fico">${icon('i-queue', 'ico-sm')}</span>传输队列 / 历史 · 多任务顺序执行</div>
+        <div class="top-feature"><span class="fico">${icon('i-download', 'ico-sm')}</span>从远程下载 · 远程选文件 → 本机选位置</div>
+        <div class="top-feature"><span class="fico">${icon('i-upload', 'ico-sm')}</span>从本地上传 · 本机选文件 → 远程选目录</div>
+      </div>`;
+      if (active) {
+        cards += progressCard((active.kind === 'upload' ? '上传中' : '下载中') + ' · 当前任务', active.name, (active.kind === 'upload' ? '上传到 ' : '保存到 ') + active.targetLabel, active.progress);
+      }
+      chips = `<span class="top-chip">队列 <b>${state.queue.length}</b></span><span class="top-chip">历史 <b>${state.history.length}</b></span>`;
+    } else if (state.view === 'queue') {
+      if (state.queueTab === 'history') {
+        const completed = state.history.filter(h => h.status === 'completed').length;
+        const failed = state.history.filter(h => h.status === 'failed' || h.status === 'canceled').length;
+        eyebrow = 'FILE TRANSFER'; title = '最近传输'; sub = '完成、失败与取消的任务记录在下屏查看';
+        cards = `<div class="top-card"><div class="tk"><span>历史记录</span><span>最近 ${state.history.length} 条</span></div>
+          <div class="top-feature"><span class="fico">${icon('i-check', 'ico-sm')}</span>已完成 · ${completed}</div>
+          <div class="top-feature"><span class="fico">${icon('i-warn', 'ico-sm')}</span>失败 / 取消 · ${failed}</div>
+        </div>`;
+        art = 'i-history';
+      } else if (active) {
+        eyebrow = 'FILE TRANSFER · QUEUE'; title = '正在传输'; sub = '下屏管理队列、取消任务或查看历史';
+        cards = progressCard(active.kind === 'upload' ? '上传中' : '下载中', active.name, (active.kind === 'upload' ? '上传到 ' : '保存到 ') + active.targetLabel, active.progress);
+        cards += `<div class="top-card"><div class="tk"><span>队列</span><span>${state.queue.length} 项</span></div>
+          <div class="top-feature"><span class="fico">${icon('i-clock', 'ico-sm')}</span>等待中 · ${waiting} 项</div></div>`;
+        art = 'i-queue';
+      } else {
+        eyebrow = 'FILE TRANSFER · QUEUE'; title = '队列为空'; sub = '下屏从远程下载或本地上传开始新的任务';
+        art = 'i-queue';
+      }
+      chips = `<span class="top-chip">队列 <b>${state.queue.length}</b></span><span class="top-chip">历史 <b>${state.history.length}</b></span>`;
+    } else if (state.view === 'download1') {
+      const sel = selectedRemoteItems();
+      eyebrow = '从远程下载 · 步骤 1 / 2'; title = '选择远程文件'; sub = '当前目录 ' + state.remotePath;
+      cards = `<div class="top-card"><div class="tk"><span>已选文件</span><span>${sel.length} 项</span></div>
+        <div class="tv">${sel.length ? fmtSize(sumSize(sel)) : '尚未选择'}</div>
+        <div class="tpath">下一步：在下屏选择本机保存位置</div></div>`;
+      art = 'i-download';
+    } else if (state.view === 'download2') {
+      const vol = volumeForPath(state.localPath);
+      eyebrow = '从远程下载 · 步骤 2 / 2'; title = '选择保存位置'; sub = vol.label + ' · ' + state.localPath;
+      cards = `<div class="top-card"><div class="tk"><span>待下载</span><span>${pendingItems.length} 项 · ${fmtSize(pendingSize)}</span></div>
+        <div class="tpath">${esc(state.localPath)}</div>
+        <div class="tpath">确认后将在下屏加入传输队列</div></div>`;
+      art = 'i-folder';
+    } else if (state.view === 'upload1') {
+      const sel = selectedLocalItems();
+      const vol = volumeForPath(state.localPath);
+      eyebrow = '从本地上传 · 步骤 1 / 2'; title = '选择本机文件'; sub = vol.label + ' · ' + state.localPath;
+      cards = `<div class="top-card"><div class="tk"><span>已选文件</span><span>${sel.length} 项</span></div>
+        <div class="tv">${sel.length ? fmtSize(sumSize(sel)) : '尚未选择'}</div>
+        <div class="tpath">下一步：在下屏选择电脑目标目录</div></div>`;
+      art = 'i-upload';
+    } else if (state.view === 'upload2') {
+      eyebrow = '从本地上传 · 步骤 2 / 2'; title = '选择电脑目录'; sub = '目标目录 ' + state.remotePath;
+      cards = `<div class="top-card"><div class="tk"><span>待上传</span><span>${pendingItems.length} 项 · ${fmtSize(pendingSize)}</span></div>
+        <div class="tpath">${esc(state.remotePath)}</div>
+        <div class="tpath">确认后将在下屏加入传输队列</div></div>`;
+      art = 'i-upload';
+    }
+
+    $('#topEyebrow').textContent = eyebrow;
+    $('#topTitle').textContent = title;
+    $('#topSub').textContent = sub;
+    $('#topCards').innerHTML = cards;
+    $('#topChips').innerHTML = chips;
+    $('#topArtIcon').setAttribute('href', '#' + art);
+  }
+
+  /* ---------------- actions ---------------- */
+  function toggleMapSelection(map, item) {
+    if (map.has(item.fullPath)) map.delete(item.fullPath);
+    else map.set(item.fullPath, item);
+  }
+
+  function remoteEntry(name) {
+    const e = (REMOTE_FS[state.remotePath] || []).find(x => x.name === name);
+    if (!e) return null;
+    return {...e, fullPath: joinWin(state.remotePath, name)};
+  }
+  function localEntry(name) {
+    const e = (LOCAL_FS[state.localPath] || []).find(x => x.name === name);
+    if (!e) return null;
+    return {...e, fullPath: joinLocal(state.localPath, name)};
+  }
+
+  function startPending(kind, items) {
+    state.pending = {kind, items};
+    setView(kind === 'download' ? 'download2' : 'upload2');
+  }
+
+  function taskFromPending(item, kind) {
+    if (kind === 'download') {
+      const target = joinLocal(state.localPath, item.name);
+      const vol = volumeForPath(state.localPath);
+      const rel = state.localPath === vol.path ? vol.label : vol.label + ' / ' + state.localPath.slice(vol.path.length + 1);
+      return {id: nextTaskId++, name: item.name, kind, type: item.type, target, targetLabel: rel, progress: 0, total: item.size || 0, speed: '4.2 MB/s', status: 'waiting'};
+    }
+    const target = joinWin(state.remotePath, item.name);
+    return {id: nextTaskId++, name: item.name, kind, type: item.type, target, targetLabel: state.remotePath, progress: 0, total: item.size || 0, speed: '3.6 MB/s', status: 'waiting'};
+  }
+
+  function enqueuePending() {
+    if (!state.pending || !state.pending.items.length) return;
+    const kind = state.pending.kind;
+    const hadActive = state.queue.some(q => q.status === 'active');
+    const tasks = state.pending.items.map(it => taskFromPending(it, kind));
+    if (!hadActive && tasks.length) tasks[0].status = 'active';
+    state.queue.push(...tasks);
+    state.pending = null;
+    if (kind === 'download') state.remoteSelected.clear();
+    else state.localSelected.clear();
+    state.queueTab = 'queue';
+    setView('queue');
+    say('已加入队列 · ' + tasks.length + ' 项');
+  }
+
+  function removeQueueItem(id) {
+    const i = state.queue.findIndex(q => q.id === id);
+    if (i < 0) return;
+    const item = state.queue[i];
+    const wasActive = item.status === 'active';
+    state.queue.splice(i, 1);
+    state.history.unshift({
+      id: nextTaskId++, name: item.name, kind: item.kind, type: item.type,
+      target: item.target, targetLabel: item.targetLabel, size: item.total || 0,
+      status: 'canceled', time: '刚刚',
+    });
+    if (wasActive) {
+      const next = state.queue.find(q => q.status === 'waiting');
+      if (next) next.status = 'active';
+    }
+    render();
+    say('已取消 ' + item.name);
+  }
+
+  function promoteNext() {
+    if (state.queue.some(q => q.status === 'active')) return;
+    const next = state.queue.find(q => q.status === 'waiting');
+    if (next) { next.status = 'active'; next.progress = 0; }
+  }
+
+  function handleAction(act, el) {
+    switch (act) {
+      case 'go-home': setView('home'); break;
+      case 'go-queue': state.queueTab = 'queue'; setView('queue'); break;
+      case 'go-download1': setView('download1'); break;
+      case 'go-upload1': setView('upload1'); break;
+      case 'flow-back':
+        if (state.view === 'download1' || state.view === 'upload1') setView('home');
+        else if (state.view === 'download2') setView('download1');
+        else if (state.view === 'upload2') setView('upload1');
+        break;
+      case 'flow-left':
+        if (state.view === 'upload2') setView('upload1');
+        else if (state.view === 'download2') setView('download1');
+        break;
+      case 'remote-drive': {
+        const d = DRIVES.find(x => x.id === el.dataset.drive);
+        if (d) { state.remotePath = d.path; renderRemote(); }
+        break;
+      }
+      case 'remote-up': {
+        const p = parentWin(state.remotePath);
+        if (p) { state.remotePath = p; renderRemote(); }
+        break;
+      }
+      case 'remote-refresh': renderRemote(); say('已刷新目录'); break;
+      case 'remote-path-tip': say('跳转路径：在 Compose 中打开路径输入弹层'); break;
+      case 'remote-check': {
+        const e = remoteEntry(el.dataset.name);
+        if (!e || state.view !== 'download1') break;
+        toggleMapSelection(state.remoteSelected, e);
+        renderRemote();
+        break;
+      }
+      case 'remote-row': {
+        const e = remoteEntry(el.dataset.name);
+        if (!e) break;
+        if (e.type === 'dir') { state.remotePath = e.fullPath; renderRemote(); }
+        else if (state.view === 'download1') {
+          toggleMapSelection(state.remoteSelected, e);
+          renderRemote();
+        } else {
+          say('文件不可作为目标，请进入文件夹');
+        }
+        break;
+      }
+      case 'remote-remove':
+        state.remoteSelected.delete(el.dataset.path);
+        renderRemote();
+        break;
+      case 'remote-next':
+        if (state.view === 'download1') {
+          const items = selectedRemoteItems();
+          if (!items.length) return;
+          startPending('download', items);
+        } else if (state.view === 'upload2') {
+          if (!state.pending || !state.pending.items.length) return;
+          enqueuePending();
+        }
+        break;
+      case 'local-vol': {
+        const v = volumeById(el.dataset.vol);
+        state.localPath = v.path;
+        renderLocal();
+        break;
+      }
+      case 'local-up': {
+        const v = volumeForPath(state.localPath);
+        const p = parentLocal(state.localPath);
+        if (p && (p === v.path || p.startsWith(v.path + '/'))) { state.localPath = p; renderLocal(); }
+        break;
+      }
+      case 'local-refresh': renderLocal(); say('已刷新目录'); break;
+      case 'local-check': {
+        const e = localEntry(el.dataset.name);
+        if (!e || state.view !== 'upload1') break;
+        toggleMapSelection(state.localSelected, e);
+        renderLocal();
+        break;
+      }
+      case 'local-row': {
+        const e = localEntry(el.dataset.name);
+        if (!e) break;
+        if (e.type === 'dir') { state.localPath = e.fullPath; renderLocal(); }
+        else if (state.view === 'upload1') {
+          toggleMapSelection(state.localSelected, e);
+          renderLocal();
+        } else {
+          say('请选择保存文件夹');
+        }
+        break;
+      }
+      case 'local-remove':
+        state.localSelected.delete(el.dataset.path);
+        renderLocal();
+        break;
+      case 'local-next':
+        if (state.view === 'upload1') {
+          const items = selectedLocalItems();
+          if (!items.length) return;
+          startPending('upload', items);
+        } else if (state.view === 'download2') {
+          if (!state.pending || !state.pending.items.length) return;
+          enqueuePending();
+        }
+        break;
+      case 'cancel-queue': removeQueueItem(Number(el.dataset.id)); break;
+      case 'hist-open': say('使用系统应用打开下载文件'); break;
+      case 'hist-retry': {
+        const id = Number(el.dataset.id);
+        const i = state.history.findIndex(h => h.id === id);
+        if (i < 0) break;
+        const h = state.history[i];
+        state.history.splice(i, 1);
+        const task = {id: nextTaskId++, name: h.name, kind: h.kind, type: h.type || 'file', target: h.target, targetLabel: h.targetLabel, progress: 0, total: h.size || 0, speed: '4.0 MB/s', status: 'waiting'};
+        if (!state.queue.some(q => q.status === 'active')) task.status = 'active';
+        state.queue.push(task);
+        state.queueTab = 'queue';
+        render();
+        say('已重新加入队列');
+        break;
+      }
+      case 'hist-delete': {
+        const id = Number(el.dataset.id);
+        state.history = state.history.filter(h => h.id !== id);
+        render();
+        say('已删除记录');
+        break;
+      }
+      case 'clear-history':
+        state.history = [];
+        render();
+        say('已清空历史');
+        break;
+    }
+  }
+
+  document.getElementById('bottomScreen').addEventListener('click', e => {
+    const tab = e.target.closest('#queueTabs button');
+    if (tab) { state.queueTab = tab.dataset.qtab; render(); return; }
+    const hf = e.target.closest('[data-hf]');
+    if (hf) { state.histFilter = hf.dataset.hf; renderQueue(); return; }
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    handleAction(el.dataset.act, el);
+  });
+
+  $('#protoBottom').addEventListener('click', () => { state.top = false; render(); });
+  $('#protoTop').addEventListener('click', () => { state.top = true; render(); });
+  $('#protoReset').addEventListener('click', () => { location.href = location.pathname; });
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('view')) state.view = params.get('view');
+  if (params.get('tab')) state.queueTab = params.get('tab');
+  if (params.get('top') === '1') state.top = true;
+  if (params.get('clean') === '1') document.body.classList.add('clean');
+
+  // Slow live progress so the queue demo feels alive.
+  setInterval(() => {
+    const active = state.queue.find(q => q.status === 'active');
+    if (!active) return;
+    active.progress = Math.min(1, (active.progress || 0) + 0.004);
+    if (active.progress >= 1) {
+      state.queue = state.queue.filter(q => q.id !== active.id);
+      state.history.unshift({
+        id: nextTaskId++, name: active.name, kind: active.kind, type: active.type,
+        target: active.target, targetLabel: active.targetLabel, size: active.total || 0,
+        status: 'completed', time: '刚刚',
+      });
+      promoteNext();
+      say(active.name + ' 传输完成');
+    }
+    if (state.view === 'home') renderHome();
+    else if (state.view === 'queue' && state.queueTab === 'queue') renderQueue();
+    if (state.top) renderTop();
+  }, 900);
+
+  render();
+})();
+</script>
+</body>
+</html>

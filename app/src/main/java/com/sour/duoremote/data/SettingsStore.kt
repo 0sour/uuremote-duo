@@ -40,6 +40,10 @@ data class DuoSettings(
     val viewOnly: Boolean = false,
     val hapticFeedback: Boolean = true,
     val soundFeedback: Boolean = false,
+    /** Keep both panels awake while a remote video track is active. */
+    val keepScreenOn: Boolean = true,
+    /** Three-finger tap on the touchpad opens the on-screen keyboard. */
+    val threeFingerKeyboard: Boolean = true,
     val touchpadSensitivity: Float = 1.0f,
     val directTouch: Boolean = false,
     val theme: String = "dark",
@@ -47,15 +51,24 @@ data class DuoSettings(
     val diagnostics: Boolean = false,
     /** Enter Android picture-in-picture when a single-screen stream is backgrounded. */
     val pipOnBackground: Boolean = true,
-    /** 0 = follow system; otherwise 20..100 percent applied to both panels. */
-    val screenBrightness: Int = 0,
     /** Home/device-manager ordering: online / name / recent. */
     val deviceSort: String = "online",
     /** Comma-separated recent device ids, newest first. */
     val recentDeviceIds: String = "",
-    /** Persisted SAF tree URI for the optional, one-time local folder grant. */
-    val localTreeUri: String = "",
+    /** Super screen defaults: follow / 1920x1080 / 2560x1440 / 3840x2160. */
+    val superScreenResolution: String = "follow",
+    val superScreenScale: Int = 100,
+    /** Remote screen display orientation: auto / landscape / portrait. */
+    val screenOrientation: String = "auto",
 )
+
+/** Local video rotation in degrees; "auto"/"0" = 0, legacy "portrait" = 90. */
+fun localVideoRotation(value: String): Int = when (value) {
+    "90", "portrait" -> 90
+    "180" -> 180
+    "270" -> 270
+    else -> 0
+}
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "duo_settings")
 
@@ -77,8 +90,10 @@ class SettingsStore(private val context: Context) {
                 audio = prefs[KEY_AUDIO] ?: true,
                 autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
                 gamepadStyle = prefs[KEY_GAMEPAD_STYLE].toGamepadStyle(),
-                gamepadPassthrough = prefs[KEY_GAMEPAD_PASSTHROUGH] ?: true,
-                gamepadEmulation = prefs[KEY_GAMEPAD_EMULATION] ?: "off",
+                // Streaming always uses direct gamepad passthrough; old local-operation
+                // and emulation values are ignored so a stale preference cannot dead-lock input.
+                gamepadPassthrough = true,
+                gamepadEmulation = "off",
                 vibration = prefs[KEY_VIBRATION] ?: true,
                 gamepadDeadzone = prefs[KEY_GAMEPAD_DEADZONE] ?: 0.16f,
                 invertLeftY = prefs[KEY_INVERT_LEFT_Y] ?: false,
@@ -87,16 +102,19 @@ class SettingsStore(private val context: Context) {
                 viewOnly = prefs[KEY_VIEW_ONLY] ?: false,
                 hapticFeedback = prefs[KEY_HAPTIC] ?: true,
                 soundFeedback = prefs[KEY_SOUND] ?: false,
+                keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: true,
+                threeFingerKeyboard = prefs[KEY_THREE_FINGER] ?: true,
                 touchpadSensitivity = prefs[KEY_TOUCHPAD_SENSITIVITY] ?: 1.0f,
                 directTouch = prefs[KEY_DIRECT_TOUCH] ?: false,
                 theme = prefs[KEY_THEME] ?: "dark",
                 focusRingStyle = prefs[KEY_FOCUS_RING] ?: "white",
                 diagnostics = prefs[KEY_DIAGNOSTICS] ?: false,
                 pipOnBackground = prefs[KEY_PIP_ON_BACKGROUND] ?: true,
-                screenBrightness = (prefs[KEY_SCREEN_BRIGHTNESS] ?: 0).coerceIn(0, 100),
                 deviceSort = prefs[KEY_DEVICE_SORT] ?: "online",
                 recentDeviceIds = prefs[KEY_RECENT_DEVICE_IDS].orEmpty(),
-                localTreeUri = prefs[KEY_LOCAL_TREE_URI].orEmpty(),
+                superScreenResolution = prefs[KEY_SUPER_RESOLUTION] ?: "follow",
+                superScreenScale = prefs[KEY_SUPER_SCALE] ?: 100,
+                screenOrientation = prefs[KEY_SCREEN_ORIENTATION] ?: "auto",
             )
         }
 
@@ -112,8 +130,8 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_AUDIO] = settings.audio
             prefs[KEY_AUTO_RECONNECT] = settings.autoReconnect
             prefs[KEY_GAMEPAD_STYLE] = settings.gamepadStyle.name
-            prefs[KEY_GAMEPAD_PASSTHROUGH] = settings.gamepadPassthrough
-            prefs[KEY_GAMEPAD_EMULATION] = settings.gamepadEmulation
+            prefs[KEY_GAMEPAD_PASSTHROUGH] = true
+            prefs[KEY_GAMEPAD_EMULATION] = "off"
             prefs[KEY_VIBRATION] = settings.vibration
             prefs[KEY_GAMEPAD_DEADZONE] = settings.gamepadDeadzone.coerceIn(0f, 0.9f)
             prefs[KEY_INVERT_LEFT_Y] = settings.invertLeftY
@@ -122,16 +140,19 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_VIEW_ONLY] = settings.viewOnly
             prefs[KEY_HAPTIC] = settings.hapticFeedback
             prefs[KEY_SOUND] = settings.soundFeedback
+            prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOn
+            prefs[KEY_THREE_FINGER] = settings.threeFingerKeyboard
             prefs[KEY_TOUCHPAD_SENSITIVITY] = settings.touchpadSensitivity.coerceIn(0.4f, 2.5f)
             prefs[KEY_DIRECT_TOUCH] = settings.directTouch
             prefs[KEY_THEME] = settings.theme
             prefs[KEY_FOCUS_RING] = settings.focusRingStyle
             prefs[KEY_DIAGNOSTICS] = settings.diagnostics
             prefs[KEY_PIP_ON_BACKGROUND] = settings.pipOnBackground
-            prefs[KEY_SCREEN_BRIGHTNESS] = settings.screenBrightness.coerceIn(0, 100)
             prefs[KEY_DEVICE_SORT] = settings.deviceSort
             prefs[KEY_RECENT_DEVICE_IDS] = settings.recentDeviceIds
-            prefs[KEY_LOCAL_TREE_URI] = settings.localTreeUri
+            prefs[KEY_SUPER_RESOLUTION] = settings.superScreenResolution
+            prefs[KEY_SUPER_SCALE] = settings.superScreenScale
+            prefs[KEY_SCREEN_ORIENTATION] = settings.screenOrientation
         }
     }
 
@@ -202,15 +223,18 @@ class SettingsStore(private val context: Context) {
         val KEY_VIEW_ONLY = booleanPreferencesKey("view_only")
         val KEY_HAPTIC = booleanPreferencesKey("haptic_feedback")
         val KEY_SOUND = booleanPreferencesKey("sound_feedback")
+        val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val KEY_THREE_FINGER = booleanPreferencesKey("three_finger_keyboard")
         val KEY_TOUCHPAD_SENSITIVITY = floatPreferencesKey("touchpad_sensitivity")
         val KEY_DIRECT_TOUCH = booleanPreferencesKey("direct_touch")
         val KEY_THEME = stringPreferencesKey("theme")
         val KEY_FOCUS_RING = stringPreferencesKey("focus_ring")
         val KEY_DIAGNOSTICS = booleanPreferencesKey("diagnostics")
         val KEY_PIP_ON_BACKGROUND = booleanPreferencesKey("pip_on_background")
-        val KEY_SCREEN_BRIGHTNESS = intPreferencesKey("screen_brightness")
         val KEY_DEVICE_SORT = stringPreferencesKey("device_sort")
         val KEY_RECENT_DEVICE_IDS = stringPreferencesKey("recent_device_ids")
-        val KEY_LOCAL_TREE_URI = stringPreferencesKey("local_tree_uri")
+        val KEY_SUPER_RESOLUTION = stringPreferencesKey("super_screen_resolution")
+        val KEY_SUPER_SCALE = intPreferencesKey("super_screen_scale")
+        val KEY_SCREEN_ORIENTATION = stringPreferencesKey("screen_orientation")
     }
 }

@@ -1,218 +1,535 @@
 package com.sour.duoremote.ui.streaming
 
-import androidx.compose.animation.animateColorAsState
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mouse
-import androidx.compose.material.icons.outlined.OpenWith
-import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material.icons.outlined.VolumeOff
-import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
+import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.SystemClock
+import com.sour.duoremote.BuildConfig
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
+import com.sour.duoremote.session.OpsTrace
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.components.feedbackAction
-import com.sour.duoremote.ui.components.gamepadFocusRing
-import com.sour.duoremote.ui.luma.LumaMotion
+import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
-import com.sour.duoremote.ui.theme.DuoColors
 import com.sour.duoremote.ui.theme.DuoMonoStyle
-import com.sour.duoremote.ui.theme.DuoRadius
-import com.sour.duoremote.ui.theme.LocalDuoColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val TopBarHeight = 48.dp
+private val TabBarHeight = 46.dp
+private val MainPadding = 10.dp
+private val PageGap = 7.dp
+
+/** Full bottom-screen toolkit, matching 原型/串流页/串流页-v2.html at 1 HTML px = 0.5 dp. */
+@Composable
+fun StreamToolkit(
+    title: String,
+    status: String?,
+    stats: StreamStats,
+    ui: StreamingUiState,
+    settings: DuoSettings,
+    member: MemberState,
+    session: SessionController,
+    streamChip: String,
+    showScreenInput: Boolean,
+    onOpenFiles: () -> Unit,
+    onUpdateSettings: (DuoSettings) -> Unit,
+    onDisconnect: () -> Unit,
+    onReconnect: () -> Unit,
+    onCopyDiagnostics: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val settingsState = remember { StreamSettingsState(BuildConfig.VERSION_NAME) }
+    var helpOpen by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<ConfirmRequest?>(null) }
+    var picker by remember { mutableStateOf<PickerRequest?>(null) }
+    var toastText by remember { mutableStateOf<String?>(null) }
+    var toastId by remember { mutableIntStateOf(0) }
+
+    fun say(text: String) {
+        toastText = text
+        toastId += 1
+        val id = toastId
+        scope.launch {
+            delay(1600)
+            if (toastId == id) toastText = null
+        }
+    }
+
+    fun askConfirm(
+        titleText: String,
+        text: String,
+        okLabel: String,
+        danger: Boolean,
+        action: () -> Unit,
+    ) {
+        confirm = ConfirmRequest(titleText, text, okLabel, danger, action)
+    }
+
+    fun openSettings() {
+        ui.localMenu = false
+        ui.streamSettingsOpen = true
+        ui.streamSettingsCategory = null
+        settingsState.syncFrom(ui, settings, member)
+    }
+
+    fun requestDisconnect() {
+        ui.localMenu = false
+        ui.streamSettingsOpen = false
+        askConfirm(
+            "断开串流？",
+            "当前会话将结束，输入会立即释放，回到设备页。",
+            "断开",
+            true,
+            onDisconnect,
+        )
+    }
+
+    fun applyAndReconnect() {
+        ui.streamSettingsOpen = false
+        say("已应用设置，正在重连…")
+        onReconnect()
+    }
+
+    BackHandler {
+        when {
+            confirm != null -> confirm = null
+            ui.streamSettingsOpen -> ui.streamSettingsOpen = false
+            ui.superScreenOpen -> ui.superScreenOpen = false
+            ui.screenPanelOpen -> ui.screenPanelOpen = false
+            ui.localMenu -> ui.localMenu = false
+            else -> ui.localMenu = true
+        }
+    }
+
+    Box(modifier.fillMaxSize().background(LumaColors.Bg)) {
+        Column(Modifier.fillMaxSize()) {
+            ToolkitToolbar(
+                title = title,
+                status = status,
+                stats = stats,
+                streamChip = streamChip,
+                onMenu = { ui.localMenu = true },
+                onOpenDetails = {
+                    ui.selectTab(ToolTab.DETAILS)
+                    say("已打开串流详情")
+                },
+            )
+            ToolkitTabs(
+                tab = ui.tab,
+                onTab = {
+                    session.releaseAllKeys()
+                    session.releaseAllMouseButtons()
+                    ui.selectTab(it)
+                    say("切换到 ${it.label}")
+                },
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(MainPadding),
+            ) {
+                LumaTabTransition(
+                    index = ui.tab.ordinal,
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
+                    when (ToolTab.entries[index.coerceIn(0, ToolTab.entries.lastIndex)]) {
+                        ToolTab.TOUCHPAD -> TouchpadPanel(
+                            ui = ui,
+                            settings = settings,
+                            session = session,
+                            showScreenInput = showScreenInput,
+                            onScreenInput = {
+                                ui.selectScreenInput(it)
+                                ui.logEvent("上屏输入：${it.label}")
+                                say("上屏输入：${it.label}")
+                            },
+                            onOpenKeyboard = {
+                                ui.selectTab(ToolTab.INPUT)
+                                ui.kbMode = KbMode.CUSTOM
+                                say("已打开自制键盘")
+                            },
+                        )
+
+                        ToolTab.INPUT -> InputPanel(
+                            ui = ui,
+                            settings = settings,
+                            session = session,
+                            onModeChange = { mode ->
+                                ui.selectKbMode(mode)
+                                say(mode.label + if (mode == KbMode.CUSTOM) "：主方案" else "：备用")
+                            },
+                            say = ::say,
+                        )
+
+                        ToolTab.SHORTCUTS -> ShortcutsPage(
+                            ui = ui,
+                            session = session,
+                            say = ::say,
+                        )
+
+                        ToolTab.DETAILS -> DetailsPanel(
+                            ui = ui,
+                            stats = stats,
+                            deviceName = title,
+                            streamChip = streamChip,
+                            viewOnly = settings.viewOnly,
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = ui.localMenu || ui.streamSettingsOpen || ui.superScreenOpen || ui.screenPanelOpen,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(140)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        onClick = feedbackAction {
+                            when {
+                                ui.superScreenOpen -> ui.superScreenOpen = false
+                                ui.screenPanelOpen -> ui.screenPanelOpen = false
+                                ui.streamSettingsOpen -> ui.streamSettingsOpen = false
+                                else -> ui.localMenu = false
+                            }
+                        },
+                    ),
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.localMenu,
+            onBack = { ui.localMenu = false },
+        ) {
+            LocalMenuDrawer(
+                deviceName = title,
+                connected = status != null,
+                onClose = { ui.localMenu = false },
+                onSettings = ::openSettings,
+                onFiles = {
+                    if (settings.viewOnly) {
+                        say("仅观看模式不能使用文件传输")
+                    } else {
+                        ui.localMenu = false
+                        onOpenFiles()
+                    }
+                },
+                onCopyDiagnostics = {
+                    ui.localMenu = false
+                    onCopyDiagnostics()
+                },
+                onDisconnect = ::requestDisconnect,
+                superScreenActive = session.superScreenActive,
+                superScreenPending = session.superScreenPending,
+                onSuperScreen = {
+                    ui.localMenu = false
+                    ui.superScreenOpen = true
+                },
+                onScreens = {
+                    ui.localMenu = false
+                    ui.screenPanelOpen = true
+                },
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.screenPanelOpen,
+            onBack = { ui.screenPanelOpen = false },
+        ) {
+            ScreenPanel(
+                settings = settings,
+                session = session,
+                onUpdateSettings = onUpdateSettings,
+                onClose = { ui.screenPanelOpen = false },
+                say = ::say,
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.superScreenOpen,
+            onBack = { ui.superScreenOpen = false },
+        ) {
+            SuperScreenPanel(
+                settings = settings,
+                session = session,
+                onUpdateSettings = onUpdateSettings,
+                onClose = { ui.superScreenOpen = false },
+                say = ::say,
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.streamSettingsOpen,
+            onBack = {
+                if (settingsState.categoryId != null) {
+                    settingsState.categoryId = null
+                } else {
+                    ui.streamSettingsOpen = false
+                }
+            },
+        ) {
+            StreamSettingsDrawer(
+                state = settingsState,
+                ui = ui,
+                settings = settings,
+                member = member,
+                session = session,
+                deviceName = title,
+                onClose = { ui.streamSettingsOpen = false },
+                onBackToMenu = {
+                    ui.streamSettingsOpen = false
+                    ui.localMenu = true
+                },
+                onUpdateSettings = onUpdateSettings,
+                onHelp = {
+                    ui.streamSettingsOpen = false
+                    helpOpen = true
+                },
+                onResetConfirmed = {
+                    if (ui.dragLock) {
+                        ui.dragLock = false
+                        session.mouseButton(1, false)
+                    }
+                    val defaults = settings.copy(
+                        resolution = "1920x1080",
+                        fps = 60,
+                        quality = "hd",
+                        bitrateMbps = 0,
+                        videoScale = "fit",
+                        audio = true,
+                        vibration = true,
+                        gamepadStyle = com.sour.duoremote.ui.input.GamepadStyle.XBOX,
+                        gamepadDeadzone = 0.16f,
+                        clipboardSync = false,
+                        viewOnly = false,
+                        touchpadSensitivity = 1.0f,
+                        soundFeedback = false,
+                        keepScreenOn = true,
+                        threeFingerKeyboard = true,
+                        superScreenResolution = "follow",
+                        superScreenScale = 100,
+                        screenOrientation = "auto",
+                    )
+                    settingsState.reset()
+                    ui.muted = false
+                    session.setAudioPlayout(defaults.audio)
+                    ui.selectScreenInput(ScreenInputMode.OFF)
+                    ui.selectKbMode(KbMode.CUSTOM)
+                    settingsState.syncFrom(ui, defaults, member)
+                    onUpdateSettings(defaults)
+                    say("已恢复默认设置")
+                },
+                onApplyConfirmed = ::applyAndReconnect,
+                onConfirm = ::askConfirm,
+                onShowPicker = { picker = it },
+                say = ::say,
+            )
+        }
+
+        picker?.let { request ->
+            ValuePickerDialog(
+                request = request,
+                onDismiss = { picker = null },
+            )
+        }
+
+        confirm?.let { request ->
+            ConfirmDialog(
+                request = request,
+                onCancel = { confirm = null },
+                onConfirm = {
+                    confirm = null
+                    request.action()
+                },
+            )
+        }
+
+        if (helpOpen) {
+            HelpDialog(onClose = { helpOpen = false })
+        }
+
+        ToastHost(text = toastText)
+    }
+}
 
 @Composable
 fun ToolkitToolbar(
     title: String,
     status: String?,
     stats: StreamStats,
-    muted: Boolean,
-    gamepadPassthrough: Boolean,
-    onMenu: () -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleGamepad: () -> Unit,
-    onSettings: () -> Unit,
-    onDisconnect: () -> Unit,
-    onCollapse: (() -> Unit)? = null,
-    compact: Boolean = false,
-    diagnostics: Boolean = true,
     streamChip: String,
-    viewOnly: Boolean = false,
-    onOpenControlCenter: () -> Unit,
+    onMenu: () -> Unit,
+    onOpenDetails: () -> Unit,
 ) {
-    val colors = LocalDuoColors.current
     Row(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .padding(horizontal = 12.dp)
+            .height(TopBarHeight)
+            .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    colors.outline.copy(alpha = 0.55f),
-                    Offset(0f, size.height),
-                    Offset(size.width, size.height),
+                    LumaColors.Outline,
+                    Offset(0f, size.height - 1f),
+                    Offset(size.width, size.height - 1f),
                     1.dp.toPx(),
                 )
-            },
+            }
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(8.dp).background(if (status != null) colors.online else colors.warning, CircleShape))
-        Text(
-            title,
-            style = LumaType.titleM.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = feedbackAction(onMenu)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Menu,
+                contentDescription = "本地菜单",
+                tint = LumaColors.Secondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                "串流",
+                style = LumaType.titleL.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                color = LumaColors.Text,
+                maxLines = 1,
+            )
+            Text(
+                title,
+                style = LumaType.micro.copy(fontSize = 10.sp, letterSpacing = 0.8.sp, lineHeight = 13.sp),
+                color = LumaColors.Tertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val resolution = streamChip.substringBefore(" · ")
+        val rest = streamChip.removePrefix(resolution)
+        val chipText = buildAnnotatedString {
+            append(resolution)
+            addStyle(
+                SpanStyle(color = LumaColors.Text, fontWeight = FontWeight.SemiBold),
+                0,
+                resolution.length,
+            )
+            append(rest)
+            append(" · ")
+            append(latencyChip(stats))
+        }
         Row(
             Modifier
-                .height(22.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .border(1.dp, colors.outline, RoundedCornerShape(6.dp))
-                .clickable(onClick = onOpenControlCenter)
+                .height(30.dp)
+                .clip(RoundedCornerShape(50))
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(50))
+                .clickable(onClick = feedbackAction(onOpenDetails))
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            Box(
+                Modifier
+                    .size(5.dp)
+                    .background(
+                        if (status != null) LumaColors.Success else LumaColors.Warning,
+                        CircleShape,
+                    ),
+            )
             Text(
-                streamChip,
-                style = DuoMonoStyle.copy(fontSize = 10.sp),
-                color = colors.textSecondary,
+                chipText,
+                style = DuoMonoStyle.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                color = LumaColors.Secondary,
                 maxLines = 1,
             )
         }
-        if (viewOnly) {
-            Row(
-                Modifier
-                    .height(22.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.warning.copy(alpha = 0.10f))
-                    .border(1.dp, colors.warning.copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                    .clickable(onClick = onOpenControlCenter)
-                    .padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    "仅观看",
-                    style = LumaType.caption,
-                    color = colors.warning,
-                    maxLines = 1,
-                )
-            }
-        } else {
-            Row(
-                Modifier
-                    .height(22.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (gamepadPassthrough) colors.accentSoft else colors.warning.copy(alpha = 0.10f))
-                    .border(
-                        1.dp,
-                        if (gamepadPassthrough) colors.accent.copy(alpha = 0.28f) else colors.warning.copy(alpha = 0.32f),
-                        RoundedCornerShape(6.dp),
-                    )
-                    .clickable(onClick = onToggleGamepad)
-                    .padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    Icons.Outlined.SportsEsports,
-                    contentDescription = null,
-                    tint = if (gamepadPassthrough) colors.accent else colors.warning,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    if (gamepadPassthrough) "直通电脑" else "本地操作",
-                    style = LumaType.caption,
-                    color = if (gamepadPassthrough) colors.accent else colors.warning,
-                    maxLines = 1,
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        ToolbarIcon(Icons.Outlined.Menu, "本地菜单", onMenu)
-        if (onCollapse != null) {
-            ToolbarIcon(Icons.Outlined.KeyboardArrowDown, "收起抽屉", onCollapse)
-        } else {
-            ToolbarIcon(if (muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, "静音", onToggleMute)
-            ToolbarIcon(Icons.Outlined.Settings, "设置", onSettings)
-        }
-        ToolbarIcon(Icons.Outlined.PowerSettingsNew, "断开", onDisconnect, danger = true)
-    }
-}
-
-@Composable
-private fun ToolbarIcon(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    danger: Boolean = false,
-) {
-    val colors = LocalDuoColors.current
-    val feedback = feedbackAction(onClick)
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = feedback),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = if (danger) colors.error else colors.textSecondary,
-            modifier = Modifier.size(19.dp),
-        )
     }
 }
 
@@ -220,315 +537,394 @@ private fun ToolbarIcon(
 fun ToolkitTabs(
     tab: ToolTab,
     onTab: (ToolTab) -> Unit,
-    onSystemIme: () -> Unit,
-    compact: Boolean = false,
-    focusedIndex: Int? = null,
 ) {
-    val colors = LocalDuoColors.current
     Row(
         Modifier
             .fillMaxWidth()
-            .height(if (compact) 36.dp else 38.dp)
-            .padding(horizontal = 16.dp)
+            .height(TabBarHeight)
+            .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    colors.outline.copy(alpha = 0.55f),
-                    Offset(0f, size.height),
-                    Offset(size.width, size.height),
+                    LumaColors.Outline,
+                    Offset(0f, size.height - 1f),
+                    Offset(size.width, size.height - 1f),
                     1.dp.toPx(),
                 )
-            },
+            }
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         ToolTab.entries.forEach { item ->
             val selected = item == tab
-            val background by animateColorAsState(
-                targetValue = if (selected) colors.accentSoft else Color.Transparent,
-                animationSpec = tween(LumaMotion.Select),
-                label = "tool-tab-bg",
+            Row(
+                Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (selected) LumaColors.Surface2 else Color.Transparent)
+                    .border(
+                        1.dp,
+                        if (selected) LumaColors.Outline else Color.Transparent,
+                        RoundedCornerShape(7.dp),
+                    )
+                    .clickable { onTab(item) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (item) {
+                    ToolTab.TOUCHPAD -> TouchpadTabGlyph(
+                        tint = if (selected) LumaColors.Text else LumaColors.Tertiary,
+                    )
+
+                    ToolTab.DETAILS -> DetailsTabGlyph(
+                        tint = if (selected) LumaColors.Text else LumaColors.Tertiary,
+                    )
+
+                    else -> Icon(
+                        tabIcon(item),
+                        contentDescription = null,
+                        tint = if (selected) LumaColors.Text else LumaColors.Tertiary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    item.label,
+                    style = LumaType.bodyM.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (selected) LumaColors.Text else LumaColors.Secondary,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            "点按切换",
+            style = LumaType.micro.copy(fontSize = 10.sp),
+            color = LumaColors.Tertiary,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun tabIcon(tab: ToolTab): ImageVector = when (tab) {
+    ToolTab.TOUCHPAD -> Icons.Outlined.Mouse
+    ToolTab.INPUT -> Icons.Outlined.Keyboard
+    ToolTab.SHORTCUTS -> Icons.Outlined.Bolt
+    ToolTab.DETAILS -> Icons.Outlined.BarChart
+}
+
+@Composable
+private fun TouchpadTabGlyph(tint: Color) {
+    Canvas(Modifier.size(15.dp)) {
+        val s = size.minDimension / 24f
+        drawRoundRect(
+            tint,
+            Offset(6 * s, 3 * s),
+            Size(12 * s, 18 * s),
+            CornerRadius(4 * s),
+            style = Stroke(1.8f * s),
+        )
+        drawLine(tint, Offset(12 * s, 3 * s), Offset(12 * s, 10 * s), 1.8f * s, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun DetailsTabGlyph(tint: Color) {
+    Canvas(Modifier.size(15.dp)) {
+        val s = size.minDimension / 24f
+        val stroke = 1.8f * s
+        drawLine(tint, Offset(4 * s, 18 * s), Offset(4 * s, 9 * s), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(10 * s, 18 * s), Offset(10 * s, 5 * s), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(16 * s, 18 * s), Offset(16 * s, 12 * s), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(22 * s, 18 * s), Offset(2 * s, 18 * s), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun TouchpadPanel(
+    ui: StreamingUiState,
+    settings: DuoSettings,
+    session: SessionController,
+    showScreenInput: Boolean,
+    onScreenInput: (ScreenInputMode) -> Unit,
+    onOpenKeyboard: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PageGap)) {
+        if (showScreenInput) {
+            ScreenModeBar(ui.screenInput, onScreenInput)
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(LumaColors.Surface1)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when (ui.screenInput) {
+                        ScreenInputMode.TOUCH -> "触屏 · 绝对定位"
+                        ScreenInputMode.OFF -> "触摸板 · 本机"
+                        ScreenInputMode.TOUCHPAD -> "触摸板 · 相对光标"
+                    },
+                    style = LumaType.micro.copy(fontSize = 10.sp),
+                    color = LumaColors.Tertiary,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${String.format(Locale.US, "%.1f", settings.touchpadSensitivity)}×",
+                    style = DuoMonoStyle.copy(fontSize = 10.sp),
+                    color = LumaColors.Tertiary,
+                )
+            }
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 5.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(LumaColors.Surface2)
+                    .drawBehind {
+                        val step = 16.dp.toPx()
+                        val radius = 1.dp.toPx()
+                        val dot = LumaColors.Secondary.copy(alpha = 0.14f)
+                        var y = 8.dp.toPx()
+                        while (y < size.height) {
+                            var x = 8.dp.toPx()
+                            while (x < size.width) {
+                                drawCircle(dot, radius, Offset(x, y))
+                                x += step
+                            }
+                            y += step
+                        }
+                    }
+                    .pointerInput(settings.touchpadSensitivity, settings.threeFingerKeyboard) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+                        fun moveCursor(delta: Offset) {
+                            val sensitivity = settings.touchpadSensitivity
+                            val rotation = com.sour.duoremote.data.localVideoRotation(settings.screenOrientation)
+                            val (dx, dy) = when (rotation) {
+                                90 -> delta.y to -delta.x
+                                180 -> -delta.x to -delta.y
+                                270 -> -delta.y to delta.x
+                                else -> delta.x to delta.y
+                            }
+                            ui.cursorX = (ui.cursorX + dx / size.width * sensitivity).coerceIn(0f, 1f)
+                            ui.cursorY = (ui.cursorY + dy / size.height * sensitivity).coerceIn(0f, 1f)
+                            OpsTrace.count("tp_move")
+                            session.mouseAbsolute(ui.cursorX, ui.cursorY)
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            val startAt = down.uptimeMillis
+                            var last = down.position
+                            var travel = 0f
+                            var twoFinger = false
+                            var threeFinger = false
+                            var scrollTravel = 0f
+                            var longDragging = false
+                            while (true) {
+                                val event = if (!twoFinger && !threeFinger && travel <= touchSlop && !longDragging) {
+                                    val remaining = startAt + longPressTimeout - SystemClock.uptimeMillis()
+                                    withTimeoutOrNull(remaining.coerceAtLeast(1L)) { awaitPointerEvent() }
+                                } else {
+                                    awaitPointerEvent()
+                                }
+                                if (event == null) {
+                                    if (!ui.dragLock && !threeFinger) {
+                                        session.mouseAbsolute(ui.cursorX, ui.cursorY, force = true)
+                                        session.mouseButton(1, true)
+                                        longDragging = true
+                                    }
+                                    continue
+                                }
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                if (pressed.size >= 3) {
+                                    threeFinger = true
+                                    event.changes.forEach { it.consume() }
+                                } else if (pressed.size == 2) {
+                                    twoFinger = true
+                                    val delta = pressed
+                                        .map { it.positionChange() }
+                                        .reduce { a, b -> a + b } / pressed.size.toFloat()
+                                    scrollTravel += delta.getDistance()
+                                    if (delta.y != 0f) {
+                                        session.scroll(0, (delta.y * 2f).roundToInt())
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                } else {
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull { it.pressed }
+                                        ?: break
+                                    val delta = change.position - last
+                                    last = change.position
+                                    travel += delta.getDistance()
+                                    when {
+                                        longDragging -> {
+                                            moveCursor(delta)
+                                            change.consume()
+                                        }
+
+                                        !twoFinger && travel > touchSlop -> {
+                                            moveCursor(delta)
+                                            change.consume()
+                                        }
+
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                            when {
+                                threeFinger && travel <= touchSlop && settings.threeFingerKeyboard ->
+                                    onOpenKeyboard()
+                                longDragging -> session.mouseButton(1, false)
+                                twoFinger && scrollTravel <= touchSlop &&
+                                    SystemClock.uptimeMillis() - startAt < 320L -> {
+                                    session.mouseAbsolute(ui.cursorX, ui.cursorY, force = true)
+                                    session.mouseClick(2)
+                                }
+
+                                !twoFinger && travel <= touchSlop -> {
+                                    session.mouseAbsolute(ui.cursorX, ui.cursorY, force = true)
+                                    session.mouseClick(1)
+                                }
+                            }
+                        }
+                    },
+            ) {
+                val padWidth = constraints.maxWidth.toFloat()
+                val padHeight = constraints.maxHeight.toFloat()
+                if (padWidth > 0f && padHeight > 0f) {
+                    val cursorSize = 18.dp
+                    val radiusPx = with(LocalDensity.current) { cursorSize.toPx() / 2f }
+                    Box(
+                        Modifier
+                            .offset {
+                                IntOffset(
+                                    (ui.cursorX * padWidth - radiusPx).roundToInt(),
+                                    (ui.cursorY * padHeight - radiusPx).roundToInt(),
+                                )
+                            }
+                            .size(cursorSize),
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val c = center
+                            drawCircle(LumaColors.Accent.copy(alpha = 0.08f), 13.dp.toPx(), c)
+                            drawCircle(
+                                LumaColors.Accent,
+                                8.dp.toPx(),
+                                c,
+                                style = Stroke(1.5.dp.toPx()),
+                            )
+                            drawCircle(LumaColors.Accent, 3.dp.toPx(), c)
+                        }
+                    }
+                }
+                Text(
+                    when (ui.screenInput) {
+                        ScreenInputMode.TOUCH -> "点哪点哪 · 拖动 = 按住拖 · 双指缩放暂未映射"
+                        ScreenInputMode.OFF -> "上屏输入已关闭，防误触；本机触摸板仍可使用"
+                        ScreenInputMode.TOUCHPAD -> "单指移动 · 点击左键 · 双指滚动 · 双指点击右键 · 长按拖拽"
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.92f)
+                        .padding(bottom = 7.dp),
+                    style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 14.sp),
+                    color = LumaColors.Tertiary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().height(34.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PadButton("左键", Modifier.weight(1f)) { touchpadClick(ui, session, 1) }
+            PadButton("中键", Modifier.weight(1f)) { touchpadClick(ui, session, 16) }
+            PadButton("右键", Modifier.weight(1f)) { touchpadClick(ui, session, 2) }
+            PadButton(
+                if (ui.dragLock) "拖拽锁 开" else "拖拽锁",
+                Modifier.weight(1f),
+                active = ui.dragLock,
+            ) { toggleDragLock(ui, session) }
+            PadButton(
+                label = "键盘",
+                modifier = Modifier.weight(1f),
+                accent = true,
+                trailing = "输入",
+                onClick = onOpenKeyboard,
             )
-            val foreground by animateColorAsState(
-                targetValue = if (selected) colors.accent else colors.textSecondary,
-                animationSpec = tween(LumaMotion.Select),
-                label = "tool-tab-fg",
-            )
-            Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
+        }
+    }
+}
+
+@Composable
+private fun ScreenModeBar(
+    mode: ScreenInputMode,
+    onSelect: (ScreenInputMode) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("上屏输入", style = LumaType.label.copy(fontSize = 13.sp), color = LumaColors.Secondary)
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ScreenInputMode.entries.forEach { item ->
+                val selected = item == mode
                 Box(
                     Modifier
-                        .height(28.dp)
-                        .gamepadFocusRing(focusedIndex == item.ordinal, DuoRadius.sm)
-                        .clip(RoundedCornerShape(DuoRadius.sm))
-                        .background(background)
-                        .clickable { onTab(item) }
-                        .padding(horizontal = 12.dp),
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (selected) LumaColors.AccentSoft else Color.Transparent)
+                        .clickable { onSelect(item) }
+                        .padding(horizontal = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         item.label,
-                        style = LumaType.bodyM.copy(fontWeight = FontWeight.Medium),
-                        color = foreground,
-                    )
-                }
-                if (selected) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .width(20.dp)
-                            .height(2.dp)
-                            .background(colors.accent, RoundedCornerShape(1.dp)),
+                        style = LumaType.bodyM.copy(
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (selected) LumaColors.Accent else LumaColors.Secondary,
+                        maxLines = 1,
                     )
                 }
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(
-            Modifier
-                .height(28.dp)
-                .gamepadFocusRing(focusedIndex == 4, DuoRadius.sm)
-                .clip(RoundedCornerShape(DuoRadius.sm))
-                .clickable(onClick = onSystemIme)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                Icons.Outlined.Keyboard,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                "系统输入法",
-                style = LumaType.caption,
-                color = colors.accent,
-            )
-        }
-    }
-}
-
-@Composable
-fun ToolkitBody(
-    ui: StreamingUiState,
-    settings: DuoSettings,
-    session: SessionController,
-    stats: StreamStats,
-    compact: Boolean,
-    onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
-) {
-    val bodyFocus = if (ui.toolkitFocusRow == 1) ui.toolkitBodyIndex else null
-    LumaTabTransition(
-        index = ui.tab.ordinal,
-        modifier = Modifier.fillMaxSize(),
-    ) { index ->
-        when (ToolTab.entries[index.coerceIn(0, ToolTab.entries.lastIndex)]) {
-            ToolTab.TOUCHPAD -> TouchpadPanel(ui, settings, session, compact, bodyFocus)
-            // The keyboard tab opens the system IME overlay; the built-in keyboard is removed.
-            ToolTab.KEYBOARD -> Unit
-            ToolTab.SHORTCUTS -> ShortcutsPanel(session, compact, bodyFocus)
-            ToolTab.STATS -> StatsPanel(
-                stats = stats,
-                compact = compact,
-                diagnostics = settings.diagnostics,
-                onReconnect = onReconnect,
-                onBackToList = onBackToList,
-                focusedIndex = bodyFocus,
-            )
-        }
-    }
-}
-
-@Composable
-fun TouchpadPanel(
-    ui: StreamingUiState,
-    settings: DuoSettings,
-    session: SessionController,
-    compact: Boolean,
-    focusedIndex: Int? = null,
-) {
-    val colors = LocalDuoColors.current
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(DuoRadius.lg))
-                .background(colors.surfaceInset)
-                .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
-                .drawBehind {
-                    val step = 18.dp.toPx()
-                    val radius = 0.6.dp.toPx()
-                    val dot = colors.textPrimary.copy(alpha = 0.05f)
-                    var y = step / 2f
-                    while (y < size.height) {
-                        var x = step / 2f
-                        while (x < size.width) {
-                            drawCircle(dot, radius, Offset(x, y))
-                            x += step
-                        }
-                        y += step
-                    }
-                    val center = Offset(size.width * ui.cursorX, size.height * ui.cursorY)
-                    drawCircle(colors.accent.copy(alpha = 0.16f), 8.dp.toPx(), center)
-                    drawCircle(colors.accent, 5.dp.toPx(), center)
-                }
-                .pointerInput(settings.touchpadSensitivity) {
-                    val touchSlop = viewConfiguration.touchSlop
-                    val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-                    fun moveCursor(delta: Offset) {
-                        val sensitivity = settings.touchpadSensitivity
-                        ui.cursorX = (ui.cursorX + delta.x / size.width * sensitivity).coerceIn(0f, 1f)
-                        ui.cursorY = (ui.cursorY + delta.y / size.height * sensitivity).coerceIn(0f, 1f)
-                        session.mouseAbsolute(ui.cursorX, ui.cursorY)
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val startAt = down.uptimeMillis
-                        var last = down.position
-                        var travel = 0f
-                        var twoFinger = false
-                        var scrollTravel = 0f
-                        var longDragging = false
-                        while (true) {
-                            val event = if (!twoFinger && travel <= touchSlop && !longDragging) {
-                                val remaining = startAt + longPressTimeout - SystemClock.uptimeMillis()
-                                withTimeoutOrNull(remaining.coerceAtLeast(1L)) { awaitPointerEvent() }
-                            } else {
-                                awaitPointerEvent()
-                            }
-                            if (event == null) {
-                                // Finger held still: press left and turn the rest of the gesture into a drag.
-                                if (!ui.dragLock) {
-                                    session.mouseAbsolute(ui.cursorX, ui.cursorY)
-                                    session.mouseButton(1, true)
-                                    longDragging = true
-                                }
-                                continue
-                            }
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
-                            if (pressed.size >= 2) {
-                                twoFinger = true
-                                val delta = pressed
-                                    .map { it.positionChange() }
-                                    .reduce { a, b -> a + b } / pressed.size.toFloat()
-                                scrollTravel += delta.getDistance()
-                                if (delta.y != 0f) {
-                                    session.scroll(0, (delta.y * 2f).roundToInt())
-                                }
-                                event.changes.forEach { it.consume() }
-                            } else {
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                    ?: event.changes.firstOrNull { it.pressed }
-                                    ?: break
-                                val delta = change.position - last
-                                last = change.position
-                                travel += delta.getDistance()
-                                when {
-                                    longDragging -> {
-                                        moveCursor(delta)
-                                        change.consume()
-                                    }
-
-                                    !twoFinger && travel > touchSlop -> {
-                                        moveCursor(delta)
-                                        change.consume()
-                                    }
-
-                                    else -> Unit
-                                }
-                            }
-                        }
-                        when {
-                            longDragging -> session.mouseButton(1, false)
-                            twoFinger && scrollTravel <= touchSlop &&
-                                SystemClock.uptimeMillis() - startAt < 320L -> {
-                                session.mouseAbsolute(ui.cursorX, ui.cursorY)
-                                session.mouseClick(2)
-                            }
-
-                            !twoFinger && travel <= touchSlop -> {
-                                session.mouseAbsolute(ui.cursorX, ui.cursorY)
-                                session.mouseClick(1)
-                            }
-                        }
-                    }
-                },
-        ) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
-                    .clip(RoundedCornerShape(DuoRadius.pill))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.pill))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    "单指移动 · 点击左键 · 双指滚动 · 双指点击右键 · 长按拖拽",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                )
-            }
-            Text(
-                "${String.format(Locale.US, "%.1f", settings.touchpadSensitivity)}×",
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                style = DuoMonoStyle.copy(fontSize = 10.sp),
-                color = colors.textTertiary,
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PadButton(
-                label = "左键",
-                icon = Icons.Outlined.Mouse,
-                primary = true,
-                focused = focusedIndex == 0,
-                modifier = Modifier.weight(1f),
-            ) {
-                touchpadClick(ui, session, 1)
-            }
-            PadButton(
-                "中键",
-                focused = focusedIndex == 1,
-                modifier = Modifier.weight(1f),
-            ) {
-                touchpadClick(ui, session, 16)
-            }
-            PadButton(
-                "右键",
-                focused = focusedIndex == 2,
-                modifier = Modifier.weight(1f),
-            ) {
-                touchpadClick(ui, session, 2)
-            }
-            PadButton(
-                label = "拖拽锁定",
-                icon = Icons.Outlined.OpenWith,
-                active = ui.dragLock,
-                focused = focusedIndex == 3,
-                modifier = Modifier.weight(1.2f),
-            ) {
-                toggleDragLock(ui, session)
-            }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .gamepadFocusRing(focusedIndex == 4, 10.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface1)
-                    .border(1.dp, colors.outline, RoundedCornerShape(10.dp))
-                    .clickable { },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Outlined.Settings, "灵敏度", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-            }
-        }
+        Text(
+            when (mode) {
+                ScreenInputMode.TOUCH -> "全屏触屏 · 上屏 832×468 可触摸"
+                ScreenInputMode.OFF -> "双屏默认关闭，防误触 · 上屏 832×468 可触摸"
+                ScreenInputMode.TOUCHPAD -> "上屏作为触摸板 · 相对光标"
+            },
+            style = LumaType.micro.copy(fontSize = 10.sp),
+            color = LumaColors.Tertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -536,271 +932,263 @@ fun TouchpadPanel(
 private fun PadButton(
     label: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    primary: Boolean = false,
+    accent: Boolean = false,
     active: Boolean = false,
-    focused: Boolean = false,
+    trailing: String? = null,
     onClick: () -> Unit,
 ) {
-    val colors = LocalDuoColors.current
-    val fg = when {
-        primary -> colors.onAccent
-        active -> colors.accent
-        else -> colors.textSecondary
-    }
-    val feedback = feedbackAction(onClick)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(7.dp)
     Row(
         modifier
-            .height(40.dp)
-            .gamepadFocusRing(focused, 10.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(34.dp)
+            .clip(shape)
             .background(
                 when {
-                    primary -> colors.accent
-                    active -> colors.accentSoft
-                    else -> colors.surface1
+                    pressed -> LumaColors.Surface3
+                    accent -> LumaColors.AccentSoft
+                    else -> LumaColors.Surface2
                 },
             )
             .border(
                 1.dp,
                 when {
-                    primary -> colors.accent
-                    active -> colors.accent.copy(alpha = 0.4f)
-                    else -> colors.outline
+                    active -> LumaColors.Accent.copy(alpha = 0.4f)
+                    accent -> LumaColors.Accent.copy(alpha = 0.38f)
+                    else -> LumaColors.Outline
                 },
-                RoundedCornerShape(10.dp),
+                shape,
             )
-            .clickable(onClick = feedback),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = feedbackAction(onClick),
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        if (icon != null) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(5.dp))
-        }
         Text(
             label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = fg,
+            style = LumaType.bodyM.copy(fontSize = 13.sp),
+            color = when {
+                pressed -> LumaColors.Text
+                accent || active -> LumaColors.Accent
+                else -> LumaColors.Secondary
+            },
             maxLines = 1,
         )
+        if (trailing != null) {
+            Text(
+                trailing,
+                style = LumaType.micro.copy(fontSize = 9.sp),
+                color = LumaColors.Tertiary,
+                modifier = Modifier.padding(start = 4.dp),
+                maxLines = 1,
+            )
+        }
     }
 }
+
+private data class ShortcutTile(
+    val name: String,
+    val desc: String,
+    val keysLabel: List<String>,
+    val keys: List<Int>,
+    val icon: ImageVector,
+)
+
+private val ShortcutTiles = listOf(
+    ShortcutTile(
+        "复制",
+        "复制选中内容",
+        listOf("Ctrl", "C"),
+        listOf(17, 67),
+        Icons.Outlined.ContentCopy,
+    ),
+    ShortcutTile(
+        "粘贴",
+        "粘贴到远端",
+        listOf("Ctrl", "V"),
+        listOf(17, 86),
+        Icons.Outlined.ContentPaste,
+    ),
+    ShortcutTile(
+        "撤销",
+        "撤回上一步",
+        listOf("Ctrl", "Z"),
+        listOf(17, 90),
+        Icons.Outlined.Undo,
+    ),
+    ShortcutTile(
+        "切换窗口",
+        "在窗口间切换",
+        listOf("Alt", "Tab"),
+        listOf(18, 9),
+        Icons.Outlined.PictureInPictureAlt,
+    ),
+    ShortcutTile(
+        "显示桌面",
+        "最小化全部窗口",
+        listOf("Win", "D"),
+        listOf(91, 68),
+        Icons.Outlined.DesktopWindows,
+    ),
+    ShortcutTile(
+        "任务管理器",
+        "打开任务管理器",
+        listOf("Ctrl", "Shift", "Esc"),
+        listOf(17, 16, 27),
+        Icons.Outlined.FormatListBulleted,
+    ),
+)
+
+@Composable
+private fun ShortcutsPage(
+    ui: StreamingUiState,
+    session: SessionController,
+    say: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PageGap)) {
+        Row(
+            Modifier.fillMaxWidth().height(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                "快捷键",
+                style = LumaType.titleL.copy(fontSize = 19.sp, lineHeight = 24.sp),
+                color = LumaColors.Text,
+            )
+            Row(
+                Modifier
+                    .height(17.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(LumaColors.Success.copy(alpha = 0.10f))
+                    .border(1.dp, LumaColors.Success.copy(alpha = 0.24f), RoundedCornerShape(50))
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "点按发送",
+                    style = LumaType.micro.copy(fontSize = 10.sp),
+                    color = LumaColors.Success,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "常用组合 · 发送到远端",
+                style = LumaType.micro.copy(fontSize = 10.sp),
+                color = LumaColors.Tertiary,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShortcutTiles.chunked(3).forEach { row ->
+                Row(
+                    Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { tile ->
+                        ShortcutCard(tile, Modifier.weight(1f)) {
+                            releaseKeyboardModifiers(ui, session)
+                            session.shortcut(tile.keys)
+                            ui.logEvent("快捷键 ${tile.keysLabel.joinToString("+")}")
+                            say("已发送 ${tile.keysLabel.joinToString("+")}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutCard(
+    tile: ShortcutTile,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(LumaColors.Surface1)
+            .border(1.dp, LumaColors.Outline, shape)
+            .clickable(onClick = feedbackAction(onClick))
+            .padding(13.dp),
+        verticalArrangement = Arrangement.Top,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                tile.icon,
+                contentDescription = null,
+                tint = LumaColors.Accent,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            tile.name,
+            style = LumaType.titleL.copy(fontSize = 16.sp, lineHeight = 20.sp),
+            color = LumaColors.Text,
+            modifier = Modifier.padding(top = 9.dp),
+            maxLines = 1,
+        )
+        Text(
+            tile.desc,
+            style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 14.sp),
+            color = LumaColors.Tertiary,
+            modifier = Modifier.padding(top = 1.dp),
+            maxLines = 1,
+        )
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tile.keysLabel.forEach { key ->
+                Text(
+                    key,
+                    style = DuoMonoStyle.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = LumaColors.Secondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(LumaColors.Surface2)
+                        .border(1.dp, LumaColors.Outline, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private fun latencyChip(stats: StreamStats): String =
+    if (stats.decodeMs > 0.0) {
+        String.format(Locale.US, "%.0fms+%.0fms", stats.rttMs, stats.decodeMs)
+    } else {
+        String.format(Locale.US, "%.0f ms", stats.rttMs)
+    }
 
 data class ToolkitShortcut(val label: String, val keys: List<Int>)
 
 val ToolkitShortcuts: List<ToolkitShortcut> = listOf(
     ToolkitShortcut("Ctrl + C", listOf(17, 67)),
     ToolkitShortcut("Ctrl + V", listOf(17, 86)),
-    ToolkitShortcut("Ctrl + X", listOf(17, 88)),
     ToolkitShortcut("Ctrl + Z", listOf(17, 90)),
-    ToolkitShortcut("Ctrl + A", listOf(17, 65)),
     ToolkitShortcut("Alt + Tab", listOf(18, 9)),
     ToolkitShortcut("Win + D", listOf(91, 68)),
-    ToolkitShortcut("Win + E", listOf(91, 69)),
-    ToolkitShortcut("Esc", listOf(27)),
-    ToolkitShortcut("Tab", listOf(9)),
     ToolkitShortcut("Ctrl + Shift + Esc", listOf(17, 16, 27)),
-    ToolkitShortcut("Win + L", listOf(91, 76)),
 )
 
-@Composable
-fun ShortcutsPanel(
-    session: SessionController,
-    compact: Boolean,
-    focusedIndex: Int? = null,
-) {
-    val colors = LocalDuoColors.current
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ToolkitShortcuts.chunked(4).forEachIndexed { rowIndex, row ->
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEachIndexed { column, shortcut ->
-                        val index = rowIndex * 4 + column
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .gamepadFocusRing(focusedIndex == index, 10.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surface1)
-                                .border(1.dp, colors.outline, RoundedCornerShape(10.dp))
-                                .clickable { session.shortcut(shortcut.keys) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                shortcut.label,
-                                style = DuoMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                                color = if (shortcut.label == "Win + L") colors.error else colors.accent,
-                                maxLines = 1,
-                            )
-                            Text(
-                                shortcutName(shortcut.label),
-                                modifier = Modifier.padding(top = 4.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-        Text(
-            "组合键按顺序发送并自动释放；切页/断开时释放所有按键。",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = colors.textTertiary,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-    }
-}
-
-private fun shortcutName(label: String): String = when (label) {
-    "Ctrl + C" -> "复制"
-    "Ctrl + V" -> "粘贴"
-    "Ctrl + X" -> "剪切"
-    "Ctrl + Z" -> "撤销"
-    "Ctrl + A" -> "全选"
-    "Alt + Tab" -> "切换窗口"
-    "Win + D" -> "显示桌面"
-    "Win + E" -> "文件管理器"
-    "Esc" -> "退出/取消"
-    "Tab" -> "切换焦点"
-    "Ctrl + Shift + Esc" -> "任务管理器"
-    "Win + L" -> "锁定电脑"
-    else -> ""
-}
-
-@Composable
-fun StatsPanel(
-    stats: StreamStats,
-    compact: Boolean,
-    onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
-    focusedIndex: Int? = null,
-    diagnostics: Boolean = true,
-) {
-    val colors = LocalDuoColors.current
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (diagnostics) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("帧率", formatFps(stats.fps), "FPS", Modifier.weight(1f))
-                StatCard("码率", String.format(Locale.US, "%.1f", stats.bitrateMbps), "Mbps", Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("延迟", String.format(Locale.US, "%.0f", stats.rttMs), "ms", Modifier.weight(1f))
-                StatCard("丢包", stats.packetsLost.toString(), "pkts", Modifier.weight(1f))
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(DuoRadius.lg))
-                    .background(colors.surface1)
-                    .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                StatLine("画面", if (stats.width > 0) "${stats.width}×${stats.height}" else "—")
-                StatLine("编码 / 解码", stats.codec?.removePrefix("video/")?.let { "$it · MediaCodec" } ?: "H.264 · MediaCodec")
-                StatLine("首帧", if (stats.firstFrameMs >= 0L) "${stats.firstFrameMs} ms" else "等待画面")
-                StatLine("丢帧", stats.droppedFrames.toString())
-                StatLine("会话", formatElapsed(stats.elapsedSeconds))
-            }
-        } else {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(DuoRadius.lg))
-                    .background(colors.surface1)
-                    .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg)),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "诊断统计已关闭",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textSecondary,
-                )
-                Text(
-                    "可在 设置 → 网络 → 诊断统计 中开启",
-                    modifier = Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = colors.textTertiary,
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton(
-                "重新连接",
-                modifier = Modifier.weight(1f),
-                focused = focusedIndex == 0,
-                onClick = onReconnect,
-            )
-            PadButton(
-                "返回设备列表",
-                modifier = Modifier.weight(1f),
-                primary = true,
-                focused = focusedIndex == 1,
-                onClick = onBackToList,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatCard(label: String, value: String, unit: String, modifier: Modifier) {
-    val colors = LocalDuoColors.current
-    Column(
-        modifier
-            .height(76.dp)
-            .clip(RoundedCornerShape(DuoRadius.lg))
-            .background(colors.surface1)
-            .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.8.sp),
-            color = colors.textTertiary,
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                value,
-                style = DuoMonoStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-            )
-            Text(
-                " $unit",
-                modifier = Modifier.padding(bottom = 2.dp, start = 2.dp),
-                style = DuoMonoStyle.copy(fontSize = 10.sp),
-                color = colors.textTertiary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatLine(key: String, value: String) {
-    val colors = LocalDuoColors.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(26.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(key, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = colors.textTertiary)
-        Text(value, style = DuoMonoStyle.copy(fontSize = 11.sp), color = colors.textSecondary)
-    }
-}
-
 internal fun touchpadClick(ui: StreamingUiState, session: SessionController, button: Int) {
-    session.mouseAbsolute(ui.cursorX, ui.cursorY)
+    session.mouseAbsolute(ui.cursorX, ui.cursorY, force = true)
     session.mouseClick(button)
 }
 
@@ -809,13 +1197,9 @@ internal fun toggleDragLock(ui: StreamingUiState, session: SessionController) {
     session.mouseButton(1, ui.dragLock)
 }
 
-private fun formatFps(value: Double): String =
-    if (value <= 0.0) "—" else String.format(Locale.US, "%.0f", value)
-
-internal fun formatElapsed(seconds: Long): String {
-    val h = seconds / 3600
-    val m = (seconds % 3600) / 60
-    val s = seconds % 60
-    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-    else String.format(Locale.US, "%02d:%02d", m, s)
+internal fun openCustomKeyboard(ui: StreamingUiState, session: SessionController) {
+    session.releaseAllKeys()
+    session.releaseAllMouseButtons()
+    ui.tab = ToolTab.INPUT
+    ui.kbMode = KbMode.CUSTOM
 }

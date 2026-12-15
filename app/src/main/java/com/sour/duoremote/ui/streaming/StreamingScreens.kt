@@ -1,8 +1,12 @@
 package com.sour.duoremote.ui.streaming
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -54,13 +59,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -68,6 +76,9 @@ import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.protocol.rtc.RtcRuntime
 import com.sour.duoremote.session.SessionController
+import com.sour.duoremote.session.NativeTouchPoint
+import com.sour.duoremote.session.OpsTrace
+import com.sour.duoremote.session.RemoteCursorShape
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.input.VideoTouchMapper
 import com.sour.duoremote.ui.input.VideoTouchPoint
@@ -77,6 +88,8 @@ import com.sour.duoremote.ui.theme.LocalDuoColors
 import kotlinx.coroutines.withTimeoutOrNull
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
@@ -89,23 +102,35 @@ fun RemoteVideo(
     track: VideoTrack,
     modifier: Modifier = Modifier,
     directTouch: Boolean = false,
+    touchpadMode: Boolean = false,
+    cursorVisible: Boolean = false,
+    cursorShape: RemoteCursorShape? = null,
     session: SessionController? = null,
     onCursorMove: ((Float, Float) -> Unit)? = null,
+    cursor: () -> Pair<Float, Float> = { 0.5f to 0.5f },
+    onTouchpadCursor: ((Float, Float) -> Unit)? = null,
+    touchpadSensitivity: Float = 1f,
     onFirstFrame: () -> Unit = {},
     scale: String = "fit",
+    rotationDegrees: Int = 0,
 ) {
     val context = LocalContext.current
     var firstFrame by remember(track) { mutableStateOf(false) }
     var frameSize by remember(track) { mutableStateOf(0 to 0) }
     val videoSize = remember(track) { AtomicReference(0 to 0) }
+    val extraRotation = rememberUpdatedState(rotationDegrees)
+    val lastRotationKey = remember(track) { AtomicReference<Triple<Int, Int, Int>?>(null) }
+    val mainHandler = remember(track) { Handler(Looper.getMainLooper()) }
     val renderer = remember(track) {
         SurfaceViewRenderer(context).apply {
             init(
                 RtcRuntime.eglBase.eglBaseContext,
                 object : RendererCommon.RendererEvents {
                     override fun onFirstFrameRendered() {
-                        firstFrame = true
-                        onFirstFrame()
+                        mainHandler.post {
+                            firstFrame = true
+                            onFirstFrame()
+                        }
                     }
 
                     override fun onFrameResolutionChanged(
@@ -113,34 +138,93 @@ fun RemoteVideo(
                         videoHeight: Int,
                         rotation: Int,
                     ) {
-                        videoSize.set(videoWidth to videoHeight)
-                        frameSize = videoWidth to videoHeight
+                        val normalized = ((rotation % 360) + 360) % 360
+                        val rotatedWidth = if (normalized == 90 || normalized == 270) videoHeight else videoWidth
+                        val rotatedHeight = if (normalized == 90 || normalized == 270) videoWidth else videoHeight
+                        videoSize.set(rotatedWidth to rotatedHeight)
+                        mainHandler.post {
+                            val next = rotatedWidth to rotatedHeight
+                            if (frameSize != next) frameSize = next
+                        }
                     }
                 },
             )
             setScalingType(scalingType(scale))
-            setEnableHardwareScaler(true)
+            // Avoid fixed-size surface races when resolution/rotation changes mid-session;
+            // the Compose layer already sizes the view to the frame aspect.
+            setEnableHardwareScaler(false)
             setMirror(false)
         }
     }
     LaunchedEffect(renderer, scale) {
         renderer.setScalingType(scalingType(scale))
     }
-    DisposableEffect(renderer, track) {
-        track.addSink(renderer)
+    LaunchedEffect(renderer, rotationDegrees) {
+        // 180° is implemented with horizontal + vertical mirroring so the frame layout and
+        // resolution callbacks stay untouched (and never crop/scale the desktop).
+        val mirrored = ((rotationDegrees % 360) + 360) % 360 == 180
+        renderer.setMirror(mirrored)
+        runCatching {
+            val field = SurfaceViewRenderer::class.java.getDeclaredField("eglRenderer")
+            field.isAccessible = true
+            val egl = field.get(renderer)
+            egl?.javaClass?.getMethod("setMirrorVertically", Boolean::class.javaPrimitiveType)
+                ?.invoke(egl, mirrored)
+        }
+    }
+    DisposableEffect(renderer, track, session) {
+        var lastFrameNs = 0L
+        val sink = object : VideoSink {
+            override fun onFrame(frame: VideoFrame) {
+                val now = SystemClock.elapsedRealtimeNanos()
+                session?.onVideoFrame()
+                if (lastFrameNs != 0L) {
+                    val gapMs = (now - lastFrameNs) / 1_000_000
+                    if (gapMs >= 25) OpsTrace.record("video_gap", gapMs.toString())
+                }
+                lastFrameNs = now
+                // 180° uses mirroring on the EGL renderer (no frame metadata change).
+                // 90°/270° wrap the frame rotation metadata.
+                val extra = (((extraRotation.value % 360) + 360) % 360)
+                val buffer = frame.buffer
+                val baseRotation = frame.rotation
+                val wrapRotation = extra == 90 || extra == 270
+                val targetRotation = if (wrapRotation) {
+                    (((baseRotation + extra) % 360) + 360) % 360
+                } else {
+                    baseRotation
+                }
+                if (wrapRotation) {
+                    val key = Triple(buffer.width, buffer.height, targetRotation)
+                    if (lastRotationKey.get() != key) {
+                        lastRotationKey.set(key)
+                        renderer.onFrameResolutionChanged(buffer.width, buffer.height, targetRotation)
+                    }
+                }
+                val wrapped = if (targetRotation == baseRotation) {
+                    frame
+                } else {
+                    VideoFrame(buffer, targetRotation, frame.timestampNs)
+                }
+                // Single sink: the renderer releases the frame after handing it to EGL.
+                renderer.onFrame(wrapped)
+            }
+        }
+        track.addSink(sink)
         onDispose {
-            track.removeSink(renderer)
+            track.removeSink(sink)
             renderer.release()
         }
     }
     val currentOnCursorMove = rememberUpdatedState(onCursorMove)
-    val touchModifier = if (directTouch && session != null) {
-        Modifier.pointerInput(session, scale) {
-            val touchSlop = viewConfiguration.touchSlop
-            val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+    val currentCursor = rememberUpdatedState(cursor)
+    val currentOnTouchpadCursor = rememberUpdatedState(onTouchpadCursor)
+    val cursorBitmap = remember(cursorShape) { cursorShape?.bitmap?.asImageBitmap() }
+    val touchModifier = when {
+        directTouch && session != null -> Modifier.pointerInput(session, scale, rotationDegrees) {
             fun mapPoint(x: Float, y: Float): VideoTouchPoint? {
                 val (videoWidth, videoHeight) = videoSize.get()
-                return VideoTouchMapper.map(
+                val mapped = VideoTouchMapper.map(
                     x = x,
                     y = y,
                     viewWidth = size.width.toFloat(),
@@ -148,34 +232,92 @@ fun RemoteVideo(
                     videoWidth = videoWidth,
                     videoHeight = videoHeight,
                     scaleMode = scale,
-                )
+                ) ?: return null
+                val (hx, hy) = inverseRotate(mapped.x, mapped.y, rotationDegrees)
+                return VideoTouchPoint(hx, hy)
             }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val ids = mutableMapOf<PointerId, Int>()
+                var ended = false
+                var lastSentAt = 0L
+                var lastCount = 1
+
+                fun pointId(pointerId: PointerId): Int {
+                    ids[pointerId]?.let { return it }
+                    var candidate = 0
+                    while (ids.containsValue(candidate)) candidate++
+                    ids[pointerId] = candidate
+                    return candidate
+                }
+
+                fun snapshot(changes: List<androidx.compose.ui.input.pointer.PointerInputChange>): List<NativeTouchPoint> {
+                    ids.keys.retainAll(changes.map { it.id }.toSet())
+                    return changes.mapNotNull { change ->
+                        mapPoint(change.position.x, change.position.y)?.let { point ->
+                            NativeTouchPoint(pointId(change.id), point.x, point.y)
+                        }
+                    }
+                }
+
+                val first = snapshot(listOf(down))
+                if (first.isEmpty()) {
+                    session.touchNative(4, emptyList())
+                    return@awaitEachGesture
+                }
+                session.touchNative(1, first)
+                first.firstOrNull()?.let { currentOnCursorMove.value?.invoke(it.x, it.y) }
+                lastSentAt = SystemClock.uptimeMillis()
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) {
+                            session.touchNative(3, emptyList())
+                            ended = true
+                            break
+                        }
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastSentAt >= 16 || pressed.size != lastCount) {
+                            val points = snapshot(pressed)
+                            if (points.isEmpty()) {
+                                session.touchNative(4, emptyList())
+                                ended = true
+                                break
+                            }
+                            session.touchNative(2, points)
+                            points.firstOrNull()?.let { currentOnCursorMove.value?.invoke(it.x, it.y) }
+                            lastSentAt = now
+                            lastCount = pressed.size
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
+                } finally {
+                    if (!ended) session.touchNative(4, emptyList())
+                }
+            }
+        }
+
+        touchpadMode && session != null -> Modifier.pointerInput(session, touchpadSensitivity) {
+            val touchSlop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val startAt = down.uptimeMillis
                 var last = down.position
                 var travel = 0f
-                var dragging = false
                 var twoFinger = false
                 var scrollTravel = 0f
-                mapPoint(down.position.x, down.position.y)?.let {
-                    session.mouseAbsolute(it.x, it.y)
-                    currentOnCursorMove.value?.invoke(it.x, it.y)
+                var cursorX = currentCursor.value().first
+                var cursorY = currentCursor.value().second
+                fun moveCursor(delta: Offset) {
+                    val (dx, dy) = rotateDelta(delta.x, delta.y, rotationDegrees)
+                    cursorX = (cursorX + dx / size.width * touchpadSensitivity).coerceIn(0f, 1f)
+                    cursorY = (cursorY + dy / size.height * touchpadSensitivity).coerceIn(0f, 1f)
+                    session.mouseAbsolute(cursorX, cursorY)
+                    currentOnTouchpadCursor.value?.invoke(cursorX, cursorY)
                 }
                 while (true) {
-                    val event = if (!twoFinger && travel <= touchSlop && !dragging) {
-                        val wait = startAt + longPressTimeout - SystemClock.uptimeMillis()
-                        withTimeoutOrNull(wait.coerceAtLeast(1L)) { awaitPointerEvent() }
-                    } else {
-                        awaitPointerEvent()
-                    }
-                    if (event == null) {
-                        if (mapPoint(last.x, last.y) != null) {
-                            session.mouseButton(1, true)
-                            dragging = true
-                        }
-                        continue
-                    }
+                    val event = awaitPointerEvent()
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) break
                     if (pressed.size >= 2) {
@@ -185,7 +327,7 @@ fun RemoteVideo(
                             .reduce { a, b -> a + b } / pressed.size.toFloat()
                         scrollTravel += delta.getDistance()
                         if (delta.y != 0f) {
-                            session.scroll(0, delta.y.roundToInt())
+                            session.scroll(0, (delta.y * 2f).roundToInt())
                         }
                         event.changes.forEach { it.consume() }
                     } else {
@@ -195,38 +337,28 @@ fun RemoteVideo(
                         val delta = change.position - last
                         last = change.position
                         travel += delta.getDistance()
-                        if (!twoFinger && (dragging || travel > touchSlop)) {
-                            mapPoint(change.position.x, change.position.y)?.let {
-                                session.mouseAbsolute(it.x, it.y)
-                    currentOnCursorMove.value?.invoke(it.x, it.y)
-                            }
+                        if (travel > touchSlop) {
+                            moveCursor(delta)
                             change.consume()
                         }
                     }
                 }
                 when {
-                    dragging -> session.mouseButton(1, false)
                     twoFinger && scrollTravel <= touchSlop &&
                         SystemClock.uptimeMillis() - startAt < 320L -> {
-                        mapPoint(last.x, last.y)?.let {
-                            session.mouseAbsolute(it.x, it.y)
-                    currentOnCursorMove.value?.invoke(it.x, it.y)
-                            session.mouseClick(2)
-                        }
+                        session.mouseAbsolute(cursorX, cursorY, force = true)
+                        session.mouseClick(2)
                     }
 
                     !twoFinger && travel <= touchSlop -> {
-                        mapPoint(last.x, last.y)?.let {
-                            session.mouseAbsolute(it.x, it.y)
-                    currentOnCursorMove.value?.invoke(it.x, it.y)
-                            session.mouseClick(1)
-                        }
+                        session.mouseAbsolute(cursorX, cursorY, force = true)
+                        session.mouseClick(1)
                     }
                 }
             }
         }
-    } else {
-        Modifier
+
+        else -> Modifier
     }
     BoxWithConstraints(modifier.background(Color.Black).clipToBounds()) {
         // SurfaceViewRenderer's scaling type only affects its own measurement; Compose's
@@ -256,10 +388,73 @@ fun RemoteVideo(
             factory = { renderer },
             modifier = videoModifier.align(Alignment.Center),
         )
-        if (directTouch && session != null) {
+        if ((directTouch || touchpadMode) && session != null) {
             // AndroidView/SurfaceView consumes touches before the parent Box sees them, so the
             // gesture layer must be a transparent sibling drawn above the video surface.
             Box(Modifier.matchParentSize().then(touchModifier))
+        }
+        if (cursorVisible) {
+            val cursorPosition = currentCursor.value()
+            val (vw, vh) = frameSize
+            if (vw > 0 && vh > 0) {
+                val widthPx = constraints.maxWidth.toFloat()
+                val heightPx = constraints.maxHeight.toFloat()
+                val renderScale = when (scale) {
+                    "fill" -> max(widthPx / vw, heightPx / vh)
+                    "original" -> min(1f, min(widthPx / vw, heightPx / vh))
+                    else -> min(widthPx / vw, heightPx / vh)
+                }
+                val contentWidth = vw * renderScale
+                val contentHeight = vh * renderScale
+                val left = (widthPx - contentWidth) / 2f
+                val top = (heightPx - contentHeight) / 2f
+                val (shownX, shownY) = forwardRotate(cursorPosition.first, cursorPosition.second, rotationDegrees)
+                val x = left + shownX * contentWidth
+                val y = top + shownY * contentHeight
+                if (x in 0f..widthPx && y in 0f..heightPx) {
+                    // A small overlay layer. matchParentSize() here would force the video
+                    // surface to be GPU-composited at panel refresh rate and caused periodic
+                    // frame drops on the Duo's 120 Hz panel.
+                    val shape = cursorShape
+                    val bitmap = cursorBitmap
+                    if (shape != null && bitmap != null) {
+                        val widthDp = with(density) { shape.bitmap.width.toDp() }
+                        val heightDp = with(density) { shape.bitmap.height.toDp() }
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        (x - shape.hotspotX).roundToInt(),
+                                        (y - shape.hotspotY).roundToInt(),
+                                    )
+                                }
+                                .size(widthDp, heightDp),
+                        )
+                    } else {
+                        val cursorSize = 22.dp
+                        val radiusPx = with(density) { cursorSize.toPx() / 2f }
+                        Box(
+                            Modifier
+                                .offset {
+                                    IntOffset(
+                                        (x - radiusPx).roundToInt(),
+                                        (y - radiusPx).roundToInt(),
+                                    )
+                                }
+                                .size(cursorSize),
+                        ) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val c = center
+                                drawCircle(Color.Black.copy(alpha = 0.65f), 7.dp.toPx(), c)
+                                drawCircle(Color.White, 5.dp.toPx(), c)
+                                drawCircle(Color(0xFF6CCBFF), 3.dp.toPx(), c)
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (!firstFrame) {
             Text(
@@ -272,6 +467,27 @@ fun RemoteVideo(
     }
 }
 
+private fun inverseRotate(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+    90 -> y to (1f - x)
+    180 -> (1f - x) to (1f - y)
+    270 -> (1f - y) to x
+    else -> x to y
+}
+
+private fun forwardRotate(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+    90 -> (1f - y) to x
+    180 -> (1f - x) to (1f - y)
+    270 -> y to (1f - x)
+    else -> x to y
+}
+
+private fun rotateDelta(dx: Float, dy: Float, rotation: Int): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+    90 -> dy to -dx
+    180 -> -dx to -dy
+    270 -> -dy to dx
+    else -> dx to dy
+}
+
 private fun scalingType(scale: String): RendererCommon.ScalingType = when (scale) {
     "fill" -> RendererCommon.ScalingType.SCALE_ASPECT_FILL
     "original" -> RendererCommon.ScalingType.SCALE_ASPECT_BALANCED
@@ -282,12 +498,18 @@ private fun streamChip(settings: DuoSettings, member: MemberState): String {
     val effective = member.effective(settings)
     val resolution = when (effective.resolution) {
         "1280x720" -> "720p"
-        "window" -> "窗口"
         else -> "1080p"
     }
-    val plan = if (member.known && !member.isVip) " · 免费" else ""
-    return "$resolution · ${effective.fps}$plan"
+    return "$resolution · ${effective.fps}"
 }
+
+
+private fun latencyChip(stats: StreamStats): String =
+    if (stats.decodeMs > 0.0) {
+        String.format(Locale.US, "%.0fms+%.0fms", stats.rttMs, stats.decodeMs)
+    } else {
+        String.format(Locale.US, "%.0f ms", stats.rttMs)
+    }
 
 @Composable
 fun StreamingVideoTop(
@@ -300,9 +522,16 @@ fun StreamingVideoTop(
     modifier: Modifier = Modifier,
     diagnostics: Boolean = true,
     directTouch: Boolean = false,
+    touchpadMode: Boolean = false,
+    cursorVisible: Boolean = false,
+    cursorShape: RemoteCursorShape? = null,
+    cursor: () -> Pair<Float, Float> = { 0.5f to 0.5f },
+    onTouchpadCursor: ((Float, Float) -> Unit)? = null,
+    touchpadSensitivity: Float = 1f,
     onRemoteCursor: ((Float, Float) -> Unit)? = null,
     viewOnly: Boolean = false,
     videoScale: String = "fit",
+    rotationDegrees: Int = 0,
 ) {
     val colors = LocalDuoColors.current
     BackHandler(onBack = onMenu)
@@ -311,9 +540,16 @@ fun StreamingVideoTop(
             track = track,
             modifier = Modifier.fillMaxSize(),
             directTouch = directTouch,
+            touchpadMode = touchpadMode,
+            cursorVisible = cursorVisible,
+            cursorShape = cursorShape,
             session = session,
             onCursorMove = onRemoteCursor,
+            cursor = cursor,
+            onTouchpadCursor = onTouchpadCursor,
+            touchpadSensitivity = touchpadSensitivity,
             scale = videoScale,
+            rotationDegrees = rotationDegrees,
         )
         Row(
             Modifier
@@ -336,11 +572,11 @@ fun StreamingVideoTop(
                 if (stats.width > 0 && diagnostics) {
                     String.format(
                         Locale.US,
-                        "%d×%d · %.0f FPS · %.0f ms",
+                        "%d×%d · %.0f FPS · %s",
                         stats.width,
                         stats.height,
                         stats.fps,
-                        stats.rttMs,
+                        latencyChip(stats),
                     )
                 } else {
                     title
@@ -381,119 +617,34 @@ fun DualStreamingBottom(
     settings: DuoSettings,
     member: MemberState = MemberState(),
     session: SessionController,
-    gamepadPassthrough: Boolean,
-    onToggleGamepad: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenControlCenter: () -> Unit,
+    onOpenFiles: () -> Unit,
+    onUpdateSettings: (DuoSettings) -> Unit,
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
+    onCopyDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalDuoColors.current
-    val rootFocus = remember { FocusRequester() }
-    LaunchedEffect(gamepadPassthrough) {
-        if (!gamepadPassthrough) {
-            repeat(3) {
-                runCatching { rootFocus.requestFocus() }
-                kotlinx.coroutines.delay(80)
-            }
-        }
+    LaunchedEffect(Unit) {
+        ui.logEvent("连接建立 · ${streamChip(settings, member)}")
+        ui.logEvent("输入直通已开启")
     }
-    val openSystemIme = {
-        ui.tab = ToolTab.KEYBOARD
-        ui.imeMode = ImeMode.SYSTEM
-    }
-    BackHandler { ui.localMenu = true }
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(colors.bg)
-            .then(
-                if (!gamepadPassthrough) {
-                    Modifier.onPreviewKeyEvent {
-                        handleToolkitPadKey(
-                            ui = ui,
-                            session = session,
-                            event = it.nativeKeyEvent,
-                            onSystemIme = openSystemIme,
-                        ) {
-                            activateToolkitBody(ui, session, onOpenSettings, onReconnect, onBackToList)
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .focusRequester(rootFocus)
-            .focusable(),
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            ToolkitToolbar(
-                title = title,
-                status = status,
-                stats = stats,
-                muted = ui.muted,
-                gamepadPassthrough = gamepadPassthrough,
-                onMenu = { ui.localMenu = true },
-                onToggleMute = { toggleMute(ui, session) },
-                onToggleGamepad = onToggleGamepad,
-                onSettings = onOpenSettings,
-                onDisconnect = onDisconnect,
-                compact = false,
-                diagnostics = settings.diagnostics,
-                streamChip = streamChip(settings, member),
-                viewOnly = settings.viewOnly,
-                onOpenControlCenter = onOpenControlCenter,
-            )
-            ToolkitTabs(
-                tab = ui.tab,
-                onTab = {
-                    session.releaseAllKeys()
-                    session.releaseAllMouseButtons()
-                    ui.selectTab(it)
-                },
-                onSystemIme = openSystemIme,
-                compact = true,
-                focusedIndex = if (!gamepadPassthrough && ui.toolkitFocusRow == 0) {
-                    ui.toolkitFocusIndex
-                } else {
-                    null
-                },
-            )
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            ) {
-                ToolkitBody(
-                    ui = ui,
-                    settings = settings,
-                    session = session,
-                    stats = stats,
-                    compact = true,
-                    onReconnect = onReconnect,
-                    onBackToList = onBackToList,
-                )
-            }
-            StreamFooter(gamepadPassthrough)
-        }
-        if (ui.imeMode != ImeMode.HIDDEN) {
-            ImeOverlay(session) { ui.imeMode = ImeMode.HIDDEN }
-        }
-        if (ui.localMenu) {
-            LocalMenuOverlay(
-                gamepadPassthrough = gamepadPassthrough,
-                ui = ui,
-                onClose = { ui.localMenu = false },
-                onToggleGamepad = onToggleGamepad,
-                onSettings = onOpenSettings,
-                onControlCenter = onOpenControlCenter,
-                onDisconnect = onDisconnect,
-            )
-        }
-    }
+    StreamToolkit(
+        title = title,
+        status = status,
+        stats = stats,
+        ui = ui,
+        settings = settings,
+        member = member,
+        session = session,
+        streamChip = streamChip(settings, member),
+        showScreenInput = true,
+        onOpenFiles = onOpenFiles,
+        onUpdateSettings = onUpdateSettings,
+        onDisconnect = onDisconnect,
+        onReconnect = onReconnect,
+        onCopyDiagnostics = onCopyDiagnostics,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -506,55 +657,31 @@ fun SingleStreamingScreen(
     settings: DuoSettings,
     member: MemberState = MemberState(),
     session: SessionController,
-    gamepadPassthrough: Boolean,
-    onToggleGamepad: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenControlCenter: () -> Unit,
+    onOpenFiles: () -> Unit,
+    onUpdateSettings: (DuoSettings) -> Unit,
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
+    onCopyDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalDuoColors.current
-    val rootFocus = remember { FocusRequester() }
-    LaunchedEffect(gamepadPassthrough) {
-        if (!gamepadPassthrough) {
-            repeat(3) {
-                runCatching { rootFocus.requestFocus() }
-                kotlinx.coroutines.delay(80)
-            }
+    LaunchedEffect(Unit) {
+        ui.logEvent("连接建立 · ${streamChip(settings, member)}")
+        ui.logEvent("输入直通已开启")
+    }
+    BackHandler {
+        if (ui.localMenu) {
+            ui.localMenu = false
+        } else if (ui.streamSettingsOpen) {
+            ui.streamSettingsOpen = false
+        } else {
+            ui.localMenu = true
+            ui.drawerExpanded = true
         }
     }
-    val openSystemIme = {
-        ui.tab = ToolTab.KEYBOARD
-        ui.imeMode = ImeMode.SYSTEM
-    }
-    BackHandler { ui.localMenu = true }
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .then(
-                if (!gamepadPassthrough) {
-                    Modifier.onPreviewKeyEvent {
-                        handleToolkitPadKey(
-                            ui = ui,
-                            session = session,
-                            event = it.nativeKeyEvent,
-                            onSystemIme = openSystemIme,
-                        ) {
-                            activateToolkitBody(ui, session, onOpenSettings, onReconnect, onBackToList)
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .focusRequester(rootFocus)
-            .focusable(),
-    ) {
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
         LaunchedEffect(maxWidth) {
-            ui.drawerFraction = if (maxWidth < 700.dp) 0.62f else 0.58f
+            ui.drawerFraction = if (maxWidth < 700.dp) 0.86f else 0.74f
         }
         RemoteVideo(
             track = track,
@@ -563,9 +690,10 @@ fun SingleStreamingScreen(
             session = session,
             onCursorMove = ui::moveCursorTo,
             scale = settings.videoScale,
+            rotationDegrees = com.sour.duoremote.data.localVideoRotation(settings.screenOrientation),
         )
         if (ui.drawerExpanded) {
-            val fraction = ui.drawerFraction.coerceIn(0.30f, 0.68f)
+            val fraction = ui.drawerFraction.coerceIn(0.30f, 0.90f)
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -580,65 +708,36 @@ fun SingleStreamingScreen(
                     ),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().height(20.dp),
+                    Modifier.fillMaxWidth().height(16.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Box(
                         Modifier
-                            .padding(top = 7.dp)
+                            .padding(top = 5.dp)
                             .width(34.dp)
-                            .height(4.dp)
+                            .height(3.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(colors.outlineStrong)
                             .clickable { ui.drawerExpanded = false },
                     )
                 }
-                ToolkitToolbar(
+                StreamToolkit(
                     title = title,
                     status = status,
                     stats = stats,
-                    muted = ui.muted,
-                    gamepadPassthrough = gamepadPassthrough,
-                    onMenu = { ui.localMenu = true },
-                    onToggleMute = { toggleMute(ui, session) },
-                    onToggleGamepad = onToggleGamepad,
-                    onSettings = onOpenSettings,
-                    onDisconnect = onDisconnect,
-                    onCollapse = { ui.drawerExpanded = false },
-                    diagnostics = settings.diagnostics,
+                    ui = ui,
+                    settings = settings,
+                    member = member,
+                    session = session,
                     streamChip = streamChip(settings, member),
-                    viewOnly = settings.viewOnly,
-                    onOpenControlCenter = onOpenControlCenter,
+                    showScreenInput = false,
+                    onOpenFiles = onOpenFiles,
+                    onUpdateSettings = onUpdateSettings,
+                    onDisconnect = onDisconnect,
+                    onReconnect = onReconnect,
+                    onCopyDiagnostics = onCopyDiagnostics,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                ToolkitTabs(
-                    tab = ui.tab,
-                    onTab = {
-                        ui.selectTab(it)
-                    },
-                    onSystemIme = openSystemIme,
-                    compact = true,
-                    focusedIndex = if (!gamepadPassthrough && ui.toolkitFocusRow == 0) {
-                        ui.toolkitFocusIndex
-                    } else {
-                        null
-                    },
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                ) {
-                    ToolkitBody(
-                        ui = ui,
-                        settings = settings,
-                        session = session,
-                        stats = stats,
-                        compact = true,
-                        onReconnect = onReconnect,
-                        onBackToList = onBackToList,
-                    )
-                }
             }
         } else {
             Row(
@@ -650,7 +749,10 @@ fun SingleStreamingScreen(
                     .clip(RoundedCornerShape(DuoRadius.lg))
                     .background(Color(0xCC0B0D10))
                     .border(1.dp, colors.outline, RoundedCornerShape(DuoRadius.lg))
-                    .clickable { ui.drawerExpanded = true }
+                    .clickable {
+                        ui.drawerExpanded = true
+                        ui.localMenu = false
+                    }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -680,11 +782,11 @@ fun SingleStreamingScreen(
                 if (stats.width > 0 && settings.diagnostics) {
                     String.format(
                         Locale.US,
-                        "%d×%d · %.0f FPS · %.0f ms",
+                        "%d×%d · %.0f FPS · %s",
                         stats.width,
                         stats.height,
                         stats.fps,
-                        stats.rttMs,
+                        latencyChip(stats),
                     )
                 } else {
                     title
@@ -713,205 +815,5 @@ fun SingleStreamingScreen(
                 )
             }
         }
-        if (ui.imeMode != ImeMode.HIDDEN) {
-            ImeOverlay(session) { ui.imeMode = ImeMode.HIDDEN }
-        }
-        if (ui.localMenu) {
-            LocalMenuOverlay(
-                gamepadPassthrough = gamepadPassthrough,
-                ui = ui,
-                onClose = { ui.localMenu = false },
-                onToggleGamepad = onToggleGamepad,
-                onSettings = onOpenSettings,
-                onControlCenter = onOpenControlCenter,
-                onDisconnect = onDisconnect,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SmallIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    danger: Boolean = false,
-) {
-    val colors = LocalDuoColors.current
-    IconButton(onClick = onClick, modifier = Modifier.size(28.dp)) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = if (danger) colors.error else colors.textSecondary,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-private fun toggleMute(ui: StreamingUiState, session: SessionController) {
-    ui.muted = !ui.muted
-    session.setAudioPlayout(!ui.muted)
-}
-
-@Composable
-private fun StreamFooter(gamepadPassthrough: Boolean) {
-    val colors = LocalDuoColors.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .padding(horizontal = 16.dp)
-            .drawBehind {
-                drawLine(
-                    colors.outline.copy(alpha = 0.45f),
-                    Offset(0f, 0f),
-                    Offset(size.width, 0f),
-                    1.dp.toPx(),
-                )
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        FooterHint("手柄", if (gamepadPassthrough) "直通电脑" else "本地操作")
-        if (gamepadPassthrough) {
-            // Every pad key goes to the PC in passthrough; system back (Select) stays local.
-            FooterHint("SELECT", "本地菜单")
-        } else {
-            FooterHint("A", "本地菜单")
-        }
-        FooterHint("触摸", "工具箱")
-        Spacer(Modifier.weight(1f))
-        Text(
-            if (gamepadPassthrough) "START 属于远端手柄" else "START 打开手柄说明",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.textTertiary,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun FooterHint(key: String, action: String) {
-    val colors = LocalDuoColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            key,
-            style = DuoMonoStyle.copy(fontSize = 9.sp),
-            color = colors.textSecondary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.surface1)
-                .border(1.dp, colors.outline, RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-        )
-        Text(
-            action,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.textTertiary,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * Activates one content-row control in the current tab. Kept outside Compose so the Activity
- * window can drive the same focus tree when the bottom display does not own input focus.
- */
-internal fun activateToolkitBody(
-    ui: StreamingUiState,
-    session: SessionController,
-    onOpenSettings: () -> Unit,
-    onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
-) {
-    when (ui.tab) {
-        ToolTab.TOUCHPAD -> when (ui.toolkitBodyIndex) {
-            0 -> touchpadClick(ui, session, 1)
-            1 -> touchpadClick(ui, session, 16)
-            2 -> touchpadClick(ui, session, 2)
-            3 -> toggleDragLock(ui, session)
-            4 -> onOpenSettings()
-        }
-
-        ToolTab.SHORTCUTS -> ToolkitShortcuts.getOrNull(ui.toolkitBodyIndex)?.let {
-            session.shortcut(it.keys)
-        }
-
-        ToolTab.STATS -> when (ui.toolkitBodyIndex) {
-            0 -> onReconnect()
-            1 -> onBackToList()
-        }
-
-        ToolTab.KEYBOARD -> Unit
-    }
-}
-
-/**
- * Local-operation pad navigation: tab row first, then the content row.
- */
-private fun handleToolkitPadKey(
-    ui: StreamingUiState,
-    session: SessionController,
-    event: KeyEvent,
-    onSystemIme: () -> Unit,
-    onActivateBody: () -> Unit,
-): Boolean {
-    if (event.action != KeyEvent.ACTION_UP) return false
-    if (ui.imeMode != ImeMode.HIDDEN || ui.localMenu) return false
-    return when (event.keyCode) {
-        KeyEvent.KEYCODE_BUTTON_L1 -> {
-            session.releaseAllKeys()
-            session.releaseAllMouseButtons()
-            ui.moveTab(-1)
-            true
-        }
-
-        KeyEvent.KEYCODE_BUTTON_R1 -> {
-            session.releaseAllKeys()
-            session.releaseAllMouseButtons()
-            ui.moveTab(1)
-            true
-        }
-
-        KeyEvent.KEYCODE_DPAD_LEFT -> {
-            ui.moveToolkitFocus(-1)
-            true
-        }
-
-        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            ui.moveToolkitFocus(1)
-            true
-        }
-
-        KeyEvent.KEYCODE_DPAD_UP -> {
-            ui.moveToolkitRow(down = false)
-            true
-        }
-
-        KeyEvent.KEYCODE_DPAD_DOWN -> {
-            ui.moveToolkitRow(down = true)
-            true
-        }
-
-        KeyEvent.KEYCODE_BUTTON_A -> {
-            if (ui.toolkitFocusRow == 0) {
-                ui.activateToolkitFocus(onSystemIme)
-            } else {
-                onActivateBody()
-            }
-            true
-        }
-
-        KeyEvent.KEYCODE_BUTTON_B -> {
-            ui.localMenu = true
-            true
-        }
-
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
-
-        else -> false
     }
 }

@@ -27,6 +27,8 @@ data class ActiveTransfer(
     val batchIndex: Int = 0,
     /** Total number of files in the batch; 0 when this is a single-file transfer. */
     val batchTotal: Int = 0,
+    /** Full target path for uploads (remote computer path); empty when unknown. */
+    val destination: String = "",
 ) {
     val progress: Float
         get() = if (total <= 0L) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
@@ -45,16 +47,21 @@ data class FileTransferState(
 
     companion object {
         fun parentOf(path: String): String? {
-            val normalized = path.trimEnd('\\')
-            if (normalized.length <= 2) return null
-            val index = normalized.lastIndexOf('\\')
+            val normalized = path.trimEnd('\\', '/')
+            if (normalized.isEmpty()) return null
+            if (normalized.length <= 2 && normalized.getOrNull(1) == ':') return null
+            val index = normalized.lastIndexOfAny(charArrayOf('\\', '/'))
             if (index < 0) return null
+            if (index == 0) return "/"
             val parent = normalized.substring(0, index)
             return if (parent.length == 2 && parent[1] == ':') "$parent\\" else parent
         }
 
-        fun childOf(base: String, name: String): String =
-            if (base.endsWith("\\")) base + name else "$base\\$name"
+        fun childOf(base: String, name: String): String {
+            if (base.endsWith("\\") || base.endsWith("/")) return base + name
+            val sep = if ('\\' in base || base.contains(':')) "\\" else if ('/' in base) "/" else "\\"
+            return "$base$sep$name"
+        }
     }
 }
 
@@ -175,6 +182,7 @@ class FileTransferEngine(
                     message = "准备上传",
                     batchIndex = batchIndex,
                     batchTotal = batchTotal,
+                    destination = joinRemotePath(remoteDir, name),
                 ),
                 error = null,
                 notice = null,
@@ -193,6 +201,11 @@ class FileTransferEngine(
         )
         if (!sent) failUpload("文件通道未就绪")
         return sent
+    }
+
+    private fun joinRemotePath(dir: String, name: String): String {
+        val base = dir.trimEnd('\\', '/')
+        return if (base.isEmpty()) name else "$base\\$name"
     }
 
     @Synchronized

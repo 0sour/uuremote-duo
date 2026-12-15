@@ -22,31 +22,51 @@ object ConnectOptions {
         fps: Int = 60,
         quality: Int = 3,
         maxBitrateMbps: Int = 0,
-        followLocal: Boolean = false,
         features: FeatureFlags = FeatureFlags(),
         captureType: Int = CAPTURE_DESKTOP,
         typeValue: Int = -1,
+        /** The controller's own device ID, not the controlled PC's ID. */
+        deviceId: String? = null,
+        clientVersion: String = "4.46.0",
+        /**
+         * The controller's physical display size. CaptureParams field 5 describes the
+         * controller panel, not the requested stream size; the host feeds it into its
+         * display-layout initialization. Keeping it at the stream size (e.g. 720p) makes
+         * the host start at the stale layout and switch resolution mid-session.
+         */
+        localWidth: Int = width,
+        localHeight: Int = height,
     ): ByteArray {
         require(width in 16..7680 && height in 16..4320) { "Invalid resolution" }
+        require(localWidth in 16..7680 && localHeight in 16..4320) { "Invalid local resolution" }
         require(fps in 1..240) { "Invalid fps" }
         require(quality in 0..10) { "Invalid quality" }
         require(maxBitrateMbps in 0..500) { "Invalid bitrate" }
 
-        val resolution = ProtoWriter().apply {
+        val requestedResolution = ProtoWriter().apply {
             integer(1, width.toLong())
             integer(2, height.toLong())
+        }.toByteArray()
+        val localResolution = ProtoWriter().apply {
+            integer(1, localWidth.toLong())
+            integer(2, localHeight.toLong())
         }.toByteArray()
 
         val capture = ProtoWriter().apply {
             integer(1, fpsClass(fps).toLong())
             integer(2, quality.toLong())
             integer(3, 1)
-            // Keep the previously verified FOLLOW_LOCAL path for 1080p/window; pin smaller
-            // explicit sizes with RESOLUTION so the host actually scales down.
-            integer(4, if (followLocal || (width == 1920 && height == 1080)) 2 else 4)
-            message(5, resolution)
-            message(6, resolution)
+            // 4 = ChooseType_RESOLUTION. Always pin the requested size from fields 5/6;
+            // the follow-local path (2) let the host reconfigure capture on its own.
+            integer(4, 4)
+            message(5, localResolution)
+            message(6, requestedResolution)
             if (maxBitrateMbps > 0) integer(8, maxBitrateMbps.toLong())
+            // Keep the host out of automatic frame-quality mode and pin the frame counter to the
+            // requested cadence. doke69 sets these explicitly; omitting them lets the host
+            // reconfigure video settings on its own.
+            integer(10, 0)
+            integer(11, fps.toLong())
         }.toByteArray()
 
         val decoder = ProtoWriter().apply {
@@ -62,7 +82,12 @@ object ConnectOptions {
             message(3, capture)
             message(4, decoder)
             integer(8, 2)
+            if (!deviceId.isNullOrBlank()) text(9, deviceId)
+            // 1 = ControlConnectType_NORMAL; the host uses the same field to distinguish
+            // assistance sessions, which can gate display changes.
+            integer(10, 1)
             message(11, features.encode())
+            text(12, clientVersion)
         }.toByteArray()
     }
 

@@ -53,13 +53,13 @@ class SettingsUiStateTest {
     }
 
     @Test
-    fun rowsCoverAllSevenCategories() {
+    fun rowsCoverAllCategories() {
         val settings = com.sour.duoremote.data.DuoSettings()
         SettingsCategory.entries.forEach { category ->
             val rows = settingsRows(category, settings, {}, {})
             assertTrue("$category should have rows", rows.isNotEmpty())
         }
-        assertEquals(7, SettingsCategory.entries.size)
+        assertEquals(8, SettingsCategory.entries.size)
     }
 
     @Test

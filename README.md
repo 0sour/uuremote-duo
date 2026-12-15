@@ -10,12 +10,12 @@
 </p>
 
 <p align="center">
-  <b>Status: development</b> · v0.4.0-dev · Android 8.0+ · GPL-3.0
+  <b>Status: beta preparation</b> · v0.4.0 · Android 8.0+ · GPL-3.0
 </p>
 
-> **开发中，暂不发布 Release，也不在仓库提供 APK。** 当前版本已在 Retroid Pocket Duo 上完成串流、控制中心、单屏模式和手柄焦点验收，但仍有部分边界功能未实现或未做故障注入测试。
+> **测试版准备中。** 当前代码已在 Retroid Pocket Duo 上完成串流、双屏/单屏、屏幕切换与超级屏、串流设置和文件传输新流程的主要验收；尚未实现或未完整验收的边界功能见[功能与边界](#功能与边界)与[路线图](#路线图)。
 >
-> 本项目是非官方第三方客户端，与网易 / UU 远程无隶属关系。请自行确认账号与目标电脑的使用授权。
+> 本项目是非官方第三方客户端，与网易 / UU 远程无隶属关系。请自行确认账号与目标电脑的使用授权。源码仓库不提交 APK 二进制；测试版发布后请从 GitHub Releases 获取。
 
 ---
 
@@ -40,24 +40,25 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 
 它直接实现 UU 远程的主控协议与标准 Android WebRTC，不依赖官方 Android 客户端，也不使用官方 `libstreamer.so`：
 
-- **双屏**：上屏只读视频/详情，下屏是唯一操作面；单屏时整个屏幕是唯一操作面。
-- **手柄优先**：焦点环常驻，方向键/左摇杆移动焦点，B 确认、A 返回，L1/R1 切分类，L2/R2 切控制中心子页。
-- **串流**：UU 信令 + WebRTC H.264/Opus；支持分辨率、帧率、画质、码率、画面缩放。
-- **本地优先**：控制中心、设置、帮助、本地菜单都能在不退出串流的情况下操作。
+- **双屏**：上屏只读视频/摘要/流程概览，下屏是唯一操作面；单屏时整个屏幕是唯一操作面。
+- **串流**：UU 信令 + WebRTC H.264/Opus；支持分辨率、帧率、画质、码率、画面缩放、主机光标合成、屏幕切换/本地旋转、超级屏与虚拟屏。
+- **串流内左侧栏**：串流设置、文件传输、屏幕、超级屏、复制诊断、断开串流；触摸优先，串流时实体手柄直通远端。
+- **本地优先**：设置、文件传输、屏幕与超级屏面板都能在不退出串流的情况下操作。
+- **手柄优先**：主页/设置/账号/设备管理/文件页等本地页面保留焦点环与实体手柄导航（方向键/左摇杆移动、B 确认、A 返回、L1/R1 分类、L2/R2 子页）。
 
 ## 当前状态
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `0.4.0`（development，versionCode 4） |
+| 版本 | `0.4.0`（测试版准备中，versionCode 4） |
 | 主要验证设备 | Retroid Pocket Duo（双屏 1920×1080 + 1280×960，Android 掌机） |
-| 开发范围 | **当前聚焦双屏**（上屏只读 + 下屏操作）；单屏布局保留代码，暂不作为近期验收目标，等双屏大致完整后再补（与 Bili-Duo 的节奏一致） |
-| 自动测试 | JVM 单测通过（CI 执行） |
-| 构建 | debug / R8 release（默认未签名）通过；lint 通过 |
-| 发布 | **没有 GitHub Release，没有随仓库分发的 APK** |
-| 网络验收 | 1080p60 / 720p30、控制中心重连、仅观看、fit/fill 缩放、文件传输与文件夹上下传、文件专用会话/盘符导航、本机文件三栏页已真机验证 |
-| 会员适配 | 已按 UU 4.50.1 的 `member_type` / 试用 / 到期字段展示免费、VIP、SVIP；VIP 与免费账号均已在 Duo 真机确认，免费档连接时收敛到 30 帧 / 高清 / 自动码率，设置与控制中心会提示升级 |
-| 尚未复测 | 断网自动重连、剪贴板双向、手柄震动、双屏热插拔、码率逐档 |
+| 开发范围 | **当前聚焦双屏**（上屏只读 + 下屏操作）；单屏布局保留代码，暂不作为近期验收重点 |
+| 自动测试 | 186 个 JVM 单测通过（CI 执行） |
+| 构建 | debug / R8 release 通过；lint 通过；本地配置 keystore 后 debug 与 release 使用同一签名 |
+| 发布 | 测试版准备中；**源码仓库不提交 APK**，发布产物走 GitHub Releases |
+| 网络验收 | 1080p60 / 720p30、H.264 RTX 卡顿修复、主机合成光标、超级屏开关与缩放、屏幕切换与本地旋转、文件传输协议/文件夹上下传已真机验证 |
+| 会员适配 | 已按 UU 4.50.1 的 `member_type` / 试用 / 到期字段展示免费、VIP、SVIP；免费档连接时收敛到 30 帧 / 高清 / 自动码率 |
+| 尚未复测 | 文件传输新流程端到端、虚拟屏创建/删除的真实主机行为；断网自动重连、剪贴板往返、手柄震动、双屏热插拔、码率逐档 |
 
 ## 功能与边界
 
@@ -66,66 +67,68 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 模块 | 内容 |
 | --- | --- |
 | 登录 | 扫码登录、短信登录、token 持久化；登录页支持单屏二维码 |
-| 界面 | 参考 LumaDuo 前端重做的左侧导航 + 顶栏 + 模式栏壳层；设备页为左列表右详情，账号页展示会员权益，设置页保留 7 类并统一手柄焦点环 |
-| 设备 | 设备列表、在线状态、手动刷新、连接偏好摘要；设备管理页支持重命名、重启、从账号移除（带确认）；支持在线优先/按名称/最近连接排序 |
-| 串流 | 加入房间、信令、control、WebRTC H.264/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps |
-| 会员 | 读取昵称、`member_type`、试用状态与到期时间；免费版连接时按 30 帧 / 高清 / 自动码率收敛，VIP / SVIP 保留保存值；控制中心与设置对超出免费档的操作给出升级提示并链接官方会员页；不做任何客户端解锁或校验绕过 |
-| 双屏 | 上屏 Activity 只读视频/摘要；下屏 Presentation 承载完整 UI |
-| 单屏 | 上屏或下屏作为唯一宿主；设置、账号、控制中心、本地菜单均有单屏布局 |
-| 手柄 | XInput 位掩码直通、16ms `gpd_update`、零值释放、`gpd_disconnect`、震动消息 |
-| 手柄映射 | 桌面 / FPS / 模拟器三套模板，实体手柄转键鼠；关闭时仍直通电脑；设置与控制中心均可切换 |
-| 焦点 | 方向键/左摇杆移动、B 确认、A 返回、L1/R1 分类、L2/R2 子页、START 帮助；文件页与本机文件页为纯 D-pad 焦点树（左栏 ↔ 列表 ↔ 右栏动作），多选保留 Y，空列表也会显示焦点环 |
-| 控制中心 | 画面/显示、外设、安全、更多；画面改动待应用，X 应用并重连 / Y 取消；免费档超出 30 帧 / 高清 / 自动码率时弹出会员提示 |
-| 设置 | 画面、屏幕、外设、安全、网络、外观、关于 7 类；DataStore 持久化；双屏亮度联动、设备排序；免费档显示上限标记并在越级调整时提示升级 |
-| 观看模式 | 仅观看：客户端侧释放并拦截手柄/键鼠/触摸/文字，暂停剪贴板；非被控端强制 |
+| 界面 | LumaDuo 风格壳层（左侧导航 + 顶栏 + 模式栏）；全局设置 8 类（画面/屏幕/超级屏/外设/安全/网络/外观/关于）；串流内设置 480px 左侧栏两级分类，按 1280×960 下屏原生比例设计 |
+| 设备 | 设备列表、在线状态、手动刷新、连接偏好摘要；设备管理页支持重命名、重启、从账号移除（带确认）；在线优先/按名称/最近连接排序 |
+| 串流 | 加入房间、信令、control、WebRTC H.264/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps；H.264 SDP 手工协商 RTX 修复周期性 ~3s 卡顿 |
+| 会员 | 读取昵称、`member_type`、试用状态与到期时间；免费版连接时按 30 帧 / 高清 / 自动码率收敛，VIP / SVIP 保留保存值；不做客户端校验绕过 |
+| 双屏/单屏 | 上屏 Activity 只读视频/摘要；下屏 Presentation 承载完整 UI；单屏由上屏或下屏作为唯一宿主 |
+| 屏幕切换 | 串流左侧栏「屏幕」列出 Main 7 屏幕源，按 `CaptureSetting.screen_id` 切屏；切屏/退出超级屏后按 follow-remote 恢复原生完整采集 |
+| 本地旋转 | 屏幕面板支持 自动 / 0° / 90° / 180° / 270° 本地旋转；180° 用 EGL 水平+垂直镜像，触屏/触摸板/光标输入坐标同步补偿 |
+| 超级屏 | 串流左侧栏「超级屏」独立面板：总开关 + 分辨率（跟随当前屏 / 1920×1080 / 2560×1440 / 3840×2160）+ 缩放（100/125/150/175/200%），无刷新率选项；全局设置提供同一组默认值；`dpi_scale` 直接发送缩放百分比 |
+| 虚拟屏 | 屏幕面板可创建 1920×1080 虚拟屏（RPC 12）并按行删除（RPC 13）；上限 3 个虚拟屏、物理+虚拟最多 5 个；超级屏开启或仅观看时禁用 |
+| 输入模式 | 上屏输入模式：关闭 / 触屏 / 触摸板（双屏默认关闭）；触屏走原生 `touch_native`；始终由主机合成光标并隐藏本地虚拟光标 |
+| 输入 | 触摸板相对/绝对移动、双指滚动/右键、长按拖拽、快捷键、系统输入法（内置拼音键盘已移除）、文字剪贴板（默认关）；设置亮度调整已移除 |
+| 手柄 | 串流时实体手柄始终直通远端（串流本地手柄导航已暂停，避免与远端游戏冲突）；其他本地页面保留手柄焦点树；XInput 位掩码、16ms `gpd_update`、零值释放、`gpd_disconnect` |
+| 文件传输 | 串流左侧栏/设备管理进入；新流程：首页三入口（队列/历史、从远程下载、从本地上传）、两步选文件与选位置、顺序队列、持久化历史；本机文件为 app 内按存储卷（本机/SD 卡/U 盘）浏览页（所有文件访问权限）；远端目录浏览、单/多文件与文件夹递归上下传；上屏只读流程概览 |
+| 观看模式 | 仅观看：客户端侧释放并拦截手柄/键鼠/触摸/文字，暂停剪贴板，禁用文件/屏幕切换等写操作；非被控端强制 |
 | 画面缩放 | `fit` / `fill` / `original`；触屏坐标映射同步；本地即时生效，不重连 |
-| 输入 | 触摸板、直接触摸视频、系统 IME（内置拼音键盘已暂时移除）、快捷键、文字剪贴板（默认关） |
-| 文件传输 | 设备管理/控制中心进入；使用 `CT_FILETRANSFER` 文件专用会话（不请求桌面采集）；左栏 A–Z 盘符探测、当前路径在页签下方；三栏焦点树（位置/列表/右栏动作）；远端目录浏览、单/多文件与文件夹（含子目录）上下传；本机文件为 app 内三栏浏览页（应用目录/授权文件夹/下载文件夹），支持多选与整文件夹上传；重名自动改名 |
-| 诊断 | 可选 FPS / 码率 / RTT / 丢包 / 首帧 / 丢帧统计；默认关闭 |
-| 品牌 | A1 双屏手柄 adaptive icon；登录、上屏摘要、账号、关于使用同一双色短标 |
+| 诊断 | 可选 FPS / 码率 / RTT / 丢包 / 首帧 / 丢帧统计；详情页只读；复制诊断信息 |
+| 品牌 | A1 双屏手柄 adaptive icon；应用内品牌位使用 512 图标；扁平双色双屏语言 |
 
 ### 部分可用 / 未完整验收
 
 | 模块 | 说明 |
 | --- | --- |
+| 文件传输新流程 | 队列/历史/两步选择 UI 与协议已实现并单测覆盖；真实主机端到端（顺序队列、历史持久化、重试、删除、打开、>100MB、5000 文件上限）待复测 |
+| 虚拟屏 | RPC 12/13、状态机、超时与面板已完成并通过单测；真实 Windows 主机上的创建/删除与多屏行为待复测 |
 | 断网自动重连 | 2/4/8 秒退避 + 5 秒看门狗已实现，未做真实断网故障注入 |
 | 剪贴板双向 | 文字 TEXT 通道与回声抑制已实现，单测覆盖，未做完整真机往返 |
 | 手柄震动 | `gpd_vibration` 协议已接，未逐游戏/逐强度验证 |
 | SendToRom 兜底 | `text_input` 失败回退 TEXT 通道，未做真机故障注入 |
 | 双屏热插拔 | Presentation 随 display 增减重建，未做完整拔插压力测试 |
 | 码率逐档 | 自动 / 20 / 50 / 100 / 200 / 500 Mbps 选项存在，未逐档长期观察 |
-| 会员字段 | 解析按 UU 4.50.1 的 `member_type` / `member_trial_status` / `member_expired_at` 实现；旧版 3.5.0 头若返回缺少 `member_type`，会视为未知并保留 VIP 画质，需真机确认当前接口返回 |
+| 会员字段 | 解析按 UU 4.50.1 字段实现；旧版响应缺少 `member_type` 时视为未知并保留 VIP 画质 |
 
-### 明确不做（v1 边界）
+### 尚未实现 / 后续
 
-| 功能 | 原因 / 计划 |
+| 功能 | 说明 |
 | --- | --- |
-| 拖放、剪贴板文件 | 文件夹（含子目录）与多文件顺序传输已落地；拖放与剪贴板文件后续 |
-| 多显示器 / 超级屏 / 虚拟屏 | 需要 STREAMER 多流与电脑端能力，后续 |
-| HDR / 4K / 144Hz / H.265 / AV1 | 需要协议档位、编码器与硬解能力，后续 |
+| 多视频轨道切换 | 单轨道切屏已通过 `CaptureSetting.screen_id` 可用；多 `video_track_index` / `SendVideoTrackRequest` 未接 |
+| 拖放、剪贴板图片/文件 | 文件夹与多文件顺序传输已落地；Android 拖放、剪贴板文件/图片未做 |
+| 下载断点续传 / 暂停恢复 | 协议有续传点字段，UI 与任务恢复未做 |
+| H.265 / AV1 / HDR / 真彩 | 当前仅 H.264；4K/144Hz 档位未完整验证 |
+| 远程关机 / 定时关机 | 重启已接账号 API；关机/定时需被控端 RPC |
+| 隐私屏 / 锁屏保护 / 防窥屏 / 指纹确认 | 设置中部分占位，协议未接 |
+| 终端 / 端口映射 | 需被控端 RPC 与终端通道 |
+| 自动更新 / 多语言 / 主机系统指标 | 后续产品化项 |
 | 远程开机（WOL） | **暂不做**：没有可唤醒的测试硬件/被控端条件，无法验收 |
-| 关机 / 定时关机 | 重启已通过账号 API 接入；关机和定时需要电脑端 RPC，后续 |
-| 终端 / 端口映射 | 需要电脑端 RPC 与端口映射，后续 |
-| 按键映射 / 虚拟按键 / 宏 / 轮盘 | 不做触屏虚拟按键；实体手柄→键鼠模拟列为 P2 |
-| 麦克风 / 语音 | v1 不采集 |
-| 后台小窗（PiP） | 单屏串流按 Home 进入画中画，已在 Duo 验证 |
-| 多语言 / 更新检查 | 后续 |
-| 被控端强制的观看模式 | 当前“仅观看”是本机客户端门控，不是安全隔离 |
+| 麦克风 / 语音 | 当前不采集 |
+| 触屏虚拟按键 / 宏 / 轮盘 | 不做；实体手柄直通为主 |
 
 ## 技术栈
 
 | 层 | 选型 |
 | --- | --- |
 | 语言 | Kotlin `1.9.23`，JDK 17 |
-| UI | Jetpack Compose BOM `2024.04.01`，Material 3，自定义双屏主题/焦点环 |
+| UI | Jetpack Compose BOM `2024.04.01`，Material 3，自定义 Luma 双屏主题/焦点环/动效 |
 | 宿主 | 单 Activity + `Presentation` 副屏；Activity 作用域共享状态，不用导航图 |
 | 构建 | AGP `8.4.0`，Gradle `8.7`，compileSdk/targetSdk 34，minSdk 26 |
 | 网络 | OkHttp `4.12.0`，Gson `2.10.1`，Kotlin Coroutines `1.8.0` |
-| 实时 | `io.github.webrtc-sdk:android:125.6422.07`（H.264 / Opus） |
+| 实时 | `io.github.webrtc-sdk:android:125.6422.07`（H.264 / Opus，SDP 手工加 RTX） |
 | 存储 | DataStore Preferences；EncryptedSharedPreferences / Android Keystore 保存敏感材料 |
 | 二维码 | ZXing core `3.5.3` |
 | 测试 | JUnit 4，MockWebServer；JVM 单测由 CI 执行 |
-| CI | GitHub Actions：单测 + debug APK artifact；**不创建 Release** |
+| CI | GitHub Actions：单测 + debug APK artifact |
 
 ## 架构
 
@@ -135,16 +138,15 @@ flowchart TB
     A["MainActivity<br/>上屏 Activity"] --> R["路由与共享状态"]
     P["DuoPresentation<br/>下屏 Presentation"] --> R
     R --> H["主页 / 设备"]
-    R --> S["设置 · 7 类"]
+    R --> S["设置 · 8 类"]
     R --> AC["账号"]
-    R --> CC["串流控制中心"]
-    R --> F["文件传输"]
+    R --> F["文件传输新流程"]
     H --> SC["SessionController"]
-    CC --> SC
     F --> SC
     S --> DS["SettingsStore<br/>DataStore"]
     SC --> GP["手柄 / gpd_*"]
     SC --> RTC["WebRTC<br/>H.264 + Opus"]
+    SC --> PROTO["Main 21/22 RPC<br/>CaptureSetting / 超级屏 / 虚拟屏"]
   end
   SC --> API["UU API / 信令"]
   RTC --> PC["Windows 被控端"]
@@ -153,10 +155,13 @@ flowchart TB
 
 关键设计：
 
-- **上屏只读**：上屏不放可聚焦控件；下屏/单屏是唯一焦点树，因此不需要“上下屏切焦点”键。
-- **路由在 Activity 作用域**：`Home / Settings / Account / ControlCenter` 由 Activity 持有，Presentation 重建不会丢状态。
-- **控制中心草稿**：画面类改动先写入 draft，应用时才落盘并重连；外设/安全即时生效。
-- **输入抑制**：本地菜单、IME、设置、帮助打开时暂停直通并释放按键，关闭后恢复。
+- **上屏只读**：上屏不放可聚焦控件；下屏/单屏是唯一焦点树。
+- **路由在 Activity 作用域**：`Home / Settings / Account / Files / Devices` 由 Activity 持有，Presentation 重建不会丢状态；旧 v1 控制中心与旧文件页死代码已删除。
+- **串流 v2 工具箱**：串流中的本地菜单为触摸优先的左侧栏；串流设置、屏幕、超级屏为独立抽屉/面板，互不重复。
+- **串流时手柄直通**：本地手柄导航在串流页暂停，手柄输入始终发往远端；其他页面仍保留焦点树。
+- **主机合成光标**：`CursorSetting{cursor_capture:true}` 始终开启，客户端不再绘制本地虚拟光标，避免双光标不同步。
+- **超级屏/虚拟屏 RPC 走 TEXT PPID 51**：与官方运行时设置通道一致；`screen_id=-1` 作为超级屏切换后的单活屏哨兵。
+- **输入抑制**：本地菜单、输入法、设置、帮助打开时暂停直通并释放按键，关闭后恢复。
 
 ## 连接流程
 
@@ -172,6 +177,7 @@ sequenceDiagram
   S->>P: 建立会话
   D->>P: WebRTC 视频 + 手柄/键鼠输入
   P-->>D: H.264 视频 / Opus 音频
+  D->>P: TEXT PPID51 RPC（采集/屏幕/超级屏/虚拟屏/文件）
 ```
 
 ## 项目结构
@@ -183,18 +189,27 @@ uuremote-duo/
 │       ├── java/com/sour/duoremote/
 │       │   ├── MainActivity.kt        # 路由、双屏宿主、集中按键分发
 │       │   ├── data/                 # SettingsStore 等本地状态
-│       │   ├── protocol/             # UU API / 信令 / WebRTC / QR
-│       │   ├── session/              # SessionController、手柄、剪贴板
-│       │   └── ui/                   # 主页 / 设置 / 控制中心 / 串流 / 组件
-│       └── res/                      # adaptive icon、主题、字符串
-├── 原型/                             # 文件传输页方向 A/B/C HTML 原型
+│       │   ├── protocol/             # UU API / 信令 / WebRTC / QR / proto 编解码
+│       │   ├── session/              # SessionController、文件传输引擎与队列
+│       │   └── ui/
+│       │       ├── streaming/        # 串流页 v2、设置、屏幕、超级屏、触摸板/键盘
+│       │       ├── files/            # 文件传输新流程、浏览器、上屏概览
+│       │       ├── settings/         # 全局设置（含超级屏分页）
+│       │       ├── shell/            # 主页/设备/账号壳层页
+│       │       └── luma/             # Luma 主题、焦点环、动效
+│       └── res/                      # adaptive icon、主题、字符串、file_paths
+├── 原型/                             # 串流页 v2、文件传输 v2 HTML 设计稿
 ├── docs/
-│   ├── BUILDING.md                   # 构建与真机调试
+│   ├── BUILDING.md                   # 构建、真机调试、签名与排查
+│   ├── RELEASING.md                  # 发布构建与签名
 │   ├── feature-matrix.md             # 功能矩阵与边界
 │   ├── feature-parity.md             # 官方/第三方对照
+│   ├── file-transfer.md              # 文件传输协议、队列与限制
 │   ├── device-management.md          # 重命名/重启/移除设备
-│   ├── file-transfer.md              # 文件传输协议与限制
-│   ├── gamepad-emulation.md          # 桌面/FPS/模拟器手柄映射
+│   ├── gamepad-emulation.md          # 手柄映射
+│   ├── protocol-map.md               # UU 协议字段、RPC 与踩坑记录
+│   ├── remote-desktop-practices.md   # 第三方远控做法与调研
+│   ├── research-touchpad-keyboard.md # 触摸板/屏幕键盘调研
 │   ├── v1-checklist.md               # 验收清单
 │   └── ui/                           # HTML 设计稿、图标、规范
 ├── .github/workflows/android.yml     # 单测 + debug 构建
@@ -226,20 +241,21 @@ APK 输出：
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release.apk   # 配置签名后
 ```
 
-更细的环境、代理绕过、双屏 display id 和 adb 命令见 [docs/BUILDING.md](docs/BUILDING.md)。
+更细的环境、中文路径/测试 argfile 排查、双屏 display id 和 adb 命令见 [docs/BUILDING.md](docs/BUILDING.md)。
 
 ### CI
 
-GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` 与 `:app:assembleDebug`，
-并上传 debug APK artifact；**不创建 Release**。
+GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` 与 `:app:assembleDebug`，并上传 debug APK artifact；不创建 Release。
 
-### 签名材料
+### 签名（统一签名）
 
-- 仓库**不包含**官方签名 key、keystore、token 或官方 APK。
-- 首次运行时从用户本地提供的官方 UU TV APK 导入 24 字节签名材料，校验指纹后加密保存；不会写入日志。
-- Release 构建默认不签名；需要时通过本地 `keystore.properties` 或环境变量提供，相关文件已被 `.gitignore` 排除。
+- 本地通过根目录 `keystore.properties`（已被 `.gitignore` 排除）或环境变量提供签名材料。
+- **配置签名后，debug 与 release 共用同一把 key**：测试包可覆盖安装并保留登录状态，后续测试版也使用同一签名。
+- 未配置 `keystore.properties` 时，debug 使用 Android 默认 debug key，release 产出未签名 APK（便于 CI/混淆检查）。
+- `keystore.properties`、`signing/`、`*.keystore`、`*.jks` 均不进入仓库。
 
 ## 签名、隐私与安全
 
@@ -248,7 +264,7 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 - 官方 APK、提取出的签名 key、keystore、token、二维码内容
 - 账号昵称、手机号、设备主机名、SDP、IP、连接日志
 - 真机测试截图、设计稿渲染截图（`docs/ui/shots/` 已忽略）
-- 构建产物、`local.properties`、`.tmp/`、`research/`
+- 构建产物、`local.properties`、`.tmp/`、`research/`、`androguard.db`
 
 提交 issue / PR 时请不要粘贴 token、二维码、SDP、IP、账号或完整日志。日志中的敏感字段应在应用侧脱敏。
 
@@ -256,22 +272,21 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 
 - 设计规范：[docs/ui/spec.md](docs/ui/spec.md)、[docs/ui/tokens.md](docs/ui/tokens.md)、[docs/ui/focus.md](docs/ui/focus.md)
 - 图标定稿：[docs/ui/icon.md](docs/ui/icon.md)
-- 图标方向与位置对比：[docs/ui/icon-concepts.html](docs/ui/icon-concepts.html)、[docs/ui/icon-a-positions.html](docs/ui/icon-a-positions.html)
-- 页面设计稿：[docs/ui/](docs/ui/)
+- 页面设计稿：[docs/ui/](docs/ui/)；串流页 v2：[原型/串流页/串流页-v2.html](原型/串流页/串流页-v2.html)；文件传输 v2：[原型/文件传输/文件传输-v2.html](原型/文件传输/文件传输-v2.html)
 - 触摸板/屏幕键盘调研：[docs/research-touchpad-keyboard.md](docs/research-touchpad-keyboard.md)
+- 官方协议地图与排查手册：[docs/protocol-map.md](docs/protocol-map.md)
+- 第三方 UU 客户端/远控做法与踩坑：[docs/remote-desktop-practices.md](docs/remote-desktop-practices.md)
 - 壳层前端参考 LumaDuo（GPL-3.0）：沿用其侧栏/顶栏/模式栏结构、焦点环与 `LumaTheme` 令牌，按 UUYC 的青色品牌色重绘；版权与来源见 [NOTICE](NOTICE)。
 - 最终图标：A1「双屏手柄」，与 Bili-Duo 同一套扁平双屏语言；黑底、白描上屏、青描下屏。
-- **不采用单色/主题图标**：单色会让上下屏与手柄细节糊在一起；adaptive icon 只有 background + foreground。
 
 ## 路线图
 
 | 阶段 | 内容 |
 | --- | --- |
-| 当前 | 文件传输与本机文件页：文件专用会话、盘符导航、纯 D-pad 焦点树，已在 Duo release 验收 |
-| 下一步 | 触摸板与屏幕键盘重做（参考 Parsec/Moonlight/RustDesk/AnyDesk 等）；拖放、剪贴板文件；多显示器/超级屏（依赖电脑端能力） |
-| 暂缓 | 单屏模式完善与验收：保留现有布局，不单独设计，等双屏大致完成后再做 |
-| 后续 | HDR/4K/H.265、远开/关机、终端/端口映射 |
-| P2 | 自定义手柄映射模板（不做虚拟按键/宏/轮盘） |
+| 当前（v0.4.0 测试版） | 串流 v2 界面、串流内设置重做、超级屏、屏幕切换与本地旋转、虚拟屏创建/删除、文件传输新流程、H.264 RTX 修复、死代码清理 |
+| 下一步 | 真机复测虚拟屏与文件传输新流程；串流设置占位项清理；拖放与剪贴板文件；下载断点续传/暂停恢复 |
+| 后续 | H.265/HDR/真彩、远程关机/定时关机、隐私屏、终端/端口映射、自动更新、多语言、主机系统指标 |
+| 明确暂缓 | 远程开机（WOL）；单屏模式完善与验收；触屏虚拟按键/宏/轮盘 |
 
 ## 许可证与免责声明
 

@@ -23,6 +23,7 @@ dist/
 
 # Local research artifacts (official APK, extracted repos, screenshots)
 research/
+androguard.db
 
 # Scratch / local agent state
 .tmp/
