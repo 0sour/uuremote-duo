@@ -1,6 +1,5 @@
 package com.sour.duoremote.ui.streaming
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Monitor
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -48,18 +50,15 @@ fun LocalMenuDrawer(
     onClose: () -> Unit,
     onSettings: () -> Unit,
     onFiles: () -> Unit,
-    onHelp: () -> Unit,
+    onCopyDiagnostics: () -> Unit,
     onDisconnect: () -> Unit,
+    superScreenActive: Boolean = false,
+    superScreenPending: Boolean = false,
+    onSuperScreen: (() -> Unit)? = null,
+    onScreens: (() -> Unit)? = null,
 ) {
-    BackHandler(onBack = onClose)
-    Box(
+    Column(
         Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .clickable(onClick = feedbackAction(onClose)),
-    ) {
-        Column(
-            Modifier
                 .width(240.dp)
                 .fillMaxHeight()
                 .shadow(18.dp, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
@@ -126,10 +125,26 @@ fun LocalMenuDrawer(
                     onClick = onFiles,
                 )
                 MenuItem(
-                    icon = Icons.Outlined.SportsEsports,
-                    title = "手柄说明",
-                    subtitle = "直连远端与触摸操作",
-                    onClick = onHelp,
+                    icon = Icons.Outlined.Monitor,
+                    title = "屏幕",
+                    subtitle = "切换串流屏幕与显示方向",
+                    onClick = { onScreens?.invoke() },
+                )
+                MenuItem(
+                    icon = Icons.Outlined.DesktopWindows,
+                    title = "超级屏",
+                    subtitle = when {
+                        superScreenPending -> "正在切换屏幕…"
+                        superScreenActive -> "当前：超级屏 · 点击退出"
+                        else -> "当前：物理屏 · 点击进入"
+                    },
+                    onClick = { onSuperScreen?.invoke() },
+                )
+                MenuItem(
+                    icon = Icons.Outlined.ContentCopy,
+                    title = "复制诊断",
+                    subtitle = "复制当前会话诊断信息",
+                    onClick = onCopyDiagnostics,
                 )
                 MenuItem(
                     icon = Icons.Outlined.PowerSettingsNew,
@@ -146,7 +161,6 @@ fun LocalMenuDrawer(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-        }
     }
 }
 

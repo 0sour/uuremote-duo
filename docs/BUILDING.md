@@ -114,8 +114,10 @@ release 同操作约 32–55ms，冷启动约 0.3s。日常验收优先装 relea
 3. `./gradlew :app:assembleRelease`，安装
    `app/build/outputs/apk/release/app-release.apk`。
 
-它与 debug 包签名一致，覆盖安装会保留登录状态和签名材料。需要 `shell_preview`、
-断点或 debug 日志时再装回 debug；测试完可切回 release。
+配置 `keystore.properties` 后，`app/build.gradle.kts` 会把 **debug 与 release 都显式设置为同一把
+key**（统一签名），因此 release 与 debug 可以互相覆盖安装，后续测试版也沿用同一签名。
+需要 `shell_preview`、断点或 debug 日志时再装回 debug；测试完可切回 release。
+发布前务必用 `apksigner verify --print-certs` 核对证书指纹与已安装版本一致。
 
 ## 5. 单元测试
 
@@ -124,13 +126,17 @@ release 同操作约 32–55ms，冷启动约 0.3s。日常验收优先装 relea
 ```
 
 当 Windows 项目路径含中文时，Gradle test worker 的
-classpath argfile 编码可能不一致，表现为：
+classpath argfile 编码可能不一致（argfile 为 UTF-8，而 worker 启动参数按系统代码页解析），表现为
+全部测试 `ClassNotFoundException: com.sour.duoremote...Test`。最稳妥的办法是映射一个纯 ASCII 盘符再跑：
 
-```text
-ClassNotFoundException: com.sour.duoremote...Test
+```bash
+cmd //c 'subst X: "D:\项目\UUYC-Duo"'
+cd /d X:
+./gradlew :app:testDebugUnitTest
+# 用完删除映射：cmd //c 'subst X: /D'
 ```
 
-用 GBK 作为 Gradle JVM 编码重跑即可（测试已通过）：
+也可以尝试用 GBK 作为 Gradle JVM 编码重跑：
 
 ```bash
 ./gradlew :app:testDebugUnitTest \

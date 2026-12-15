@@ -43,6 +43,7 @@ fun DetailsPanel(
     stats: StreamStats,
     deviceName: String,
     streamChip: String,
+    viewOnly: Boolean = false,
 ) {
     val lossPercent = if (stats.packetsLost + stats.packetsReceived > 0L) {
         stats.packetsLost.toDouble() / (stats.packetsLost + stats.packetsReceived).toDouble() * 100.0
@@ -147,6 +148,7 @@ fun DetailsPanel(
             ConnectionCard(
                 stats = stats,
                 deviceName = deviceName,
+                viewOnly = viewOnly,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
@@ -246,6 +248,7 @@ private fun StatTile(
 private fun ConnectionCard(
     stats: StreamStats,
     deviceName: String,
+    viewOnly: Boolean,
     modifier: Modifier,
 ) {
     val shape = RoundedCornerShape(8.dp)
@@ -334,7 +337,7 @@ private fun ConnectionCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     ConnFact("会话", formatElapsed(stats.elapsedSeconds), Modifier.weight(1f), mono = true)
-                    ConnFact("输入", "直连远程", Modifier.weight(1f))
+                    ConnFact("输入", if (viewOnly) "仅观看" else "直连远程", Modifier.weight(1f))
                 }
                 Column {
                     Text("会话质量", style = LumaType.micro.copy(fontSize = 8.sp), color = LumaColors.Tertiary)

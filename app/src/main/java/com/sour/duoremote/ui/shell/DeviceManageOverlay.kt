@@ -67,6 +67,7 @@ fun DeviceManageOverlay(
     device: DemoDevice,
     ui: DeviceManageUiState,
     filesAvailable: Boolean,
+    filesAllowed: Boolean = true,
     onBeginAction: (DeviceManageAction) -> Unit,
     onConfirm: () -> Unit,
     onCancelAction: () -> Unit,
@@ -93,6 +94,7 @@ fun DeviceManageOverlay(
                     device = device,
                     ui = ui,
                     filesAvailable = filesAvailable,
+                    filesAllowed = filesAllowed,
                     onBeginAction = onBeginAction,
                     onFiles = onFiles,
                 )
@@ -133,6 +135,7 @@ private fun ManageActionList(
     device: DemoDevice,
     ui: DeviceManageUiState,
     filesAvailable: Boolean,
+    filesAllowed: Boolean,
     onBeginAction: (DeviceManageAction) -> Unit,
     onFiles: () -> Unit,
 ) {
@@ -146,13 +149,13 @@ private fun ManageActionList(
         ) { onBeginAction(DeviceManageAction.RENAME) },
         ManageActionItem(
             title = "文件传输",
-            detail = if (filesAvailable) {
-                "在这台设备上收发文件"
-            } else {
-                "将自动连接该设备并打开文件传输"
+            detail = when {
+                !filesAllowed -> "仅观看模式下不可用"
+                filesAvailable -> "在这台设备上收发文件"
+                else -> "将自动连接该设备并打开文件传输"
             },
             icon = Icons.Outlined.Folder,
-            enabled = !ui.busy,
+            enabled = filesAllowed && !ui.busy,
         ) { onFiles() },
         ManageActionItem(
             title = "重启",

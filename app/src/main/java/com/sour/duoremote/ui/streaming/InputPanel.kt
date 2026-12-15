@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +44,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -147,18 +150,6 @@ fun InputPanel(
                 }
             }
         }
-        Text(
-            if (ui.kbMode == KbMode.CUSTOM) {
-                "按键直通 · 候选显示在上屏 · 中/英 Ctrl+Space"
-            } else {
-                "系统输入法 · 候选在本机显示 · 右侧触控板可移动鼠标"
-            },
-            modifier = Modifier.fillMaxWidth().height(16.dp),
-            style = LumaType.micro.copy(fontSize = 10.sp),
-            color = LumaColors.Tertiary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
     }
 }
 
@@ -231,6 +222,12 @@ private fun SystemImeCard(session: SessionController, modifier: Modifier) {
             textStyle = LumaType.bodyL.copy(fontSize = 14.sp, color = LumaColors.Text),
             cursorBrush = SolidColor(LumaColors.Accent),
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(
+                onSend = {
+                    session.tapKey(13)
+                },
+            ),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.text.isEmpty()) {

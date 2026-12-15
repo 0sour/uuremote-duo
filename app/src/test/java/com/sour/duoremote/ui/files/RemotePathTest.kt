@@ -59,4 +59,14 @@ class RemotePathTest {
     fun relativePathWithoutCurrentDirectoryIsRejected() {
         assertNull(normalizeRemotePath("docs", ""))
     }
+
+    @Test
+    fun relativePathJoinsPosixRoot() {
+        assertEquals("/docs", normalizeRemotePath("docs", "/"))
+    }
+
+    @Test
+    fun leadingBackslashRelativePathDoesNotDoubleSeparator() {
+        assertEquals("C:\\Users\\docs", normalizeRemotePath("\\docs", "C:\\Users"))
+    }
 }

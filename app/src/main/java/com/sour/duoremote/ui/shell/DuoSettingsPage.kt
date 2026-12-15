@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Monitor
@@ -76,6 +77,7 @@ data class DuoSettingsTop(
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
     SettingsCategory.PICTURE -> Icons.Outlined.PlayArrow
     SettingsCategory.SCREEN -> Icons.Outlined.Monitor
+    SettingsCategory.SUPER -> Icons.Outlined.DesktopWindows
     SettingsCategory.PERIPHERAL -> Icons.Outlined.SportsEsports
     SettingsCategory.SECURITY -> Icons.Outlined.Lock
     SettingsCategory.NETWORK -> Icons.Outlined.Wifi
@@ -85,11 +87,12 @@ private fun categoryIcon(category: SettingsCategory): ImageVector = when (catego
 
 private fun categoryDescription(category: SettingsCategory): String = when (category) {
     SettingsCategory.PICTURE -> "画质、帧率与缩放"
-    SettingsCategory.SCREEN -> "双屏、亮度与小窗"
+    SettingsCategory.SCREEN -> "双屏、小窗与列表"
+    SettingsCategory.SUPER -> "分辨率与缩放"
     SettingsCategory.PERIPHERAL -> "手柄、触控与键盘"
     SettingsCategory.SECURITY -> "剪贴板与观看权限"
     SettingsCategory.NETWORK -> "诊断、重连与通道"
-    SettingsCategory.APPEARANCE -> "主题、焦点与反馈"
+    SettingsCategory.APPEARANCE -> "焦点与反馈"
     SettingsCategory.ABOUT -> "版本、许可与重置"
 }
 

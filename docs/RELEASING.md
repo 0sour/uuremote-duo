@@ -33,6 +33,19 @@ CI 中也可以改用环境变量：
 
 没有签名配置时，`assembleRelease` 仍可产出未签名 APK，便于本地检查混淆/资源，但不能直接安装分发。
 
+### 统一签名（测试版必须）
+
+`app/build.gradle.kts` 在检测到 `keystore.properties` / 环境变量后，会同时把 **debug 与 release**
+配置为同一把 key：
+
+- 本地测试和测试版安装包可以互相覆盖安装，登录状态、签名材料与设置不会丢；
+- 后续测试版必须始终使用同一份 keystore（或同一份 `signing/debug.keystore`），否则已安装用户无法覆盖升级；
+- 发布前用 `apksigner verify --print-certs` 核对证书 SHA-256 与上一版一致；
+- 不要把 keystore、`keystore.properties` 或证书私钥提交到仓库；CI 如需签名，用 GitHub Secrets 注入上述环境变量。
+
+本地测试可继续使用 Android 默认 debug keystore 的副本（见 [BUILDING.md](BUILDING.md) 4.2），
+只要它与之前安装包签名一致即可。
+
 ## 3. 构建
 
 ```bash
@@ -44,6 +57,8 @@ JAVA_HOME=/path/to/jdk17 ./gradlew clean :app:testDebugUnitTest :app:assembleRel
 - `app/build/outputs/apk/release/app-release.apk`
 - 未配置签名时为 `app-release-unsigned.apk`
 
+测试版如需同时保留 debug 包用于 `shell_preview` / 断点，`./gradlew :app:assembleDebug` 会使用同一签名。
+
 ## 4. 校验
 
 ```bash
@@ -52,7 +67,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## 5. 发布前检查
 
-- `docs/feature-matrix.md` 中 v1 项已验收。
+- `docs/feature-matrix.md` 中 v1 项已验收，已知未完成项写入 README「尚未实现/后续」。
 - 不包含 `research/`、官方 APK、key、token、二维码、SDP、IP、账号数据。
 - 版本号在 `app/build.gradle.kts` 的 `versionCode` / `versionName` 更新。
-- 在 Duo 上完成双屏/单屏冒烟测试。
+- 在 Duo 上完成双屏/单屏冒烟测试，并确认覆盖安装不会触发签名不一致。

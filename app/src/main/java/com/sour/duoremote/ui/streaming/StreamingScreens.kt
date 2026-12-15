@@ -1,5 +1,7 @@
 package com.sour.duoremote.ui.streaming
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -110,19 +112,25 @@ fun RemoteVideo(
     touchpadSensitivity: Float = 1f,
     onFirstFrame: () -> Unit = {},
     scale: String = "fit",
+    rotationDegrees: Int = 0,
 ) {
     val context = LocalContext.current
     var firstFrame by remember(track) { mutableStateOf(false) }
     var frameSize by remember(track) { mutableStateOf(0 to 0) }
     val videoSize = remember(track) { AtomicReference(0 to 0) }
+    val extraRotation = rememberUpdatedState(rotationDegrees)
+    val lastRotationKey = remember(track) { AtomicReference<Triple<Int, Int, Int>?>(null) }
+    val mainHandler = remember(track) { Handler(Looper.getMainLooper()) }
     val renderer = remember(track) {
         SurfaceViewRenderer(context).apply {
             init(
                 RtcRuntime.eglBase.eglBaseContext,
                 object : RendererCommon.RendererEvents {
                     override fun onFirstFrameRendered() {
-                        firstFrame = true
-                        onFirstFrame()
+                        mainHandler.post {
+                            firstFrame = true
+                            onFirstFrame()
+                        }
                     }
 
                     override fun onFrameResolutionChanged(
@@ -130,18 +138,39 @@ fun RemoteVideo(
                         videoHeight: Int,
                         rotation: Int,
                     ) {
-                        videoSize.set(videoWidth to videoHeight)
-                        frameSize = videoWidth to videoHeight
+                        val normalized = ((rotation % 360) + 360) % 360
+                        val rotatedWidth = if (normalized == 90 || normalized == 270) videoHeight else videoWidth
+                        val rotatedHeight = if (normalized == 90 || normalized == 270) videoWidth else videoHeight
+                        videoSize.set(rotatedWidth to rotatedHeight)
+                        mainHandler.post {
+                            val next = rotatedWidth to rotatedHeight
+                            if (frameSize != next) frameSize = next
+                        }
                     }
                 },
             )
             setScalingType(scalingType(scale))
-            setEnableHardwareScaler(true)
+            // Avoid fixed-size surface races when resolution/rotation changes mid-session;
+            // the Compose layer already sizes the view to the frame aspect.
+            setEnableHardwareScaler(false)
             setMirror(false)
         }
     }
     LaunchedEffect(renderer, scale) {
         renderer.setScalingType(scalingType(scale))
+    }
+    LaunchedEffect(renderer, rotationDegrees) {
+        // 180° is implemented with horizontal + vertical mirroring so the frame layout and
+        // resolution callbacks stay untouched (and never crop/scale the desktop).
+        val mirrored = ((rotationDegrees % 360) + 360) % 360 == 180
+        renderer.setMirror(mirrored)
+        runCatching {
+            val field = SurfaceViewRenderer::class.java.getDeclaredField("eglRenderer")
+            field.isAccessible = true
+            val egl = field.get(renderer)
+            egl?.javaClass?.getMethod("setMirrorVertically", Boolean::class.javaPrimitiveType)
+                ?.invoke(egl, mirrored)
+        }
     }
     DisposableEffect(renderer, track, session) {
         var lastFrameNs = 0L
@@ -154,8 +183,31 @@ fun RemoteVideo(
                     if (gapMs >= 25) OpsTrace.record("video_gap", gapMs.toString())
                 }
                 lastFrameNs = now
+                // 180° uses mirroring on the EGL renderer (no frame metadata change).
+                // 90°/270° wrap the frame rotation metadata.
+                val extra = (((extraRotation.value % 360) + 360) % 360)
+                val buffer = frame.buffer
+                val baseRotation = frame.rotation
+                val wrapRotation = extra == 90 || extra == 270
+                val targetRotation = if (wrapRotation) {
+                    (((baseRotation + extra) % 360) + 360) % 360
+                } else {
+                    baseRotation
+                }
+                if (wrapRotation) {
+                    val key = Triple(buffer.width, buffer.height, targetRotation)
+                    if (lastRotationKey.get() != key) {
+                        lastRotationKey.set(key)
+                        renderer.onFrameResolutionChanged(buffer.width, buffer.height, targetRotation)
+                    }
+                }
+                val wrapped = if (targetRotation == baseRotation) {
+                    frame
+                } else {
+                    VideoFrame(buffer, targetRotation, frame.timestampNs)
+                }
                 // Single sink: the renderer releases the frame after handing it to EGL.
-                renderer.onFrame(frame)
+                renderer.onFrame(wrapped)
             }
         }
         track.addSink(sink)
@@ -169,10 +221,10 @@ fun RemoteVideo(
     val currentOnTouchpadCursor = rememberUpdatedState(onTouchpadCursor)
     val cursorBitmap = remember(cursorShape) { cursorShape?.bitmap?.asImageBitmap() }
     val touchModifier = when {
-        directTouch && session != null -> Modifier.pointerInput(session, scale) {
+        directTouch && session != null -> Modifier.pointerInput(session, scale, rotationDegrees) {
             fun mapPoint(x: Float, y: Float): VideoTouchPoint? {
                 val (videoWidth, videoHeight) = videoSize.get()
-                return VideoTouchMapper.map(
+                val mapped = VideoTouchMapper.map(
                     x = x,
                     y = y,
                     viewWidth = size.width.toFloat(),
@@ -180,7 +232,9 @@ fun RemoteVideo(
                     videoWidth = videoWidth,
                     videoHeight = videoHeight,
                     scaleMode = scale,
-                )
+                ) ?: return null
+                val (hx, hy) = inverseRotate(mapped.x, mapped.y, rotationDegrees)
+                return VideoTouchPoint(hx, hy)
             }
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -256,8 +310,9 @@ fun RemoteVideo(
                 var cursorX = currentCursor.value().first
                 var cursorY = currentCursor.value().second
                 fun moveCursor(delta: Offset) {
-                    cursorX = (cursorX + delta.x / size.width * touchpadSensitivity).coerceIn(0f, 1f)
-                    cursorY = (cursorY + delta.y / size.height * touchpadSensitivity).coerceIn(0f, 1f)
+                    val (dx, dy) = rotateDelta(delta.x, delta.y, rotationDegrees)
+                    cursorX = (cursorX + dx / size.width * touchpadSensitivity).coerceIn(0f, 1f)
+                    cursorY = (cursorY + dy / size.height * touchpadSensitivity).coerceIn(0f, 1f)
                     session.mouseAbsolute(cursorX, cursorY)
                     currentOnTouchpadCursor.value?.invoke(cursorX, cursorY)
                 }
@@ -353,8 +408,9 @@ fun RemoteVideo(
                 val contentHeight = vh * renderScale
                 val left = (widthPx - contentWidth) / 2f
                 val top = (heightPx - contentHeight) / 2f
-                val x = left + cursorPosition.first * contentWidth
-                val y = top + cursorPosition.second * contentHeight
+                val (shownX, shownY) = forwardRotate(cursorPosition.first, cursorPosition.second, rotationDegrees)
+                val x = left + shownX * contentWidth
+                val y = top + shownY * contentHeight
                 if (x in 0f..widthPx && y in 0f..heightPx) {
                     // A small overlay layer. matchParentSize() here would force the video
                     // surface to be GPU-composited at panel refresh rate and caused periodic
@@ -411,6 +467,27 @@ fun RemoteVideo(
     }
 }
 
+private fun inverseRotate(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+    90 -> y to (1f - x)
+    180 -> (1f - x) to (1f - y)
+    270 -> (1f - y) to x
+    else -> x to y
+}
+
+private fun forwardRotate(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+    90 -> (1f - y) to x
+    180 -> (1f - x) to (1f - y)
+    270 -> y to (1f - x)
+    else -> x to y
+}
+
+private fun rotateDelta(dx: Float, dy: Float, rotation: Int): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+    90 -> dy to -dx
+    180 -> -dx to -dy
+    270 -> -dy to dx
+    else -> dx to dy
+}
+
 private fun scalingType(scale: String): RendererCommon.ScalingType = when (scale) {
     "fill" -> RendererCommon.ScalingType.SCALE_ASPECT_FILL
     "original" -> RendererCommon.ScalingType.SCALE_ASPECT_BALANCED
@@ -421,7 +498,6 @@ private fun streamChip(settings: DuoSettings, member: MemberState): String {
     val effective = member.effective(settings)
     val resolution = when (effective.resolution) {
         "1280x720" -> "720p"
-        "window" -> "窗口"
         else -> "1080p"
     }
     return "$resolution · ${effective.fps}"
@@ -455,6 +531,7 @@ fun StreamingVideoTop(
     onRemoteCursor: ((Float, Float) -> Unit)? = null,
     viewOnly: Boolean = false,
     videoScale: String = "fit",
+    rotationDegrees: Int = 0,
 ) {
     val colors = LocalDuoColors.current
     BackHandler(onBack = onMenu)
@@ -472,6 +549,7 @@ fun StreamingVideoTop(
             onTouchpadCursor = onTouchpadCursor,
             touchpadSensitivity = touchpadSensitivity,
             scale = videoScale,
+            rotationDegrees = rotationDegrees,
         )
         Row(
             Modifier
@@ -612,6 +690,7 @@ fun SingleStreamingScreen(
             session = session,
             onCursorMove = ui::moveCursorTo,
             scale = settings.videoScale,
+            rotationDegrees = com.sour.duoremote.data.localVideoRotation(settings.screenOrientation),
         )
         if (ui.drawerExpanded) {
             val fraction = ui.drawerFraction.coerceIn(0.30f, 0.90f)

@@ -53,6 +53,10 @@ class StreamingUiState {
     /** In-stream settings drawer from the v2 design; independent of the global settings page. */
     var streamSettingsOpen by mutableStateOf(false)
     var streamSettingsCategory by mutableStateOf<String?>(null)
+    /** Dedicated super-screen option page opened from the local menu. */
+    var superScreenOpen by mutableStateOf(false)
+    /** Dedicated remote-screen switch/orientation page opened from the local menu. */
+    var screenPanelOpen by mutableStateOf(false)
     var drawerExpanded by mutableStateOf(true)
     var drawerFraction by mutableStateOf(0.42f)
     var muted by mutableStateOf(false)
@@ -255,8 +259,11 @@ class StreamingUiState {
         localMenuIndex = 0
         streamSettingsOpen = false
         streamSettingsCategory = null
+        superScreenOpen = false
+        screenPanelOpen = false
         drawerExpanded = true
         dragLock = false
+        muted = false
         cursorX = 0.5f
         cursorY = 0.5f
         modifiers = emptySet()

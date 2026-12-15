@@ -31,7 +31,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.input.GamepadStyle
+import com.sour.duoremote.ui.theme.LocalDuoColors
 
 /**
  * Local gamepad labels and focus ring, transplanted from LumaDuo.
@@ -77,47 +79,51 @@ val LocalDuoFocusMemory = staticCompositionLocalOf<DuoFocusMemory?> { null }
  * High-contrast white ring with a dark separator. Gold/cyan mean selection; the ring
  * means "the controller is here".
  */
+@Composable
 fun Modifier.lumaFocusRing(
     cornerRadius: Dp,
     focused: Boolean,
     outer: Boolean = false,
-): Modifier = drawWithContent {
-    drawContent()
-    if (!focused) return@drawWithContent
-    val topLeft: Offset
-    val ringSize: Size
-    val radius: CornerRadius
-    if (outer) {
-        // Wrap the control from the outside and grow the radius with it, so the ring keeps
-        // the control's corner shape. Used where there is room around the control (e.g. the
-        // device filters); dense lists keep the inset ring to avoid clipping neighbours.
-        val outset = 2.dp.toPx()
-        topLeft = Offset(-outset, -outset)
-        ringSize = Size(size.width + outset * 2, size.height + outset * 2)
-        radius = CornerRadius(cornerRadius.toPx() + outset)
-    } else {
-        val inset = 2.dp.toPx()
-        topLeft = Offset(inset, inset)
-        ringSize = Size(
-            width = (size.width - inset * 2).coerceAtLeast(0f),
-            height = (size.height - inset * 2).coerceAtLeast(0f),
+): Modifier {
+    val colors = LocalDuoColors.current
+    return drawWithContent {
+        drawContent()
+        if (!focused) return@drawWithContent
+        val topLeft: Offset
+        val ringSize: Size
+        val radius: CornerRadius
+        if (outer) {
+            // Wrap the control from the outside and grow the radius with it, so the ring keeps
+            // the control's corner shape. Used where there is room around the control (e.g. the
+            // device filters); dense lists keep the inset ring to avoid clipping neighbours.
+            val outset = 2.dp.toPx()
+            topLeft = Offset(-outset, -outset)
+            ringSize = Size(size.width + outset * 2, size.height + outset * 2)
+            radius = CornerRadius(cornerRadius.toPx() + outset)
+        } else {
+            val inset = 2.dp.toPx()
+            topLeft = Offset(inset, inset)
+            ringSize = Size(
+                width = (size.width - inset * 2).coerceAtLeast(0f),
+                height = (size.height - inset * 2).coerceAtLeast(0f),
+            )
+            radius = CornerRadius(cornerRadius.toPx())
+        }
+        drawRoundRect(
+            color = colors.bg,
+            topLeft = topLeft,
+            size = ringSize,
+            cornerRadius = radius,
+            style = Stroke(5.dp.toPx()),
         )
-        radius = CornerRadius(cornerRadius.toPx())
+        drawRoundRect(
+            color = colors.focusRing,
+            topLeft = topLeft,
+            size = ringSize,
+            cornerRadius = radius,
+            style = Stroke(LumaMetrics.FocusStroke.toPx()),
+        )
     }
-    drawRoundRect(
-        color = LumaColors.FocusHalo,
-        topLeft = topLeft,
-        size = ringSize,
-        cornerRadius = radius,
-        style = Stroke(5.dp.toPx()),
-    )
-    drawRoundRect(
-        color = LumaColors.FocusRing,
-        topLeft = topLeft,
-        size = ringSize,
-        cornerRadius = radius,
-        style = Stroke(LumaMetrics.FocusStroke.toPx()),
-    )
 }
 
 /** Single focus/click surface for touch and controller. */
@@ -142,8 +148,9 @@ fun LumaFocusable(
     // Do not reclaim focus after activation: onClick may be a rail item that intentionally
     // moves focus into the content (`focusManager.moveFocus`). Re-requesting here would pull
     // the ring back to the rail and make B look dead on a freshly opened app.
+    val feedback = feedbackAction(onClick)
     fun activate() {
-        onClick()
+        feedback()
     }
     Box(
         modifier = modifier

@@ -120,6 +120,7 @@ fun StreamToolkit(
     val settingsState = remember { StreamSettingsState(BuildConfig.VERSION_NAME) }
     var helpOpen by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<ConfirmRequest?>(null) }
+    var picker by remember { mutableStateOf<PickerRequest?>(null) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastId by remember { mutableIntStateOf(0) }
 
@@ -147,7 +148,7 @@ fun StreamToolkit(
         ui.localMenu = false
         ui.streamSettingsOpen = true
         ui.streamSettingsCategory = null
-        settingsState.syncFrom(ui, settings)
+        settingsState.syncFrom(ui, settings, member)
     }
 
     fun requestDisconnect() {
@@ -172,6 +173,8 @@ fun StreamToolkit(
         when {
             confirm != null -> confirm = null
             ui.streamSettingsOpen -> ui.streamSettingsOpen = false
+            ui.superScreenOpen -> ui.superScreenOpen = false
+            ui.screenPanelOpen -> ui.screenPanelOpen = false
             ui.localMenu -> ui.localMenu = false
             else -> ui.localMenu = true
         }
@@ -249,35 +252,111 @@ fun StreamToolkit(
                             stats = stats,
                             deviceName = title,
                             streamChip = streamChip,
+                            viewOnly = settings.viewOnly,
                         )
                     }
                 }
             }
         }
 
-        if (ui.localMenu) {
+        AnimatedVisibility(
+            visible = ui.localMenu || ui.streamSettingsOpen || ui.superScreenOpen || ui.screenPanelOpen,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(140)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        onClick = feedbackAction {
+                            when {
+                                ui.superScreenOpen -> ui.superScreenOpen = false
+                                ui.screenPanelOpen -> ui.screenPanelOpen = false
+                                ui.streamSettingsOpen -> ui.streamSettingsOpen = false
+                                else -> ui.localMenu = false
+                            }
+                        },
+                    ),
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.localMenu,
+            onBack = { ui.localMenu = false },
+        ) {
             LocalMenuDrawer(
                 deviceName = title,
                 connected = status != null,
                 onClose = { ui.localMenu = false },
                 onSettings = ::openSettings,
                 onFiles = {
-                    ui.localMenu = false
-                    onOpenFiles()
+                    if (settings.viewOnly) {
+                        say("仅观看模式不能使用文件传输")
+                    } else {
+                        ui.localMenu = false
+                        onOpenFiles()
+                    }
                 },
-                onHelp = {
+                onCopyDiagnostics = {
                     ui.localMenu = false
-                    helpOpen = true
+                    onCopyDiagnostics()
                 },
                 onDisconnect = ::requestDisconnect,
+                superScreenActive = session.superScreenActive,
+                superScreenPending = session.superScreenPending,
+                onSuperScreen = {
+                    ui.localMenu = false
+                    ui.superScreenOpen = true
+                },
+                onScreens = {
+                    ui.localMenu = false
+                    ui.screenPanelOpen = true
+                },
             )
         }
 
-        if (ui.streamSettingsOpen) {
+        LeftDrawerPanel(
+            visible = ui.screenPanelOpen,
+            onBack = { ui.screenPanelOpen = false },
+        ) {
+            ScreenPanel(
+                settings = settings,
+                session = session,
+                onUpdateSettings = onUpdateSettings,
+                onClose = { ui.screenPanelOpen = false },
+                say = ::say,
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.superScreenOpen,
+            onBack = { ui.superScreenOpen = false },
+        ) {
+            SuperScreenPanel(
+                settings = settings,
+                session = session,
+                onUpdateSettings = onUpdateSettings,
+                onClose = { ui.superScreenOpen = false },
+                say = ::say,
+            )
+        }
+
+        LeftDrawerPanel(
+            visible = ui.streamSettingsOpen,
+            onBack = {
+                if (settingsState.categoryId != null) {
+                    settingsState.categoryId = null
+                } else {
+                    ui.streamSettingsOpen = false
+                }
+            },
+        ) {
             StreamSettingsDrawer(
                 state = settingsState,
                 ui = ui,
                 settings = settings,
+                member = member,
                 session = session,
                 deviceName = title,
                 onClose = { ui.streamSettingsOpen = false },
@@ -286,53 +365,55 @@ fun StreamToolkit(
                     ui.localMenu = true
                 },
                 onUpdateSettings = onUpdateSettings,
-                onOpenFiles = {
-                    ui.streamSettingsOpen = false
-                    onOpenFiles()
-                },
-                onOpenDetails = {
-                    ui.streamSettingsOpen = false
-                    ui.selectTab(ToolTab.DETAILS)
-                },
-                onCopyDiagnostics = onCopyDiagnostics,
-                onReconnect = {
-                    ui.streamSettingsOpen = false
-                    say("正在重新连接主机…")
-                    onReconnect()
-                },
-                onDisconnect = ::requestDisconnect,
                 onHelp = {
                     ui.streamSettingsOpen = false
                     helpOpen = true
                 },
                 onResetConfirmed = {
+                    if (ui.dragLock) {
+                        ui.dragLock = false
+                        session.mouseButton(1, false)
+                    }
+                    val defaults = settings.copy(
+                        resolution = "1920x1080",
+                        fps = 60,
+                        quality = "hd",
+                        bitrateMbps = 0,
+                        videoScale = "fit",
+                        audio = true,
+                        vibration = true,
+                        gamepadStyle = com.sour.duoremote.ui.input.GamepadStyle.XBOX,
+                        gamepadDeadzone = 0.16f,
+                        clipboardSync = false,
+                        viewOnly = false,
+                        touchpadSensitivity = 1.0f,
+                        soundFeedback = false,
+                        keepScreenOn = true,
+                        threeFingerKeyboard = true,
+                        superScreenResolution = "follow",
+                        superScreenScale = 100,
+                        screenOrientation = "auto",
+                    )
                     settingsState.reset()
                     ui.muted = false
-                    session.setAudioPlayout(settings.audio)
+                    session.setAudioPlayout(defaults.audio)
                     ui.selectScreenInput(ScreenInputMode.OFF)
                     ui.selectKbMode(KbMode.CUSTOM)
-                    onUpdateSettings(
-                        settings.copy(
-                            resolution = "1920x1080",
-                            fps = 60,
-                            quality = "hd",
-                            bitrateMbps = 0,
-                            videoScale = "fit",
-                            audio = true,
-                            vibration = true,
-                            gamepadStyle = com.sour.duoremote.ui.input.GamepadStyle.XBOX,
-                            gamepadDeadzone = 0.16f,
-                            clipboardSync = false,
-                            viewOnly = false,
-                            touchpadSensitivity = 1.0f,
-                            soundFeedback = false,
-                        ),
-                    )
+                    settingsState.syncFrom(ui, defaults, member)
+                    onUpdateSettings(defaults)
                     say("已恢复默认设置")
                 },
                 onApplyConfirmed = ::applyAndReconnect,
                 onConfirm = ::askConfirm,
+                onShowPicker = { picker = it },
                 say = ::say,
+            )
+        }
+
+        picker?.let { request ->
+            ValuePickerDialog(
+                request = request,
+                onDismiss = { picker = null },
             )
         }
 
@@ -626,13 +707,20 @@ private fun TouchpadPanel(
                             y += step
                         }
                     }
-                    .pointerInput(settings.touchpadSensitivity) {
+                    .pointerInput(settings.touchpadSensitivity, settings.threeFingerKeyboard) {
                         val touchSlop = viewConfiguration.touchSlop
                         val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                         fun moveCursor(delta: Offset) {
                             val sensitivity = settings.touchpadSensitivity
-                            ui.cursorX = (ui.cursorX + delta.x / size.width * sensitivity).coerceIn(0f, 1f)
-                            ui.cursorY = (ui.cursorY + delta.y / size.height * sensitivity).coerceIn(0f, 1f)
+                            val rotation = com.sour.duoremote.data.localVideoRotation(settings.screenOrientation)
+                            val (dx, dy) = when (rotation) {
+                                90 -> delta.y to -delta.x
+                                180 -> -delta.x to -delta.y
+                                270 -> -delta.y to delta.x
+                                else -> delta.x to delta.y
+                            }
+                            ui.cursorX = (ui.cursorX + dx / size.width * sensitivity).coerceIn(0f, 1f)
+                            ui.cursorY = (ui.cursorY + dy / size.height * sensitivity).coerceIn(0f, 1f)
                             OpsTrace.count("tp_move")
                             session.mouseAbsolute(ui.cursorX, ui.cursorY)
                         }
@@ -698,7 +786,8 @@ private fun TouchpadPanel(
                                 }
                             }
                             when {
-                                threeFinger && travel <= touchSlop -> onOpenKeyboard()
+                                threeFinger && travel <= touchSlop && settings.threeFingerKeyboard ->
+                                    onOpenKeyboard()
                                 longDragging -> session.mouseButton(1, false)
                                 twoFinger && scrollTravel <= touchSlop &&
                                     SystemClock.uptimeMillis() - startAt < 320L -> {
@@ -779,13 +868,6 @@ private fun TouchpadPanel(
                 onClick = onOpenKeyboard,
             )
         }
-        Text(
-            "上屏只读 · 下屏触摸操作 · 三指点按开键盘 · 长按拖拽",
-            modifier = Modifier.fillMaxWidth().height(17.dp),
-            style = LumaType.micro.copy(fontSize = 10.sp),
-            color = LumaColors.Tertiary,
-            maxLines = 1,
-        )
     }
 }
 

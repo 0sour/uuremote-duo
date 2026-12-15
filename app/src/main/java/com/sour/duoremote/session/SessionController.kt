@@ -33,7 +33,9 @@ import com.sour.duoremote.protocol.proto.MainFieldProbe
 import com.sour.duoremote.protocol.proto.ProtoWriter
 import com.sour.duoremote.protocol.proto.RemoteSettingsCodec
 import com.sour.duoremote.protocol.proto.ReportErrorCodec
+import com.sour.duoremote.protocol.proto.RemoteScreen
 import com.sour.duoremote.protocol.proto.ScreenSourcesCodec
+import com.sour.duoremote.protocol.proto.SuperScreenCodec
 import com.sour.duoremote.protocol.proto.SendToRom
 import com.sour.duoremote.protocol.proto.SystemStateCodec
 import com.sour.duoremote.protocol.rtc.UuRtcClient
@@ -45,6 +47,10 @@ import com.sour.duoremote.ui.input.GamepadEmulation
 import com.sour.duoremote.ui.input.GamepadEmulationMode
 import com.sour.duoremote.ui.input.GamepadMapper
 import com.sour.duoremote.ui.input.GamepadState
+import com.sour.duoremote.ui.files.LocalEntry
+import com.sour.duoremote.ui.files.LocalFileAccess
+import com.sour.duoremote.ui.files.LocalFolderWriter
+import com.sour.duoremote.ui.files.LocalLocation
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +65,7 @@ import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.PeerConnection
 import org.webrtc.VideoTrack
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -161,6 +168,38 @@ class SessionController(
         private set
     var fileState by mutableStateOf(FileTransferState())
         private set
+
+    /** Sequential multi-task queue shown by the new file-transfer flow. */
+    var transferTasks by mutableStateOf<List<TransferTask>>(emptyList())
+        private set
+
+    /** Recent finished/failed/canceled tasks, persisted across app restarts. */
+    var transferHistory by mutableStateOf<List<TransferHistoryItem>>(emptyList())
+        private set
+
+    /** Latest Main 7 screen list from the host (physical / virtual / super). */
+    var remoteScreens by mutableStateOf<List<RemoteScreen>>(emptyList())
+        private set
+    var currentRemoteScreenId by mutableStateOf(-1)
+        private set
+    var superScreenPending by mutableStateOf(false)
+        private set
+    var superScreenError by mutableStateOf<String?>(null)
+        private set
+    /** Set from the RPC acknowledgement so live options work even if Main 7 lags behind. */
+    private var superRpcActive by mutableStateOf(false)
+    var screenSwitching by mutableStateOf(false)
+        private set
+    var screenSwitchError by mutableStateOf<String?>(null)
+        private set
+    var virtualDisplayPending by mutableStateOf(false)
+        private set
+    var virtualDisplayError by mutableStateOf<String?>(null)
+        private set
+
+    val superScreenActive: Boolean
+        get() = superRpcActive ||
+            remoteScreens.firstOrNull { it.id == currentRemoteScreenId }?.isSuper == true
     val dataChannels = LinkedHashMap<String, DataChannel>()
     private val heldKeys = LinkedHashSet<Int>()
     private val heldMouseButtons = LinkedHashSet<Int>()
@@ -210,6 +249,26 @@ class SessionController(
     private var protocolSequence = 1L
     private var controlRequestId = 1000L
     private val pendingControlRpcs = ConcurrentHashMap.newKeySet<Long>()
+    private val pendingSuperScreenRpcs = ConcurrentHashMap<Long, Boolean>()
+    private var superScreenRequestedEnter: Boolean? = null
+    private var superScreenTimeoutJob: Job? = null
+    private var superDesiredResolution = "follow"
+    private var superDesiredFps = 60
+    private var superDesiredScale = 100
+    private var superDesiredQuality = "hd"
+    private var superDesiredBitrate = 0
+    private var pendingScreenSwitchId: Int? = null
+    private var screenSwitchTimeoutJob: Job? = null
+    private val pendingVirtualRpcs = ConcurrentHashMap<Long, Boolean>()
+    private var virtualOpCreate = false
+    private var virtualOpAccepted = false
+    private var virtualOpBeforeIds: Set<Int> = emptySet()
+    private var virtualOpTargetId: Int? = null
+    private var virtualOpTimeoutJob: Job? = null
+    private var screenDesiredQuality = "hd"
+    private var screenDesiredBitrate = 0
+    private var screenDesiredFps = 60
+    private var previousScreenWasSuper = false
     /** Touch mode lets the host composite the real pointer; touchpad mode hides it and draws locally. */
     private var hostCursorCaptureRequested = true
     private var hostCursorCaptureApplied: Boolean? = null
@@ -223,6 +282,18 @@ class SessionController(
     private var uploadBatchDir: String? = null
     private var downloadBatch: List<DownloadSource>? = null
     private var batchCursor = 0
+    private val transferHistoryStore = TransferHistoryStore(appContext)
+    private var nextTransferId = 1L
+    private var activeTaskId: Long? = null
+    private var activeTaskEngineId: Int? = null
+    private var activeTaskActualName: String? = null
+    private var activeTaskOpenUri: String? = null
+    private var activeTaskMime: String? = null
+    private var activeTaskAbort: (() -> Unit)? = null
+    private var activeTaskFolderWriter: LocalFolderWriter? = null
+    private var activeTaskJob: Job? = null
+    private var activeTaskSpeedAt = 0L
+    private var activeTaskSpeedDone = 0L
     private val fileTransfer = FileTransferEngine(
         send = { bytes -> rtc?.sendProtobufText(UuRtcClient.TEXT_CHANNEL, bytes) == true },
         onState = { next ->
@@ -232,6 +303,8 @@ class SessionController(
     )
 
     init {
+        transferHistory = transferHistoryStore.load()
+        nextTransferId = (transferHistory.maxOfOrNull { it.id } ?: 0L) + 1L
         scope.launch {
             while (isActive) {
                 delay(2000)
@@ -264,6 +337,7 @@ class SessionController(
     private var rumbleAmplitude = -1
     private var clipboardSync = false
     private var viewOnly = false
+    private var audioPlayback = true
     private var clipboardListening = false
     private var ignoreClipboardChange = false
     private var lastClipboardText: String? = null
@@ -310,6 +384,7 @@ class SessionController(
         protocolSequence = 1L
         controlRequestId = 1000L
         pendingControlRpcs.clear()
+        resetSuperScreenState()
         hostCursorCaptureApplied = null
         cursorSettingJob?.cancel()
         cursorSettingJob = null
@@ -358,6 +433,7 @@ class SessionController(
         lastDeviceId = null
         lastOptions = null
         resetCursorShape()
+        resetSuperScreenState()
         OpsTrace.stop()
         stopGamepad()
         stopClipboard()
@@ -376,6 +452,7 @@ class SessionController(
         cursorSettingJob = null
         handshakeJob?.cancel()
         handshakeJob = null
+        runOnMain { abortTransferQueue("连接已断开", TransferHistoryStatus.CANCELED) }
         clearTransferBatch()
         fileTransfer.reset()
         signaling?.close()
@@ -402,7 +479,10 @@ class SessionController(
         invertRightY: Boolean,
         viewOnly: Boolean,
         gamepadEmulation: String = "off",
+        audioPlayback: Boolean = true,
     ) {
+        this.audioPlayback = audioPlayback
+        rtc?.setAudioPlayout(audioPlayback)
         val emulationMode = GamepadEmulationMode.fromStorage(gamepadEmulation)
         val emulationChanged = this.gamepadEmulationMode != emulationMode
         val passthroughChanged = this.gamepadPassthrough != gamepadPassthrough
@@ -411,6 +491,7 @@ class SessionController(
         if (viewOnly && !this.viewOnly) {
             // Enabling view-only must not leave a held key/button/pad sample on the host.
             releaseAllInput()
+            runOnMain { abortTransferQueue("仅观看模式已开启", TransferHistoryStatus.CANCELED) }
             clearTransferBatch()
             fileTransfer.cancel()
         }
@@ -624,9 +705,543 @@ class SessionController(
         fileTransfer.clearRecord()
     }
 
+    /** Adds one or more tasks and starts the first waiting task when the runner is idle. */
+    fun enqueueTransfers(requests: List<TransferTask>): Int {
+        if (viewOnly || requests.isEmpty()) return 0
+        val added = requests.map { request ->
+            request.copy(
+                id = nextTransferId++,
+                progress = 0f,
+                done = 0L,
+                speedBytesPerSec = 0L,
+                status = QueueTaskStatus.WAITING,
+                message = null,
+            )
+        }
+        transferTasks = transferTasks + added
+        startNextTransferTask()
+        return added.size
+    }
+
+    fun cancelTransferTask(id: Long) {
+        val task = transferTasks.firstOrNull { it.id == id } ?: return
+        val now = System.currentTimeMillis()
+        if (activeTaskId == id) {
+            activeTaskJob?.cancel()
+            activeTaskJob = null
+            val abort = activeTaskAbort
+            activeTaskAbort = null
+            abort?.invoke()
+            val writer = activeTaskFolderWriter
+            activeTaskFolderWriter = null
+            writer?.deleteRoot()
+            val actualName = activeTaskActualName ?: task.name
+            activeTaskId = null
+            activeTaskEngineId = null
+            activeTaskActualName = null
+            activeTaskOpenUri = null
+            activeTaskMime = null
+            clearTransferBatch()
+            fileTransfer.cancel()
+            if (!hasActiveTransfer()) fileTransfer.clearRecord()
+            transferTasks = transferTasks.filterNot { it.id == id }
+            addTransferHistory(
+                TransferHistoryItem(
+                    id = id,
+                    direction = task.direction,
+                    itemType = task.itemType,
+                    name = actualName,
+                    sourcePath = task.sourcePath,
+                    destinationDir = task.destinationDir,
+                    size = task.size.coerceAtLeast(0L),
+                    status = TransferHistoryStatus.CANCELED,
+                    message = "已取消",
+                    timestamp = now,
+                ),
+            )
+            startNextTransferTask()
+        } else {
+            transferTasks = transferTasks.filterNot { it.id == id }
+            addTransferHistory(
+                TransferHistoryItem(
+                    id = id,
+                    direction = task.direction,
+                    itemType = task.itemType,
+                    name = task.name,
+                    sourcePath = task.sourcePath,
+                    destinationDir = task.destinationDir,
+                    size = task.size.coerceAtLeast(0L),
+                    status = TransferHistoryStatus.CANCELED,
+                    message = "已取消",
+                    timestamp = now,
+                ),
+            )
+        }
+    }
+
+    fun retryTransferHistory(id: Long) {
+        val entry = transferHistory.firstOrNull { it.id == id } ?: return
+        if (viewOnly) return
+        transferHistory = transferHistory.filterNot { it.id == id }
+        transferHistoryStore.save(transferHistory)
+        val task = TransferTask(
+            id = nextTransferId++,
+            direction = entry.direction,
+            itemType = entry.itemType,
+            name = transferSourceName(entry.sourcePath, entry.name),
+            sourcePath = entry.sourcePath,
+            destinationDir = entry.destinationDir,
+            size = entry.size.coerceAtLeast(0L),
+        )
+        transferTasks = transferTasks + task
+        startNextTransferTask()
+    }
+
+    fun removeTransferHistory(id: Long) {
+        transferHistory = transferHistory.filterNot { it.id == id }
+        transferHistoryStore.save(transferHistory)
+    }
+
+    fun clearTransferHistory() {
+        transferHistory = emptyList()
+        transferHistoryStore.save(emptyList())
+    }
+
+    private fun addTransferHistory(item: TransferHistoryItem) {
+        val next = (listOf(item) + transferHistory).take(TransferHistoryStore.MAX_HISTORY)
+        transferHistory = next
+        transferHistoryStore.save(next)
+    }
+
+    private fun updateTask(id: Long, transform: (TransferTask) -> TransferTask) {
+        transferTasks = transferTasks.map { if (it.id == id) transform(it) else it }
+    }
+
+    private fun startNextTransferTask() {
+        if (viewOnly || activeTaskId != null) return
+        val index = transferTasks.indexOfFirst { it.status == QueueTaskStatus.WAITING }
+        if (index < 0) return
+        val task = transferTasks[index].copy(
+            status = QueueTaskStatus.ACTIVE,
+            progress = 0f,
+            done = 0L,
+            speedBytesPerSec = 0L,
+            message = "准备中",
+        )
+        transferTasks = transferTasks.toMutableList().also { it[index] = task }
+        activeTaskId = task.id
+        activeTaskEngineId = null
+        activeTaskActualName = null
+        activeTaskOpenUri = null
+        activeTaskMime = null
+        activeTaskAbort = null
+        activeTaskFolderWriter = null
+        activeTaskJob = null
+        activeTaskSpeedAt = System.currentTimeMillis()
+        activeTaskSpeedDone = 0L
+        // A completed/failed previous record may still be shown; it has no active engine state.
+        if (!hasActiveTransfer()) fileTransfer.clearRecord()
+        when (task.direction) {
+            TransferDirection.DOWNLOAD -> startDownloadTask(task)
+            TransferDirection.UPLOAD -> startUploadTask(task)
+        }
+    }
+
+    private fun startDownloadTask(task: TransferTask) {
+        val location = LocalLocation("", "", task.destinationDir)
+        if (task.itemType == TransferItemType.FOLDER) {
+            val writer = LocalFileAccess.createFolderWriter(appContext, location, task.name)
+            if (writer == null) {
+                failActiveTask("无法创建目标文件夹")
+                return
+            }
+            activeTaskFolderWriter = writer
+            activeTaskActualName = writer.folderName
+            if (writer.folderName != task.name) {
+                updateTask(task.id) { it.copy(name = writer.folderName) }
+            }
+            val started = fileTransfer.downloadFolder(
+                folderPath = task.sourcePath,
+                folderName = task.name,
+            ) { _, info ->
+                writer.open(info.relPath)?.stream
+            }
+            if (!started) {
+                if (activeTaskId == task.id) {
+                    writer.deleteRoot()
+                    activeTaskFolderWriter = null
+                    failActiveTask(fileState.error ?: "无法开始下载文件夹")
+                }
+            } else {
+                activeTaskEngineId = fileTransfer.state.transfer?.id
+            }
+            return
+        }
+        val output = LocalFileAccess.createOutput(appContext, location, task.name)
+        if (output == null) {
+            failActiveTask("无法创建本地文件")
+            return
+        }
+        activeTaskAbort = output.delete
+        activeTaskActualName = output.name
+        activeTaskOpenUri = output.openUri
+        activeTaskMime = output.mime
+        if (output.name != task.name) {
+            updateTask(task.id) { it.copy(name = output.name) }
+        }
+        val started = fileTransfer.download(
+            remotePath = task.sourcePath,
+            name = task.name,
+            sizeHint = task.size,
+            output = output.stream,
+        )
+        if (!started) {
+            if (activeTaskId == task.id) {
+                output.delete()
+                activeTaskAbort = null
+                failActiveTask(fileState.error ?: "无法开始下载")
+            }
+        } else {
+            activeTaskEngineId = fileTransfer.state.transfer?.id
+        }
+    }
+
+    private fun startUploadTask(task: TransferTask) {
+        if (task.itemType == TransferItemType.FOLDER) {
+            activeTaskJob = scope.launch(Dispatchers.Main.immediate) {
+                updateTask(task.id) { it.copy(message = "正在扫描文件夹…") }
+                val tree = withContext(Dispatchers.IO) {
+                    LocalFileAccess.collectTree(
+                        LocalEntry(
+                            name = task.name,
+                            isDirectory = true,
+                            size = -1L,
+                            modifiedTime = 0L,
+                            path = task.sourcePath,
+                        ),
+                    )
+                }
+                if (activeTaskId != task.id) return@launch
+                if (tree == null) {
+                    failActiveTask("无法读取文件夹，或文件数量超过 5000")
+                    return@launch
+                }
+                if (tree.files.isEmpty() && tree.folders.isEmpty()) {
+                    failActiveTask("文件夹为空")
+                    return@launch
+                }
+                val total = tree.files.sumOf { it.size.coerceAtLeast(0L) }
+                updateTask(task.id) {
+                    it.copy(size = total, message = "正在创建远端文件夹…")
+                }
+                val remoteRoot = joinRemoteTransferPath(task.destinationDir, task.name)
+                val folders = buildList {
+                    add(remoteRoot)
+                    tree.folders.forEach { add(joinRemoteTransferPath(remoteRoot, it)) }
+                }
+                val prepared = prepareRemoteFolders(folders) { ok, message ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (activeTaskId != task.id) return@launch
+                        if (!ok) {
+                            failActiveTask(message ?: "无法创建远端文件夹")
+                            return@launch
+                        }
+                        if (tree.files.isEmpty()) {
+                            completeActiveTask()
+                            return@launch
+                        }
+                        val sources = tree.files.map { file ->
+                            val parent = file.relativePath.substringBeforeLast('/', "")
+                            UploadSource(
+                                name = file.name,
+                                size = file.size,
+                                modifiedTime = file.modifiedTime,
+                                open = file.open,
+                                remoteDir = if (parent.isEmpty()) {
+                                    remoteRoot
+                                } else {
+                                    joinRemoteTransferPath(remoteRoot, parent)
+                                },
+                            )
+                        }
+                        updateTask(task.id) { it.copy(message = "上传中") }
+                        activeTaskEngineId = null
+                        if (!uploadFiles(sources, remoteRoot)) {
+                            if (activeTaskId == task.id) {
+                                failActiveTask(fileState.error ?: "无法开始上传")
+                            }
+                        } else {
+                            activeTaskEngineId = fileTransfer.state.transfer?.id
+                        }
+                    }
+                }
+                if (!prepared && activeTaskId == task.id) {
+                    failActiveTask(fileState.error ?: "无法开始创建远端文件夹")
+                }
+            }
+            return
+        }
+        val file = File(task.sourcePath)
+        if (!file.isFile) {
+            failActiveTask("找不到本地文件")
+            return
+        }
+        val size = file.length()
+        val input = runCatching { file.inputStream() }.getOrNull()
+        if (input == null) {
+            failActiveTask("无法打开 ${task.name}")
+            return
+        }
+        updateTask(task.id) { it.copy(size = size) }
+        activeTaskEngineId = null
+        val started = fileTransfer.upload(
+            name = task.name,
+            size = size,
+            modifiedTime = file.lastModified() / 1000L,
+            input = input,
+            remoteDir = task.destinationDir,
+        )
+        if (!started) {
+            runCatching { input.close() }
+            if (activeTaskId == task.id) {
+                failActiveTask(fileState.error ?: "无法开始上传")
+            }
+        } else {
+            activeTaskEngineId = fileTransfer.state.transfer?.id
+        }
+    }
+
+    private fun completeActiveTask() {
+        val id = activeTaskId ?: return
+        val task = transferTasks.firstOrNull { it.id == id } ?: run {
+            resetActiveTaskState()
+            return
+        }
+        val name = activeTaskActualName ?: task.name
+        val engineTotal = fileState.transfer?.total ?: 0L
+        val total = maxOf(task.size, engineTotal, task.done)
+        transferTasks = transferTasks.filterNot { it.id == id }
+        addTransferHistory(
+            TransferHistoryItem(
+                id = id,
+                direction = task.direction,
+                itemType = task.itemType,
+                name = name,
+                sourcePath = task.sourcePath,
+                destinationDir = task.destinationDir,
+                size = total,
+                status = TransferHistoryStatus.COMPLETED,
+                message = null,
+                timestamp = System.currentTimeMillis(),
+                openUri = if (task.direction == TransferDirection.DOWNLOAD &&
+                    task.itemType == TransferItemType.FILE
+                ) {
+                    activeTaskOpenUri
+                } else {
+                    null
+                },
+                mime = if (task.direction == TransferDirection.DOWNLOAD &&
+                    task.itemType == TransferItemType.FILE
+                ) {
+                    activeTaskMime
+                } else {
+                    null
+                },
+            ),
+        )
+        // The completed output must stay on disk; only clear runner bookkeeping.
+        activeTaskAbort = null
+        activeTaskFolderWriter = null
+        resetActiveTaskState()
+        clearTransferBatch()
+        if (!hasActiveTransfer()) fileTransfer.clearRecord()
+        startNextTransferTask()
+    }
+
+    private fun failActiveTask(
+        message: String,
+        status: TransferHistoryStatus = TransferHistoryStatus.FAILED,
+    ) {
+        val id = activeTaskId ?: return
+        val task = transferTasks.firstOrNull { it.id == id } ?: run {
+            resetActiveTaskState()
+            return
+        }
+        val name = activeTaskActualName ?: task.name
+        val size = maxOf(task.size, fileState.transfer?.total ?: 0L, task.done)
+        transferTasks = transferTasks.filterNot { it.id == id }
+        addTransferHistory(
+            TransferHistoryItem(
+                id = id,
+                direction = task.direction,
+                itemType = task.itemType,
+                name = name,
+                sourcePath = task.sourcePath,
+                destinationDir = task.destinationDir,
+                size = size.coerceAtLeast(0L),
+                status = status,
+                message = message,
+                timestamp = System.currentTimeMillis(),
+            ),
+        )
+        resetActiveTaskState()
+        clearTransferBatch()
+        if (!hasActiveTransfer()) fileTransfer.clearRecord()
+        startNextTransferTask()
+    }
+
+    private fun resetActiveTaskState() {
+        activeTaskJob?.cancel()
+        activeTaskJob = null
+        activeTaskId = null
+        activeTaskEngineId = null
+        activeTaskActualName = null
+        activeTaskOpenUri = null
+        activeTaskMime = null
+        activeTaskAbort = null
+        activeTaskFolderWriter = null
+        activeTaskSpeedAt = 0L
+        activeTaskSpeedDone = 0L
+    }
+
+    private fun updateActiveTaskProgress(transfer: ActiveTransfer) {
+        val id = activeTaskId ?: return
+        val task = transferTasks.firstOrNull { it.id == id } ?: return
+        val batchFolder = task.itemType == TransferItemType.FOLDER &&
+            task.direction == TransferDirection.UPLOAD &&
+            transfer.batchTotal > 1
+        val raw = if (batchFolder) {
+            ((transfer.batchIndex - 1).coerceAtLeast(0) + transfer.progress) /
+                transfer.batchTotal.toFloat()
+        } else {
+            transfer.progress
+        }
+        val progress = raw.coerceIn(0f, 1f)
+        val total = maxOf(task.size, transfer.total)
+        val done = if (total > 0L) (total * progress).toLong() else transfer.done
+        val now = System.currentTimeMillis()
+        var speed = task.speedBytesPerSec
+        if (now - activeTaskSpeedAt >= 450L) {
+            val dt = (now - activeTaskSpeedAt) / 1000.0
+            val delta = done - activeTaskSpeedDone
+            if (dt > 0.0 && delta > 0L) speed = (delta / dt).toLong()
+            activeTaskSpeedAt = now
+            activeTaskSpeedDone = done
+        }
+        updateTask(id) {
+            it.copy(
+                name = activeTaskActualName ?: it.name,
+                size = if (total > 0L) total else it.size,
+                progress = progress,
+                done = done,
+                speedBytesPerSec = speed,
+                message = transfer.message ?: when (transfer.status) {
+                    TransferStatus.PREPARING -> "准备中"
+                    TransferStatus.TRANSFERRING -> "传输中"
+                    TransferStatus.WAITING -> "等待中"
+                    else -> it.message
+                },
+            )
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            block()
+        } else {
+            scope.launch(Dispatchers.Main.immediate) { block() }
+        }
+    }
+
+    /** Ends all queued/active work when the session drops or closes; history keeps the reason. */
+    private fun abortTransferQueue(reason: String, activeStatus: TransferHistoryStatus) {
+        activeTaskJob?.cancel()
+        activeTaskJob = null
+        val activeId = activeTaskId
+        val activeName = activeTaskActualName
+        activeTaskAbort?.invoke()
+        activeTaskAbort = null
+        activeTaskFolderWriter?.deleteRoot()
+        activeTaskFolderWriter = null
+        val now = System.currentTimeMillis()
+        val additions = ArrayList<TransferHistoryItem>()
+        for (task in transferTasks) {
+            val isActive = task.id == activeId
+            val status = if (isActive) activeStatus else TransferHistoryStatus.CANCELED
+            val size = maxOf(task.size, task.done)
+            additions += TransferHistoryItem(
+                id = task.id,
+                direction = task.direction,
+                itemType = task.itemType,
+                name = if (isActive) activeName ?: task.name else task.name,
+                sourcePath = task.sourcePath,
+                destinationDir = task.destinationDir,
+                size = size.coerceAtLeast(0L),
+                status = status,
+                message = reason,
+                timestamp = now,
+            )
+        }
+        if (additions.isNotEmpty()) {
+            val next = (additions + transferHistory).take(TransferHistoryStore.MAX_HISTORY)
+            transferHistory = next
+            transferHistoryStore.save(next)
+        }
+        transferTasks = emptyList()
+        resetActiveTaskState()
+        clearTransferBatch()
+    }
+
     private fun onFileTransferState(next: FileTransferState) {
         fileState = next
-        val transfer = next.transfer ?: return
+        val transfer = next.transfer
+        if (activeTaskId != null) {
+            if (transfer == null) return
+            // Ignore stale events from a previous engine transfer (for example the CANCELED
+            // callback delivered after a task was removed and the next one started).
+            if (activeTaskEngineId != null && transfer.id != activeTaskEngineId) return
+            when (transfer.status) {
+                TransferStatus.PREPARING,
+                TransferStatus.TRANSFERRING,
+                TransferStatus.WAITING,
+                -> updateActiveTaskProgress(transfer)
+
+                TransferStatus.COMPLETED -> {
+                    if (uploadBatch != null || downloadBatch != null) {
+                        if (uploadBatch != null) startNextUpload() else startNextDownload()
+                    } else {
+                        completeActiveTask()
+                    }
+                }
+
+                TransferStatus.FAILED -> {
+                    activeTaskAbort?.invoke()
+                    activeTaskAbort = null
+                    activeTaskFolderWriter?.deleteRoot()
+                    activeTaskFolderWriter = null
+                    clearTransferBatch()
+                    failActiveTask(
+                        transfer.message ?: next.error ?: "传输失败",
+                        TransferHistoryStatus.FAILED,
+                    )
+                }
+
+                TransferStatus.CANCELED -> {
+                    activeTaskAbort?.invoke()
+                    activeTaskAbort = null
+                    activeTaskFolderWriter?.deleteRoot()
+                    activeTaskFolderWriter = null
+                    clearTransferBatch()
+                    failActiveTask(
+                        transfer.message ?: "已取消",
+                        TransferHistoryStatus.CANCELED,
+                    )
+                }
+            }
+            return
+        }
+        // Legacy single/batch path used by old callers outside the new queue.
+        if (transfer == null) return
         if (uploadBatch == null && downloadBatch == null) return
         when (transfer.status) {
             TransferStatus.COMPLETED -> {
@@ -647,16 +1262,26 @@ class SessionController(
         if (source == null) {
             val count = batch.size
             clearTransferBatch()
-            fileState = fileState.copy(notice = "批量上传完成（$count 个文件）")
+            if (activeTaskId != null) {
+                completeActiveTask()
+            } else {
+                fileState = fileState.copy(notice = "批量上传完成（$count 个文件）")
+            }
             return
         }
         val input = runCatching { source.open() }.getOrNull()
         if (input == null) {
             clearTransferBatch()
-            fileState = fileState.copy(error = "无法打开 ${source.name}")
+            if (activeTaskId != null) {
+                failActiveTask("无法打开 ${source.name}")
+            } else {
+                fileState = fileState.copy(error = "无法打开 ${source.name}")
+            }
             return
         }
+        val taskIdBefore = activeTaskId
         batchCursor += 1
+        activeTaskEngineId = null
         val started = fileTransfer.upload(
             name = source.name,
             size = source.size,
@@ -669,6 +1294,13 @@ class SessionController(
         if (!started) {
             runCatching { input.close() }
             clearTransferBatch()
+            if (taskIdBefore != null && activeTaskId == taskIdBefore) {
+                failActiveTask(fileState.error ?: "无法开始上传")
+            } else if (taskIdBefore == null) {
+                fileState = fileState.copy(error = fileState.error ?: "无法开始上传")
+            }
+        } else {
+            activeTaskEngineId = fileTransfer.state.transfer?.id
         }
     }
 
@@ -678,16 +1310,26 @@ class SessionController(
         if (source == null) {
             val count = batch.size
             clearTransferBatch()
-            fileState = fileState.copy(notice = "批量下载完成（$count 个文件）")
+            if (activeTaskId != null) {
+                completeActiveTask()
+            } else {
+                fileState = fileState.copy(notice = "批量下载完成（$count 个文件）")
+            }
             return
         }
         val target = runCatching { source.openOutput() }.getOrNull()
         if (target == null) {
             clearTransferBatch()
-            fileState = fileState.copy(error = "无法创建 ${source.name}")
+            if (activeTaskId != null) {
+                failActiveTask("无法创建 ${source.name}")
+            } else {
+                fileState = fileState.copy(error = "无法创建 ${source.name}")
+            }
             return
         }
+        val taskIdBefore = activeTaskId
         batchCursor += 1
+        activeTaskEngineId = null
         val started = fileTransfer.download(
             remotePath = source.remotePath,
             name = source.name,
@@ -699,6 +1341,13 @@ class SessionController(
         if (!started) {
             target.abort()
             clearTransferBatch()
+            if (taskIdBefore != null && activeTaskId == taskIdBefore) {
+                failActiveTask(fileState.error ?: "无法开始下载")
+            } else if (taskIdBefore == null) {
+                fileState = fileState.copy(error = fileState.error ?: "无法开始下载")
+            }
+        } else {
+            activeTaskEngineId = fileTransfer.state.transfer?.id
         }
     }
 
@@ -789,6 +1438,7 @@ class SessionController(
     fun sendControlText(text: String): Boolean = rtc?.sendControlText(text) ?: false
 
     fun setAudioPlayout(enabled: Boolean) {
+        audioPlayback = enabled
         rtc?.setAudioPlayout(enabled)
     }
 
@@ -1187,7 +1837,7 @@ class SessionController(
             rtc = peer
             setState(SessionStage.CONNECTING, "正在建立音视频通道…")
             peer.start(grant, roomIceServers)
-            peer.setAudioPlayout(true)
+            peer.setAudioPlayout(audioPlayback)
             while (earlySoac.isNotEmpty()) {
                 peer.handleSignal(earlySoac.removeFirst())
             }
@@ -1364,8 +2014,65 @@ class SessionController(
             if (screens != null) {
                 OpsTrace.record(
                     "screens",
-                    "ids=${screens.ids.joinToString("/")};current=${screens.current}",
+                    "ids=${screens.ids.joinToString("/")};current=${screens.current};" +
+                        "types=${screens.screens.joinToString("/") { it.screenType.toString() }}",
                 )
+                scope.launch(Dispatchers.Main.immediate) {
+                    remoteScreens = screens.screens
+                    currentRemoteScreenId = screens.current
+                    val activeScreen = screens.screens.firstOrNull { it.id == screens.current }
+                    val active = activeScreen?.isSuper == true
+                    if (active) {
+                        superRpcActive = true
+                    } else if (!superScreenPending) {
+                        superRpcActive = false
+                    }
+                    finishVirtualDisplayIfObserved()
+                    val wasSuper = previousScreenWasSuper
+                    previousScreenWasSuper = active
+                    val targetScreen = pendingScreenSwitchId
+                    if (targetScreen != null && screens.current == targetScreen) {
+                        pendingScreenSwitchId = null
+                        screenSwitching = false
+                        screenSwitchError = null
+                        screenSwitchTimeoutJob?.cancel()
+                        screenSwitchTimeoutJob = null
+                        // Host may keep the previous capture resolution when switching screens;
+                        // ask it to follow the new screen's native mode so the desktop is not cropped.
+                        scope.launch {
+                            delay(250)
+                            if (pendingScreenSwitchId == null && currentRemoteScreenId == targetScreen) {
+                                applyPhysicalScreenCapture()
+                            }
+                        }
+                    }
+                    if (wasSuper && !active) {
+                        scope.launch {
+                            delay(300)
+                            if (!superScreenActive) applyPhysicalScreenCapture()
+                        }
+                    }
+                    if (superScreenPending && superScreenRequestedEnter == active) {
+                        val entering = superScreenRequestedEnter == true
+                        superScreenPending = false
+                        superScreenRequestedEnter = null
+                        superScreenError = null
+                        superScreenTimeoutJob?.cancel()
+                        superScreenTimeoutJob = null
+                        if (entering) {
+                            // Apply the chosen super-screen resolution/scale/fps after the
+                            // host exposes the new screen; saved host display preferences may
+                            // otherwise ignore the values carried by EnterSuperScreenRequest.
+                            applySuperScreenDisplay(
+                                superDesiredResolution,
+                                superDesiredScale,
+                                superDesiredQuality,
+                                superDesiredBitrate,
+                                superDesiredFps,
+                            )
+                        }
+                    }
+                }
             }
             val captureChange = runCatching { CaptureChangeCodec.parseMain(bytes) }.getOrNull()
             if (captureChange != null) {
@@ -1462,6 +2169,95 @@ class SessionController(
     }
 
     private fun handleProtocolMessage(bytes: ByteArray): Boolean {
+        val virtualResponse = runCatching { SuperScreenCodec.parseVirtualDisplayResponse(bytes) }.getOrNull()
+        if (virtualResponse != null) {
+            val expectedCreate = pendingVirtualRpcs.remove(virtualResponse.requestId)
+            if (expectedCreate != null) {
+                OpsTrace.record(
+                    "virtual_display_ack",
+                    "id=${virtualResponse.requestId};create=$expectedCreate;error=${virtualResponse.errorCode}",
+                )
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (virtualResponse.errorCode != 0) {
+                        virtualDisplayPending = false
+                        virtualOpAccepted = false
+                        virtualOpTimeoutJob?.cancel()
+                        virtualOpTimeoutJob = null
+                        virtualDisplayError = if (expectedCreate) {
+                            "创建虚拟屏失败（错误 ${virtualResponse.errorCode}）"
+                        } else {
+                            "删除虚拟屏失败（错误 ${virtualResponse.errorCode}）"
+                        }
+                    } else {
+                        virtualOpAccepted = true
+                        finishVirtualDisplayIfObserved()
+                    }
+                }
+            }
+            return true
+        }
+        val superResponse = runCatching { SuperScreenCodec.parseResponse(bytes) }.getOrNull()
+        if (superResponse != null) {
+            val expectedEnter = pendingSuperScreenRpcs.remove(superResponse.requestId)
+            if (expectedEnter != null) {
+                OpsTrace.record(
+                    "super_screen_ack",
+                    "id=${superResponse.requestId};enter=$expectedEnter;error=${superResponse.errorCode}",
+                )
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (superResponse.errorCode != 0) {
+                        superScreenPending = false
+                        superScreenRequestedEnter = null
+                        superScreenTimeoutJob?.cancel()
+                        superScreenTimeoutJob = null
+                        superScreenError = if (expectedEnter) {
+                            "进入超级屏失败（错误 ${superResponse.errorCode}）"
+                        } else {
+                            "退出超级屏失败（错误 ${superResponse.errorCode}）"
+                        }
+                    } else {
+                        superRpcActive = expectedEnter
+                        if (expectedEnter) {
+                            if (superScreenPending && superScreenRequestedEnter == true) {
+                                superScreenPending = false
+                                superScreenRequestedEnter = null
+                                superScreenError = null
+                                superScreenTimeoutJob?.cancel()
+                                superScreenTimeoutJob = null
+                                // Apply resolution/scale once the host has accepted the switch.
+                                // screen_id -1 lets the host target its sole active screen if
+                                // the Main 7 screen list has not been refreshed yet.
+                                scope.launch {
+                                    delay(180)
+                                    if (superScreenActive) {
+                                        applySuperScreenDisplay(
+                                            superDesiredResolution,
+                                            superDesiredScale,
+                                            superDesiredQuality,
+                                            superDesiredBitrate,
+                                            superDesiredFps,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            if (superScreenPending && superScreenRequestedEnter == false) {
+                                superScreenPending = false
+                                superScreenRequestedEnter = null
+                                superScreenError = null
+                                superScreenTimeoutJob?.cancel()
+                                superScreenTimeoutJob = null
+                            }
+                            scope.launch {
+                                delay(220)
+                                if (!superScreenActive) applyPhysicalScreenCapture()
+                            }
+                        }
+                    }
+                }
+                return true
+            }
+        }
         val controlResponse = runCatching { RemoteSettingsCodec.parseResponse(bytes) }.getOrNull()
         if (controlResponse != null &&
             pendingControlRpcs.remove(controlResponse.requestId) &&
@@ -1539,6 +2335,458 @@ class SessionController(
             if (rtc == null) return@launch
             sendHostCursorCapture(hostCursorCaptureRequested, "control_ready")
         }
+    }
+
+    /**
+     * Enter/exit the host's Super Screen (超级屏). The host closes its physical display and
+     * captures into the single remote window; the RPC is acknowledged first and the new screen
+     * list (screen_type=2) arrives when the switch actually takes effect.
+     */
+    fun requestSuperScreen(
+        enabled: Boolean,
+        resolution: String = "follow",
+        scalePercent: Int = 100,
+        quality: String = "hd",
+        bitrateMbps: Int = 0,
+        fps: Int = 60,
+    ): Boolean {
+        if (viewOnly) {
+            superScreenError = "仅观看模式下不能切换超级屏"
+            return false
+        }
+        if (superScreenPending) {
+            superScreenError = "正在切换屏幕，请稍候"
+            return false
+        }
+        val rtcClient = rtc
+        if (rtcClient == null) {
+            superScreenError = "会话未连接"
+            return false
+        }
+        val current = remoteScreens.firstOrNull { it.id == currentRemoteScreenId }
+            ?: remoteScreens.firstOrNull()
+        if (enabled && current == null) {
+            superScreenError = "正在等待远端屏幕信息"
+            return false
+        }
+        if (enabled == superScreenActive) {
+            superScreenError = if (enabled) "已处于超级屏" else "当前未处于超级屏"
+            return false
+        }
+        val currentWidth = current?.width?.takeIf { it >= 320 } ?: 1920
+        val currentHeight = current?.height?.takeIf { it >= 200 } ?: 1080
+        val (width, height) = when (resolution) {
+            "1920x1080" -> 1920 to 1080
+            "2560x1440" -> 2560 to 1440
+            "3840x2160" -> 3840 to 2160
+            else -> currentWidth to currentHeight
+        }
+        // dpi_scale is a scaling percentage (100/125/150), matching EnterSuperScreenRequest.
+        val dpi = scalePercent.coerceIn(100, 300)
+        superDesiredResolution = resolution
+        superDesiredFps = fps
+        superDesiredScale = scalePercent
+        superDesiredQuality = quality
+        superDesiredBitrate = bitrateMbps
+        val requestId = controlRequestId++
+        val seq = protocolSequence++
+        val timestamp = System.currentTimeMillis()
+        val payload = if (enabled) {
+            SuperScreenCodec.encodeEnter(seq, timestamp, requestId, width, height, dpi)
+        } else {
+            SuperScreenCodec.encodeQuit(seq, timestamp, requestId)
+        }
+        pendingSuperScreenRpcs[requestId] = enabled
+        superScreenPending = true
+        superScreenRequestedEnter = enabled
+        superScreenError = null
+        val sent = rtcClient.sendProtobufText(UuRtcClient.TEXT_CHANNEL, payload)
+        if (!sent) {
+            pendingSuperScreenRpcs.remove(requestId)
+            superScreenPending = false
+            superScreenRequestedEnter = null
+            superScreenError = "控制通道未就绪"
+            return false
+        }
+        superScreenTimeoutJob?.cancel()
+        superScreenTimeoutJob = scope.launch {
+            delay(20_000)
+            if (superScreenPending && superScreenRequestedEnter == enabled) {
+                superScreenPending = false
+                superScreenRequestedEnter = null
+                superScreenError = "切换屏幕超时，请稍后重试"
+            }
+        }
+        OpsTrace.record(
+            "super_screen_req",
+            "id=$requestId;enter=$enabled;width=$width;height=$height;dpi=$dpi;fps=$fps",
+        )
+        return true
+    }
+
+    /**
+     * Resizes / rescales the active super screen through CaptureSettingRequest (RPC field 2).
+     * Sent on TEXT with PPID 51, matching the official runtime settings channel.
+     */
+    fun applySuperScreenDisplay(
+        resolution: String,
+        scalePercent: Int,
+        quality: String = "hd",
+        bitrateMbps: Int = 0,
+        fps: Int = 60,
+    ): Boolean {
+        superDesiredResolution = resolution
+        superDesiredScale = scalePercent
+        superDesiredFps = fps
+        superDesiredQuality = quality
+        superDesiredBitrate = bitrateMbps
+        val rtcClient = rtc ?: return false
+        val current = remoteScreens.firstOrNull { it.id == currentRemoteScreenId }
+            ?: remoteScreens.firstOrNull()
+        val observedSuper = current?.isSuper == true
+        // -1 is the official single-active-screen sentinel: valid when the screen list has
+        // not yet refreshed to expose the newly created super screen.
+        val screenId = if (observedSuper || (!superScreenActive && currentRemoteScreenId >= 0)) {
+            currentRemoteScreenId
+        } else {
+            -1
+        }
+        val explicit = resolution != "follow"
+        val (width, height) = when (resolution) {
+            "1920x1080" -> 1920 to 1080
+            "2560x1440" -> 2560 to 1440
+            "3840x2160" -> 3840 to 2160
+            else -> 0 to 0
+        }
+        val dpi = scalePercent.coerceIn(100, 300)
+        screenDesiredQuality = quality
+        screenDesiredBitrate = bitrateMbps
+        screenDesiredFps = fps
+        val qualityValue = when (quality) {
+            "smooth" -> 1
+            "standard" -> 2
+            "bluray" -> 4
+            else -> 3
+        }
+        val requestId = controlRequestId++
+        pendingControlRpcs.add(requestId)
+        val sent = rtcClient.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeCaptureSetting(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                screenId = screenId,
+                fps = fps,
+                quality = qualityValue,
+                cursorCapture = hostCursorCaptureRequested,
+                width = if (explicit) width else 0,
+                height = if (explicit) height else 0,
+                resolutionType = if (explicit) 4 else 0,
+                dpi = dpi,
+                bitrateMbps = bitrateMbps,
+            ),
+        )
+        if (!sent) pendingControlRpcs.remove(requestId)
+        OpsTrace.record(
+            "super_display_rpc",
+            "id=$requestId;screen=$screenId;res=$resolution;dpi=$dpi;fps=$fps;sent=$sent",
+        )
+        return sent
+    }
+
+    /** Creates an extra virtual display on the host (RPC 12). */
+    fun createVirtualDisplay(width: Int = 1920, height: Int = 1080): Boolean {
+        if (viewOnly) {
+            virtualDisplayError = "仅观看模式下不能创建虚拟屏"
+            return false
+        }
+        if (superScreenActive) {
+            virtualDisplayError = "请先退出超级屏再创建虚拟屏"
+            return false
+        }
+        if (virtualDisplayPending) {
+            virtualDisplayError = "正在处理虚拟屏请求，请稍候"
+            return false
+        }
+        val screens = remoteScreens
+        val virtualCount = screens.count { it.screenType == 1 }
+        if (virtualCount >= 3) {
+            virtualDisplayError = "虚拟屏数量已达上限（3）"
+            return false
+        }
+        if (screens.size >= 5) {
+            virtualDisplayError = "屏幕总数已达上限（5）"
+            return false
+        }
+        val rtcClient = rtc ?: run {
+            virtualDisplayError = "会话未连接"
+            return false
+        }
+        val requestId = controlRequestId++
+        val sent = rtcClient.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeCreateVirtualDisplay(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                width = width.coerceIn(640, 7680),
+                height = height.coerceIn(360, 4320),
+                count = 1,
+            ),
+        )
+        if (!sent) {
+            virtualDisplayError = "控制通道未就绪"
+            return false
+        }
+        pendingVirtualRpcs[requestId] = true
+        virtualOpCreate = true
+        virtualOpAccepted = false
+        virtualOpBeforeIds = screens.map { it.id }.toSet()
+        virtualOpTargetId = null
+        virtualDisplayPending = true
+        virtualDisplayError = null
+        scheduleVirtualTimeout()
+        OpsTrace.record(
+            "virtual_display_create_req",
+            "id=$requestId;width=$width;height=$height;before=${screens.size}",
+        )
+        return true
+    }
+
+    /** Removes a host virtual display (RPC 13). */
+    fun removeVirtualDisplay(screenId: Int): Boolean {
+        if (viewOnly) {
+            virtualDisplayError = "仅观看模式下不能删除虚拟屏"
+            return false
+        }
+        if (superScreenActive) {
+            virtualDisplayError = "请先退出超级屏再删除虚拟屏"
+            return false
+        }
+        if (virtualDisplayPending) {
+            virtualDisplayError = "正在处理虚拟屏请求，请稍候"
+            return false
+        }
+        val target = remoteScreens.firstOrNull { it.id == screenId }
+        if (target == null || target.screenType != 1) {
+            virtualDisplayError = "未找到可删除的虚拟屏"
+            return false
+        }
+        val rtcClient = rtc ?: run {
+            virtualDisplayError = "会话未连接"
+            return false
+        }
+        val requestId = controlRequestId++
+        val sent = rtcClient.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeRemoveVirtualDisplay(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                screenIds = listOf(screenId),
+            ),
+        )
+        if (!sent) {
+            virtualDisplayError = "控制通道未就绪"
+            return false
+        }
+        pendingVirtualRpcs[requestId] = false
+        virtualOpCreate = false
+        virtualOpAccepted = false
+        virtualOpBeforeIds = remoteScreens.map { it.id }.toSet()
+        virtualOpTargetId = screenId
+        virtualDisplayPending = true
+        virtualDisplayError = null
+        scheduleVirtualTimeout()
+        OpsTrace.record("virtual_display_remove_req", "id=$requestId;screen=$screenId")
+        return true
+    }
+
+    private fun scheduleVirtualTimeout() {
+        virtualOpTimeoutJob?.cancel()
+        virtualOpTimeoutJob = scope.launch {
+            delay(15_000)
+            if (virtualDisplayPending) {
+                virtualDisplayPending = false
+                virtualOpAccepted = false
+                virtualOpTargetId = null
+                pendingVirtualRpcs.clear()
+                virtualDisplayError = if (virtualOpCreate) {
+                    "创建虚拟屏超时，请重试"
+                } else {
+                    "删除虚拟屏超时，请重试"
+                }
+            }
+        }
+    }
+
+    /** Completes the pending virtual-display operation once the host's screen list reflects it. */
+    private fun finishVirtualDisplayIfObserved() {
+        if (!virtualDisplayPending || !virtualOpAccepted) return
+        if (virtualOpCreate) {
+            val newScreen = remoteScreens.firstOrNull {
+                it.screenType == 1 && it.id !in virtualOpBeforeIds
+            }
+            if (newScreen == null) return
+            virtualOpTargetId = newScreen.id
+        } else {
+            val targetId = virtualOpTargetId ?: return
+            if (remoteScreens.any { it.id == targetId }) return
+        }
+        virtualDisplayPending = false
+        virtualOpAccepted = false
+        virtualOpTimeoutJob?.cancel()
+        virtualOpTimeoutJob = null
+        virtualDisplayError = null
+        virtualOpTargetId = null
+        virtualOpBeforeIds = emptySet()
+        OpsTrace.record("virtual_display_done", "target=${virtualOpTargetId}")
+    }
+
+    /** Switches the captured physical/virtual screen when not in super-screen mode. */
+    fun selectRemoteScreen(
+        screenId: Int,
+        quality: String = "hd",
+        bitrateMbps: Int = 0,
+        fps: Int = 60,
+        orientation: String = "auto",
+    ): Boolean {
+        if (viewOnly) {
+            screenSwitchError = "仅观看模式下不能切换屏幕"
+            return false
+        }
+        if (superScreenActive) {
+            screenSwitchError = "请先退出超级屏再切换屏幕"
+            return false
+        }
+        if (screenSwitching) {
+            screenSwitchError = "正在切换屏幕，请稍候"
+            return false
+        }
+        val target = remoteScreens.firstOrNull { it.id == screenId }
+        if (target == null) {
+            screenSwitchError = "屏幕列表尚未就绪"
+            return false
+        }
+        if (target.isSuper) {
+            screenSwitchError = "请从超级屏开关进入超级屏"
+            return false
+        }
+        val rtcClient = rtc ?: return false
+        if (screenId == currentRemoteScreenId) {
+            return true
+        }
+        val qualityValue = when (quality) {
+            "smooth" -> 1
+            "standard" -> 2
+            "bluray" -> 4
+            else -> 3
+        }
+        val requestId = controlRequestId++
+        pendingControlRpcs.add(requestId)
+        pendingScreenSwitchId = screenId
+        screenSwitching = true
+        screenSwitchError = null
+        val sent = rtcClient.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeSelectScreen(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                screenId = screenId,
+                fps = fps,
+                quality = qualityValue,
+                cursorCapture = hostCursorCaptureRequested,
+                bitrateMbps = bitrateMbps,
+            ),
+        )
+        if (!sent) {
+            pendingControlRpcs.remove(requestId)
+            pendingScreenSwitchId = null
+            screenSwitching = false
+            screenSwitchError = "控制通道未就绪"
+            return false
+        }
+        screenSwitchTimeoutJob?.cancel()
+        screenSwitchTimeoutJob = scope.launch {
+            delay(15_000)
+            if (screenSwitching && pendingScreenSwitchId == screenId) {
+                screenSwitching = false
+                pendingScreenSwitchId = null
+                screenSwitchError = "切换屏幕超时，请重试"
+            }
+        }
+        OpsTrace.record("screen_switch_req", "id=$requestId;screen=$screenId;fps=$fps")
+        return true
+    }
+
+    /**
+     * Re-requests the current physical/virtual screen at its native mode (follow-remote) so
+     * switching screens or leaving super screen never leaves the desktop cropped to an old size.
+     */
+    private fun applyPhysicalScreenCapture(): Boolean {
+        val rtcClient = rtc ?: return false
+        val observed = remoteScreens.firstOrNull { it.id == currentRemoteScreenId }
+        val screenId = if (observed?.isSuper == true || currentRemoteScreenId < 0) {
+            -1
+        } else {
+            currentRemoteScreenId
+        }
+        val qualityValue = when (screenDesiredQuality) {
+            "smooth" -> 1
+            "standard" -> 2
+            "bluray" -> 4
+            else -> 3
+        }
+        val requestId = controlRequestId++
+        pendingControlRpcs.add(requestId)
+        val sent = rtcClient.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeCaptureSetting(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                screenId = screenId,
+                fps = screenDesiredFps,
+                quality = qualityValue,
+                cursorCapture = hostCursorCaptureRequested,
+                width = 0,
+                height = 0,
+                resolutionType = 3,
+                dpi = 0,
+                bitrateMbps = screenDesiredBitrate,
+            ),
+        )
+        if (!sent) pendingControlRpcs.remove(requestId)
+        OpsTrace.record("screen_native_rpc", "id=$requestId;screen=$screenId;sent=$sent")
+        return sent
+    }
+
+    private fun resetSuperScreenState() {
+        superScreenTimeoutJob?.cancel()
+        superScreenTimeoutJob = null
+        pendingSuperScreenRpcs.clear()
+        superScreenRequestedEnter = null
+        superScreenPending = false
+        superScreenError = null
+        screenSwitchTimeoutJob?.cancel()
+        screenSwitchTimeoutJob = null
+        pendingScreenSwitchId = null
+        screenSwitching = false
+        screenSwitchError = null
+        superRpcActive = false
+        virtualOpTimeoutJob?.cancel()
+        virtualOpTimeoutJob = null
+        pendingVirtualRpcs.clear()
+        virtualOpAccepted = false
+        virtualOpTargetId = null
+        virtualOpBeforeIds = emptySet()
+        virtualDisplayPending = false
+        virtualDisplayError = null
+        remoteScreens = emptyList()
+        currentRemoteScreenId = -1
+        previousScreenWasSuper = false
     }
 
     private fun sendHostCursorCapture(enabled: Boolean, reason: String) {
@@ -1776,6 +3024,10 @@ class SessionController(
         cursorSettingJob = null
         handshakeJob?.cancel()
         handshakeJob = null
+        runOnMain {
+            resetSuperScreenState()
+            abortTransferQueue("连接中断", TransferHistoryStatus.FAILED)
+        }
         clearTransferBatch()
         fileTransfer.reset()
         signaling?.close()

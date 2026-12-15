@@ -193,7 +193,15 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 | 8 | `FileTransferFtpRequest` | 文件浏览/传输 |
 | 10 | `ClipboardTextChangeReq` | 剪贴板文本 |
 | 11 | `VirtualMouseSwitchRequest` | body 字段 1 = `enable`（bool） |
-| 22 | `RpcResponse` | `1: header{1 request_id}`；body 字段随请求类型：3=隐私屏、4=文件 FTP、6=文本；body 字段 1 = 状态码 |
+| 12 | `CreateVirtualDisplayRequest` | 创建虚拟屏：`1` repeated `ScreenResolution{1 width,2 height}`，`2` count |
+| 13 | `RemoveVirtualDisplayRequest` | 删除虚拟屏：`1` repeated `screen_id` |
+| 14 | `QuitSuperScreenRequest` | 退出超级屏（空 body） |
+| 26 | `EnterSuperScreenRequest` | 进入超级屏：`1` reason=1 手动，`2` `ScreenResolution{1 width,2 height}`，`3` `dpi_scale`（百分比） |
+
+`Main 22` 的 `RpcResponse`：`1: header{1 request_id}`；body 字段随请求类型变化：
+`2` CaptureSetting、`4` FileTransferFTP、`8` CreateVirtual、`9` RemoveVirtual、`10` QuitSuper、
+`18` FlipScreen、`22` EnterSuper；body 字段 `1` = `error_code`（0 成功）。
+请求/响应都使用 `Main 21/22` 信封；`CaptureSetting` 的 body 字段 `18` = `fpsCount`（新增）。
 
 `CaptureSetting`（字段 2）的 body：
 
@@ -216,6 +224,31 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 **`VirtualMouseSwitchRequest`（字段 11）**：官方设置里的“虚拟鼠标”开关，响应枚举
 `Success/InstallDriverFailed/ConnectDriverFailed/SystemNotSupport`，说明它依赖主机驱动；
 不要在默认路径开启，等 `CursorSetting` 实测无效后再做实验开关。
+
+### 超级屏 / 虚拟屏 / 屏幕切换（2026-12-15）
+
+- **通道**：超级屏、虚拟屏、CaptureSetting 相关 RPC 必须走 `TEXT_DATA_CHANNEL` 的非 binary
+  protobuf text 帧（PPID 51，`sendProtobufText`），不是 CONTROL；客户端两个通道都监听。
+- **Main 7 `ScreenSources`**：`current_screen_id=2`；repeated `Screen` 字段：
+  `id=1`、`fps=2`、`resolutions=3`、`current_resolution=4`（`WinRect{width=3, height=4}`）、
+  `screen_type=5`（0 物理、1 虚拟、2 超级）、`primary=7`、`dpi_scale=9{current_dpi=1}`、
+  `display_name=10`、`resolution_type=11`、`video_track_index=12`、`builtin=13`。
+- **超级屏**：`EnterSuperScreen`（26，reason=1 manual）→ 响应 error=0 → Main 7 出现
+  `screen_type=2` 的屏幕；`QuitSuperScreen`（14）空请求。`dpi_scale` 是**缩放百分比**
+  （100..300），不是绝对 DPI；分辨率由 `EnterSuperScreenRequest.2` 指定。
+- **缩放**：缩放只发 `CaptureSetting` 的 `dpi_scale`，不再发 `screen_id`/resolution 改动
+  （`resolution_type=0` 不变更分辨率）；旧逻辑按物理 DPI 换算导致只有重连后才生效，已修。
+- **屏幕切换**：`CaptureSetting` 只带 `screen_id`、`resolution_type=0` 切采集屏；
+  `resolution_type`：0 不改变、1 default、3 follow remote、4 explicit。切屏或退出超级屏后
+  再发一次完整快照 `resolution_type=3`（follow-remote），恢复物理屏原生完整采集，避免画面裁切。
+- **哨兵 screen_id=-1**：官方单活屏哨兵；当超级屏 RPC ack 已到但 Main 7 列表尚未刷新时，
+  用 `-1` 定位新的活动屏。ack 即置 active，超时 20s。
+- **虚拟屏**：创建 RPC 12（默认 1920×1080，count=1）、删除 RPC 13（按 screen_id）；
+  上限：虚拟屏 ≤3、物理+虚拟 ≤5；超级屏与虚拟屏互斥（主机要求先退出超级屏）；请求 pending
+  直到 Main 7 出现/移除对应 virtual 屏（15s 超时），仅观看模式禁止。
+- **本地旋转**：不走主机 FlipScreen RPC；客户端本地 0/90/180/270 旋转，180° 用 EGL
+  水平 + 垂直镜像实现，并补偿触屏/触摸板/光标坐标。FlipScreen（请求 22/响应 18）字段仍保留在
+  协议表中供调研，当前流程不用。
 
 ## 7. `ConnectOptions`（申请控制权附件）
 
@@ -289,8 +322,9 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
     没有光标位置回调；详见 §10。换核心只能选 GPL 的 doke69 一类，解决的是丢包/关键帧，不是光标坐标。
 11. **主机可能发 `active_window_change`（Main 23）**：官方据此提示“检测到应用，是否窗口采集”；
     我们忽略不会卡，但会让用户失去窗口采集入口。
-12. **`screens`（Main 7）与 `query_system_state`（Main 16）未接**：官方收到屏幕源列表后会主动查询
-    安全桌面状态；我们不查，就收不到初始 `sd_state`，UAC/锁屏时没有提示，也不知道多显示器源。
+12. **`screens`（Main 7）已接屏幕切换/超级屏/虚拟屏（见 §6）；`query_system_state`（Main 16）仍未接**：
+    官方收到屏幕源列表后会主动查询安全桌面状态；我们不查，就收不到初始 `sd_state`，
+    UAC/锁屏时没有提示。多显示器源现从 Main 7 解析。
 13. **QoS/系统指标（Main 13/14）**：官方客户端会回主机请求并在网络状态页展示；我们忽略不影响出图，
     但排查主机行为时要想到它们仍在收发。
 14. **`STREAMER_DATA_CHANNEL` 目前空**：不能据此认为它永远不用；官方五通道里它承载业务消息。

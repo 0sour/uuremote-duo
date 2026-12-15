@@ -37,4 +37,34 @@ class FilesUiStateTest {
         state.reset()
         assertTrue(state.markedEntries.isEmpty())
     }
+
+    @Test
+    fun backSelectionWaitsForParentListAndSelectsChild() {
+        val state = FilesUiState()
+        state.rememberBackSelection("C:\\", "Beta")
+        state.applyPendingBackSelection("C:\\", emptyList(), loading = true)
+        assertEquals(0, state.index)
+
+        val parentEntries = listOf(folder("Alpha"), folder("Beta"), file("c.txt"))
+        state.applyPendingBackSelection("C:\\", parentEntries, loading = false)
+        assertEquals(1, state.index)
+
+        // Pending selection is consumed once applied.
+        state.applyPendingBackSelection("C:\\", parentEntries, loading = false)
+        assertEquals(1, state.index)
+    }
+
+    @Test
+    fun backSelectionFallsBackToFirstRowWhenChildIsMissing() {
+        val state = FilesUiState()
+        state.index = 3
+        state.rememberBackSelection("C:\\", "Gone")
+        state.applyPendingBackSelection("C:\\", listOf(folder("Alpha")), loading = false)
+        assertEquals(3, state.index)
+
+        state.index = 0
+        state.rememberBackSelection("C:\\", "Gone")
+        state.applyPendingBackSelection("C:\\", listOf(folder("Alpha")), loading = false)
+        assertEquals(0, state.index)
+    }
 }

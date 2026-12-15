@@ -45,6 +45,10 @@ object LumaMotion {
     const val ValueOut = 70
     const val Select = 160
     const val OverlayIn = 120
+    const val DrawerIn = 220
+    const val DrawerOut = 180
+    const val LevelIn = 200
+    const val LevelOut = 140
 }
 
 /**
