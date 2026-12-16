@@ -50,7 +50,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `0.5.0`（测试版，versionCode 8） |
+| 版本 | `0.5.0`（测试版，versionCode 9） |
 | 主要验证设备 | Retroid Pocket Duo（双屏 1920×1080 + 1280×960，Android 掌机） |
 | 开发范围 | **当前聚焦双屏**（上屏只读 + 下屏操作）；单屏布局保留代码，暂不作为近期验收重点 |
 | 自动测试 | 237 个 JVM 单测通过（CI 执行） |

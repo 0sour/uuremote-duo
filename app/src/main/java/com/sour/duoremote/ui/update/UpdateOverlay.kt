@@ -850,6 +850,8 @@ private fun DownloadProgressPane(
     cancelFocus: FocusRequester,
     onCancel: () -> Unit,
 ) {
+    Column {
+
     Text(
         text = state.source.title,
         color = LumaColors.Accent,
@@ -909,6 +911,7 @@ private fun DownloadProgressPane(
             down = cancelFocus
         },
     )
+    }
 }
 
 @Composable
@@ -918,6 +921,8 @@ private fun ReadyPane(
     installFocus: FocusRequester,
     onInstall: () -> Unit,
 ) {
+    Column {
+
     Text(
         text = "安装包已下载并校验通过",
         color = LumaColors.Secondary,
@@ -951,6 +956,7 @@ private fun ReadyPane(
         fontSize = 9.sp,
         lineHeight = 14.sp,
     )
+    }
 }
 
 @Composable
@@ -961,6 +967,8 @@ private fun PermissionPane(
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    Column {
+
     Text(
         text = "需要允许 DuoRemote 安装未知应用",
         color = LumaColors.Secondary,
@@ -994,6 +1002,7 @@ private fun PermissionPane(
             down = retryFocus
         },
     )
+    }
 }
 
 private fun percent(downloaded: Long, total: Long): String =

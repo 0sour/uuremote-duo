@@ -85,7 +85,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ```json
 {
-  "versionCode": 8,
+  "versionCode": 9,
   "versionName": "0.5.0",
   "tag": "v0.5.0",
   "downloads": [
@@ -150,7 +150,7 @@ sha256sum /tmp/dr.apk  # 必须等于 manifest 的 sha256
 ### 6.5 回滚提醒
 
 已升级到较高 `versionCode` 的设备不能用较低 `versionCode` APK 覆盖（`INSTALL_FAILED_VERSION_DOWNGRADE`）；有问题只能发更高 `versionCode` 修复。测试更新流程必须用同一 release keystore 签名的旧版 + 新版（当前 release/debug 已统一同一 keystore；不要把假版本发到正式清单，优先用服务器 `/test/` 子目录 staging）。
-测试构建可用 Gradle 属性临时指定清单目录/版本号（正式包不传属性，默认 `https://duo-remote.sourden.xyz` 与 versionCode 8）：
+测试构建可用 Gradle 属性临时指定清单目录/版本号（正式包不传属性，默认 `https://duo-remote.sourden.xyz` 与 versionCode 9）：
 `-PduoUpdateManifestBase=https://duo-remote.sourden.xyz/test -PduoVersionCode=4 -PduoVersionName=0.4.0-staging`。
 
 ### 6.6 已知坑
