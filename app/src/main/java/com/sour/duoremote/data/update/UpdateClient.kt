@@ -59,7 +59,7 @@ class UpdateClient(
     }
 
     companion object {
-        const val SERVER_MANIFEST_URL = "https://duo-remote.sourden.xyz/update-beta.json"
+        val SERVER_MANIFEST_URL = "${BuildConfig.UPDATE_MANIFEST_BASE}/update-beta.json"
         const val GITHUB_MANIFEST_URL =
             "https://raw.githubusercontent.com/0sour/uuremote-duo/main/update-beta.json"
 

@@ -12,6 +12,19 @@ val keystoreProperties = Properties().apply {
 val releaseStorePath = keystoreProperties.getProperty("storeFile")
     ?: System.getenv("DUOREMOTE_KEYSTORE")
 val hasReleaseSigning = !releaseStorePath.isNullOrBlank()
+// Optional staging overrides for test builds only; release builds keep the official manifest
+// and version defaults below. Example:
+//   -PduoUpdateManifestBase=https://duo-remote.sourden.xyz/test
+//   -PduoVersionCode=4 -PduoVersionName=0.4.0-staging
+val duoUpdateManifestBase = (project.findProperty("duoUpdateManifestBase") as String?)
+    ?.trim()
+    ?.trimEnd('/')
+    ?.takeIf { it.startsWith("https://") }
+    ?: "https://duo-remote.sourden.xyz"
+val duoVersionCode = (project.findProperty("duoVersionCode") as String?)?.toIntOrNull()
+val duoVersionName = (project.findProperty("duoVersionName") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
 val signingStoreFile = releaseStorePath?.let { rootProject.file(it) }
 val signingStorePassword = keystoreProperties.getProperty("storePassword")
     ?: System.getenv("DUOREMOTE_KEYSTORE_PASSWORD")
@@ -28,9 +41,14 @@ android {
         applicationId = "com.sour.duoremote"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = duoVersionCode ?: 5
+        versionName = duoVersionName ?: "0.5.0"
 
+        buildConfigField(
+            "String",
+            "UPDATE_MANIFEST_BASE",
+            "\"" + duoUpdateManifestBase.replace("\\", "\\\\").replace("\"", "\\\"") + "\"",
+        )
         buildConfigField(
             "String",
             "UU_KEY_FINGERPRINT",
