@@ -203,10 +203,12 @@ object FileTransferCodec {
         timestamp: Long,
         action: Int,
         flags: FeatureFlags? = null,
+        value: Int? = null,
     ): ByteArray {
         val actionMessage = ProtoWriter().apply {
             integer(1, action.toLong())
             if (flags != null) message(4, flags.encode())
+            if (value != null) integer(5, value.toLong())
         }.toByteArray()
         return ProtoWriter().apply {
             integer(1, seq)

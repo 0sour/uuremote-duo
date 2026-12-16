@@ -38,6 +38,22 @@ class SystemStateCodecTest {
     }
 
     @Test
+    fun parsesPrivateScreenState() {
+        val privacy = ProtoWriter().apply {
+            integer(1, 0L)
+            integer(2, 2L)
+            integer(3, 3L)
+        }.toByteArray()
+        val state = ProtoWriter().apply { message(5, privacy) }.toByteArray()
+        val main = ProtoWriter().apply { message(15, state) }.toByteArray()
+
+        assertEquals(
+            PrivateScreenState(errorCode = 0, requestedMode = 2, currentMode = 3),
+            SystemStateCodec.parsePrivateScreen(main),
+        )
+    }
+
+    @Test
     fun ignoresCursorAndOtherMessages() {
         val cursor = ProtoWriter().apply { integer(1, 1L) }.toByteArray()
         val state = ProtoWriter().apply { message(2, cursor) }.toByteArray()
@@ -45,5 +61,6 @@ class SystemStateCodecTest {
 
         assertNull(SystemStateCodec.parseSecureDesktop(main))
         assertNull(SystemStateCodec.parsePermission(main))
+        assertNull(SystemStateCodec.parsePrivateScreen(main))
     }
 }

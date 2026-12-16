@@ -386,6 +386,7 @@ fun StreamToolkit(
                         gamepadDeadzone = 0.16f,
                         clipboardSync = false,
                         viewOnly = false,
+                        lockOnDisconnect = false,
                         touchpadSensitivity = 1.0f,
                         soundFeedback = false,
                         keepScreenOn = true,

@@ -38,6 +38,8 @@ data class DuoSettings(
     val invertRightY: Boolean = false,
     val clipboardSync: Boolean = false,
     val viewOnly: Boolean = false,
+    /** Ask the host to lock the desktop when this remote session ends. */
+    val lockOnDisconnect: Boolean = false,
     val hapticFeedback: Boolean = true,
     val soundFeedback: Boolean = false,
     /** Keep both panels awake while a remote video track is active. */
@@ -100,6 +102,7 @@ class SettingsStore(private val context: Context) {
                 invertRightY = prefs[KEY_INVERT_RIGHT_Y] ?: false,
                 clipboardSync = prefs[KEY_CLIPBOARD_SYNC] ?: false,
                 viewOnly = prefs[KEY_VIEW_ONLY] ?: false,
+                lockOnDisconnect = prefs[KEY_LOCK_ON_DISCONNECT] ?: false,
                 hapticFeedback = prefs[KEY_HAPTIC] ?: true,
                 soundFeedback = prefs[KEY_SOUND] ?: false,
                 keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: true,
@@ -138,6 +141,7 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_INVERT_RIGHT_Y] = settings.invertRightY
             prefs[KEY_CLIPBOARD_SYNC] = settings.clipboardSync
             prefs[KEY_VIEW_ONLY] = settings.viewOnly
+            prefs[KEY_LOCK_ON_DISCONNECT] = settings.lockOnDisconnect
             prefs[KEY_HAPTIC] = settings.hapticFeedback
             prefs[KEY_SOUND] = settings.soundFeedback
             prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOn
@@ -221,6 +225,7 @@ class SettingsStore(private val context: Context) {
         val KEY_INVERT_RIGHT_Y = booleanPreferencesKey("invert_right_y")
         val KEY_CLIPBOARD_SYNC = booleanPreferencesKey("clipboard_sync")
         val KEY_VIEW_ONLY = booleanPreferencesKey("view_only")
+        val KEY_LOCK_ON_DISCONNECT = booleanPreferencesKey("lock_on_disconnect")
         val KEY_HAPTIC = booleanPreferencesKey("haptic_feedback")
         val KEY_SOUND = booleanPreferencesKey("sound_feedback")
         val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")

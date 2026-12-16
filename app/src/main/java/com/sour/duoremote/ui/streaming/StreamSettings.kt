@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mouse
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.VolumeUp
@@ -106,6 +107,10 @@ enum class StreamSettingAction {
     DRAG_LOCK,
     KEEP_SCREEN_ON,
     THREE_FINGER,
+    PRIVACY,
+    AUTO_LOCK,
+    HOST_ACTION,
+    SHUTDOWN_TIMER,
     HELP,
 }
 
@@ -121,6 +126,8 @@ data class StreamSettingRow(
     val tag: StreamSettingTag? = null,
     val action: StreamSettingAction = StreamSettingAction.NONE,
     val danger: Boolean = false,
+    /** SimpleAction action number for HOST_ACTION rows. */
+    val arg: Int = 0,
 )
 
 data class StreamSettingCategory(
@@ -209,6 +216,41 @@ class StreamSettingsState(private val version: String = "") {
         setSwitch("sound", "按键音", settings.soundFeedback)
         setSwitch("security", "仅观看", settings.viewOnly)
         setSwitch("security", "剪贴板同步", settings.clipboardSync)
+        setSwitch("security", "断开后锁屏", settings.lockOnDisconnect)
+        updateByTitle("security", "防窥屏") {
+            it.copy(desc = "防窥：隐私保护 / 关闭被控端显示屏")
+        }
+    }
+
+    /** Mirrors the local scheduled-shutdown countdown into the host category row. */
+    fun syncShutdown(minutes: Int) {
+        val selected = when (minutes) {
+            30 -> 1
+            60 -> 2
+            120 -> 3
+            else -> 0
+        }
+        val desc = when (minutes) {
+            30, 60, 120 -> "将在 ${if (minutes == 60) "1 小时" else if (minutes == 120) "2 小时" else "$minutes 分钟"}后发送关机请求（需保持连接）"
+            else -> "本机倒计时发送关机请求；需保持连接"
+        }
+        updateByTitle("host", "定时关机") {
+            it.copy(selected = selected, desc = desc)
+        }
+    }
+
+    /** Mirrors the host-confirmed privacy mode and request state into the security row. */
+    fun syncPrivacy(mode: Int, known: Boolean, pending: Boolean, notice: String?) {
+        val selected = (mode.coerceIn(1, 3)) - 1
+        val desc = when {
+            pending -> "正在等待电脑确认屏幕保护模式…"
+            !notice.isNullOrBlank() -> notice
+            known -> "当前由电脑端确认"
+            else -> "防窥：隐私保护 / 关闭被控端显示屏"
+        }
+        updateByTitle("security", "防窥屏") {
+            it.copy(selected = selected, desc = desc)
+        }
     }
 
     private fun setSeg(catId: String, title: String, selected: Int) {
@@ -286,12 +328,41 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
         ),
     ),
     StreamSettingCategory(
-        "security", "安全", "输入 · 剪贴板",
-        "输入门控和剪贴板同步。",
+        "security", "安全", "输入 · 防窥 · 剪贴板",
+        "输入门控、屏幕保护、断开锁屏与剪贴板同步。",
         Icons.Outlined.Security,
         listOf(
             StreamSettingRow("仅观看", "本机输入不发送到远端", StreamSettingType.SWITCH, action = StreamSettingAction.VIEW_ONLY),
-            StreamSettingRow("剪贴板同步", "双向同步文本", StreamSettingType.SWITCH, action = StreamSettingAction.CLIPBOARD),
+            StreamSettingRow("剪贴板同步", "双向同步文字与图片", StreamSettingType.SWITCH, action = StreamSettingAction.CLIPBOARD),
+            StreamSettingRow(
+                "防窥屏",
+                "防窥：隐私保护 / 关闭被控端显示屏",
+                StreamSettingType.SEG,
+                options = listOf("关闭", "隐私保护", "关闭显示屏"),
+                selected = 0,
+                action = StreamSettingAction.PRIVACY,
+            ),
+            StreamSettingRow("断开后锁屏", "断开连接时锁定被控端电脑", StreamSettingType.SWITCH, action = StreamSettingAction.AUTO_LOCK),
+        ),
+    ),
+    StreamSettingCategory(
+        "host", "主机", "桌面 · 锁定 · 关机",
+        "向被控端发送系统操作；重启、关机、锁屏会先确认。",
+        Icons.Outlined.PowerSettingsNew,
+        listOf(
+            StreamSettingRow("显示桌面", "最小化被控端全部窗口", StreamSettingType.VALUE, value = "发送", action = StreamSettingAction.HOST_ACTION, arg = 2),
+            StreamSettingRow("任务管理器", "打开被控端任务管理器", StreamSettingType.VALUE, value = "打开", action = StreamSettingAction.HOST_ACTION, arg = 13),
+            StreamSettingRow("锁定电脑", "立即锁定被控端桌面，需要密码解锁", StreamSettingType.VALUE, value = "锁定", action = StreamSettingAction.HOST_ACTION, danger = true, arg = 10),
+            StreamSettingRow("重启电脑", "向被控端发送重启请求", StreamSettingType.VALUE, value = "重启", action = StreamSettingAction.HOST_ACTION, danger = true, arg = 9),
+            StreamSettingRow("关机", "关闭被控端电脑；未保存的工作可能丢失", StreamSettingType.VALUE, value = "关机", action = StreamSettingAction.HOST_ACTION, danger = true, arg = 12),
+            StreamSettingRow(
+                "定时关机",
+                "本机倒计时发送关机请求；需保持连接",
+                StreamSettingType.SEG,
+                options = listOf("关闭", "30 分钟", "1 小时", "2 小时"),
+                selected = 0,
+                action = StreamSettingAction.SHUTDOWN_TIMER,
+            ),
         ),
     ),
 )
@@ -381,9 +452,37 @@ fun StreamSettingsDrawer(
                 settings.copy(touchpadSensitivity = listOf(0.8f, 1.0f, 1.2f)[index.coerceIn(0, 2)]),
             )
 
+            StreamSettingAction.PRIVACY -> {
+                val mode = index + 1
+                if (!session.setPrivacyMode(mode)) {
+                    say(session.privacyNotice ?: "屏幕保护设置失败")
+                    state.syncPrivacy(
+                        session.privacyMode,
+                        session.privacyKnown,
+                        session.privacyPending,
+                        session.privacyNotice,
+                    )
+                } else {
+                    say("正在等待电脑确认屏幕保护模式…")
+                }
+            }
+
+            StreamSettingAction.SHUTDOWN_TIMER -> {
+                val minutes = listOf(0, 30, 60, 120)[index.coerceIn(0, 3)]
+                if (session.scheduleShutdown(minutes)) {
+                    state.syncShutdown(minutes)
+                    say(if (minutes == 0) "已取消定时关机" else "已设置 ${row.options[index]} 后关机")
+                } else {
+                    say("会话未连接或仅观看模式下不可用")
+                    state.syncShutdown(session.shutdownScheduledMinutes)
+                }
+            }
+
             else -> Unit
         }
-        say("${row.title}：${row.options.getOrNull(index) ?: ""}")
+        if (row.action != StreamSettingAction.PRIVACY && row.action != StreamSettingAction.SHUTDOWN_TIMER) {
+            say("${row.title}：${row.options.getOrNull(index) ?: ""}")
+        }
     }
 
     fun toggleSwitch(cat: StreamSettingCategory, index: Int, row: StreamSettingRow) {
@@ -396,6 +495,7 @@ fun StreamSettingsDrawer(
             StreamSettingAction.SOUND -> onUpdateSettings(settings.copy(soundFeedback = next))
             StreamSettingAction.KEEP_SCREEN_ON -> onUpdateSettings(settings.copy(keepScreenOn = next))
             StreamSettingAction.THREE_FINGER -> onUpdateSettings(settings.copy(threeFingerKeyboard = next))
+            StreamSettingAction.AUTO_LOCK -> onUpdateSettings(settings.copy(lockOnDisconnect = next))
             StreamSettingAction.DRAG_LOCK -> {
                 ui.dragLock = next
                 session.mouseButton(1, next)
@@ -446,9 +546,66 @@ fun StreamSettingsDrawer(
             }
 
             StreamSettingAction.HELP -> onHelp()
+            StreamSettingAction.HOST_ACTION -> {
+                fun sendHostAction() {
+                    val sent = session.sendSystemAction(row.arg, "settings")
+                    say(
+                        when {
+                            !sent -> "发送失败：仅观看模式或控制通道未就绪"
+                            row.arg == 9 -> "已发送重启请求（以电脑端结果为准）"
+                            row.arg == 10 -> "已发送锁定请求"
+                            row.arg == 12 -> "已发送关机请求（以电脑端结果为准）"
+                            row.arg == 13 -> "已请求打开任务管理器"
+                            row.arg == 2 -> "已请求显示桌面"
+                            else -> "已发送 ${row.title}"
+                        },
+                    )
+                }
+                when (row.arg) {
+                    9 -> onConfirm(
+                        "重启电脑？",
+                        "将向被控端发送重启请求，未保存的工作可能丢失。",
+                        "重启",
+                        true,
+                    ) { sendHostAction() }
+
+                    10 -> onConfirm(
+                        "锁定电脑？",
+                        "将立即锁定被控端桌面，需要密码才能解锁。",
+                        "锁定",
+                        true,
+                    ) { sendHostAction() }
+
+                    12 -> onConfirm(
+                        "关闭电脑？",
+                        "将关闭被控端电脑，未保存的工作可能丢失。",
+                        "关机",
+                        true,
+                    ) { sendHostAction() }
+
+                    else -> sendHostAction()
+                }
+            }
             StreamSettingAction.NONE -> Unit
             else -> say("${row.title}：打开选择器（示意）")
         }
+    }
+
+    LaunchedEffect(
+        session.privacyMode,
+        session.privacyKnown,
+        session.privacyPending,
+        session.privacyNotice,
+    ) {
+        state.syncPrivacy(
+            session.privacyMode,
+            session.privacyKnown,
+            session.privacyPending,
+            session.privacyNotice,
+        )
+    }
+    LaunchedEffect(session.shutdownScheduledMinutes) {
+        state.syncShutdown(session.shutdownScheduledMinutes)
     }
 
     Column(
@@ -613,7 +770,7 @@ private fun SettingsRoot(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = feedbackAction { onOpen(cat) })
                         .padding(horizontal = 7.dp, vertical = 3.dp),

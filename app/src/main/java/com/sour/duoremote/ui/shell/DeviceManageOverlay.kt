@@ -166,10 +166,10 @@ private fun ManageActionList(
         ) { onBeginAction(DeviceManageAction.REBOOT) },
         ManageActionItem(
             title = "关机",
-            detail = "协议支持待实现，暂不可用",
+            detail = "串流中通过「串流设置 → 主机 → 关机」操作",
             icon = Icons.Outlined.PowerSettingsNew,
             enabled = false,
-            tag = "后续",
+            tag = "串流内",
         ) {},
         ManageActionItem(
             title = "删除设备",
@@ -181,7 +181,7 @@ private fun ManageActionList(
     )
     val requesters = remember(device.id) { List(actions.size) { FocusRequester() } }
     // Disabled rows are not focus targets; link the ring between the enabled ones so
-    // Down skips "文件传输（需先连接）" and "关机（后续）" instead of getting stuck.
+    // Down skips "文件传输（需先连接）" and "关机（串流内）" instead of getting stuck.
     val enabled = actions.indices.filter { actions[it].enabled }
     val initial = enabled.firstOrNull() ?: 0
     RequestFocusOnAppear(requesters[initial])

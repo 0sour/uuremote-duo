@@ -310,10 +310,15 @@ private fun SettingsPane(
     modifier: Modifier,
 ) {
     val colors = LocalDuoColors.current
-    val rows = settingsRows(uiState.category, settings, onChange) {
-        uiState.confirmReset = true
-        uiState.confirmSelection = 0
-    }
+    val rows = settingsRows(
+        uiState.category,
+        settings,
+        onChange,
+        onRestoreDefaults = {
+            uiState.confirmReset = true
+            uiState.confirmSelection = 0
+        },
+    )
     val listState = rememberLazyListState()
     val focus = remember { FocusRequester() }
     BackHandler {
@@ -583,6 +588,8 @@ internal fun settingsRows(
     settings: DuoSettings,
     onChange: (DuoSettings) -> Unit,
     onRestoreDefaults: () -> Unit,
+    updateStatus: String? = null,
+    onCheckUpdate: (() -> Unit)? = null,
 ): List<SettingRow> {
     fun row(
         title: String,
@@ -764,7 +771,7 @@ internal fun settingsRows(
             ) { onChange(settings.copy(superScreenScale = it)) },
             row(
                 "开启方式",
-                "在串流中通过本地菜单或 串流设置 → 超级屏 开关进入/退出",
+                "在串流中通过本地菜单「超级屏」开关进入/退出",
                 "串流内",
                 enabled = false,
                 tag = "说明",
@@ -833,7 +840,7 @@ internal fun settingsRows(
         SettingsCategory.SECURITY -> listOf(
             boolRow(
                 "同步剪贴板",
-                "文字双向同步；默认关闭",
+                "文字与图片双向同步；默认关闭",
                 settings.clipboardSync,
             ) { onChange(settings.copy(clipboardSync = it)) },
             row(
@@ -847,26 +854,17 @@ internal fun settingsRows(
                     SettingChoice("关", !settings.viewOnly) { onChange(settings.copy(viewOnly = false)) },
                 ),
             ),
-            row(
-                "锁屏保护",
-                "需要被控端支持",
-                "后续",
-                enabled = false,
-                tag = "后续",
-            ),
+            boolRow(
+                "断开后锁屏",
+                "断开连接时锁定被控端电脑（需主机支持）",
+                settings.lockOnDisconnect,
+            ) { onChange(settings.copy(lockOnDisconnect = it)) },
             row(
                 "防窥屏",
-                "需要被控端支持",
-                "后续",
+                "在串流内「串流设置 → 安全」切换隐私保护/关闭显示屏",
+                "串流内",
                 enabled = false,
-                tag = "后续",
-            ),
-            row(
-                "指纹确认",
-                "本机生物识别绑定",
-                "后续",
-                enabled = false,
-                tag = "后续",
+                tag = "串流内",
             ),
         )
 
@@ -932,6 +930,13 @@ internal fun settingsRows(
                 "已保存",
                 enabled = false,
                 tag = "只读",
+            ),
+            row(
+                "检查更新",
+                "通过 GitHub Releases 检查新版本",
+                updateStatus ?: "检查",
+                enabled = onCheckUpdate != null,
+                action = onCheckUpdate,
             ),
             row(
                 "恢复默认",

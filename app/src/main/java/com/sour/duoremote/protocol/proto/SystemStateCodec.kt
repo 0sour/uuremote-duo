@@ -13,6 +13,13 @@ data class PermissionState(
     val contentVisible: Boolean,
 )
 
+/** `Main { 15: SystemStateChange { 5: PrivateScreenState { ... } } }` */
+data class PrivateScreenState(
+    val errorCode: Int,
+    val requestedMode: Int,
+    val currentMode: Int,
+)
+
 /**
  * The subset of host system-state notifications that can explain a black or frozen picture:
  * UAC/lock-screen secure desktop and capture permission. Cursor shapes are handled separately.
@@ -49,5 +56,22 @@ object SystemStateCodec {
             }
         }
         return PermissionState(videoAllowed, contentVisible)
+    }
+
+    fun parsePrivateScreen(bytes: ByteArray): PrivateScreenState? {
+        val state = ProtoLite.findMessage(bytes, 15) ?: return null
+        val body = ProtoLite.findMessage(state, 5) ?: return null
+        var errorCode = 0
+        var requested = 0
+        var current = 0
+        for (field in ProtoLite.fields(body) ?: return null) {
+            if (field.wire != 0) continue
+            when (field.number) {
+                1 -> errorCode = field.value.toInt()
+                2 -> requested = field.value.toInt()
+                3 -> current = field.value.toInt()
+            }
+        }
+        return PrivateScreenState(errorCode, requested, current)
     }
 }

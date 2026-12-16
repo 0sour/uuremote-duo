@@ -3,4 +3,7 @@
     <root-path
         name="storage"
         path="storage" />
+    <cache-path
+        name="clipboard"
+        path="clipboard/" />
 </paths>

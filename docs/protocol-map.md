@@ -134,28 +134,30 @@ CaptureSettingSync (Main 25)
 | --- | --- | --- | --- |
 | 0 | `ACTION_TYPE_ECHO_REQUEST` | 握手/心跳请求 | 已用 |
 | 1 | `ACTION_TYPE_ECHO_RESPONSE` | 握手/心跳应答 | 已用 |
-| 2 | `ACTION_TYPE_SHOW_DESKTOP` | 显示桌面 | 未用 |
+| 2 | `ACTION_TYPE_SHOW_DESKTOP` | 显示桌面 | **已接**（串流设置→主机） |
 | 3 | `ACTION_TYPE_SHOW_WINDOWS` | 显示窗口 | 未用 |
 | 4 | `ACTION_TYPE_CAPTURE_DESKTOP` | **切到桌面采集** | 新加（连上/收到窗口通知时） |
 | 5 | `ACTION_TYPE_CAPTURE_WINDOW` | 切到窗口采集（args 带 hwnd） | 未用 |
 | 6 | `ACTION_TYPE_CAPTURE_MUMU` | 切到 MuMu | 未用 |
 | 7 | `ACTION_TYPE_STOP_CAPTURE` | 停止采集 | 未用 |
 | 8 | `ACTION_TYPE_RESTART_CAPTURE` | 重启采集 | 新加（卡顿看门狗） |
-| 9 | `REBOOT_SYSTEM` | 重启 | 未用 |
-| 10 | `LOCK_SYSTEM` | 锁屏 | 未用 |
+| 9 | `REBOOT_SYSTEM` | 重启 | **已接**（确认后发送） |
+| 10 | `LOCK_SYSTEM` | 立即锁定被控端（uux 在断开时发送） | **已接**（确认后发送） |
 | 11 | `KEY_TOGGLE` | 按键开关 | 未用 |
-| 12 | `SHUTDOWN_SYSTEM` | 关机 | 未用 |
-| 13 | `SHOW_TASKMGR` | 任务管理器 | 未用 |
+| 12 | `SHUTDOWN_SYSTEM` | 关机 | **已接**（确认后发送；定时关机由客户端倒计时） |
+| 13 | `SHOW_TASKMGR` | 任务管理器 | **已接**（串流设置→主机） |
 | 14/16/17/18 | 静音/恢复/永久/临时 | 系统音量 | 未用 |
 | 15 | `AUTO_UNLOCK_SYSTEM` | 自动解锁 | 未用 |
-| 19 | `SET_AUTO_LOCK` | 设置自动锁屏 | 未用 |
+| 19 | `SET_AUTO_LOCK` | 断开后锁屏：`SimpleAction.value`（字段 5）= 2 开 / 1 关 | **已接**（2026-12-16） |
 | 20 | `STOP_ACQUIRE_UPDATE` | 停止获取更新 | 未用 |
 | 21 | `QUIT_CAPTURE` | 退出采集 | 未用 |
 | 22 | `ACQUIRE_SYSTEM_INFO` | 获取系统信息 | 未用 |
 | 23–27 | 麦克风/扬声器状态、需要重启 | 状态通知 | 未用 |
 
-编码：`Main { 1: seq, 2: now, 3: SimpleAction { 1: action, 4?: FeatureFlag } }`（binary，CONTROL）。
+编码：`Main { 1: seq, 2: now, 3: SimpleAction { 1: action, 4?: FeatureFlag, 5?: value } }`（binary，CONTROL）。
 `CaptureWindow` 的 `args` 是 JSON `{"hwnd":...}`；`CaptureDesktop` 没有额外参数。
+`SET_AUTO_LOCK`（19）用字段 5 的 uint32：2=开启、1=关闭（doke69 与 Linux SET_AUTO_LOCK 解析交叉确认）。
+客户端在 SimpleAction 握手就绪后按保存值下发一次（默认也发 1，清除主机上次残留），设置切换时再发。
 
 ## 5. `CaptureChange`（Main 8）
 
@@ -189,7 +191,7 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 | 3 | `FpsSetting` | body 字段 1 = FPS 枚举（30=1、60=2） |
 | 4 | `VideoQualitySetting` | body 字段 1 = 画质 1–6 |
 | 5 | `CursorSettingRequest` | body 字段 1 = `cursor_capture`（bool） |
-| 7 | `PrivacyScreenSetting` | 隐私屏 |
+| 7 | `PrivacyScreenSetting` | 防窥屏/屏幕保护：`1` enable（mode != off），`2` privacy_type（1 关 / 2 隐私保护 / 3 关闭显示屏）；已接 |
 | 8 | `FileTransferFtpRequest` | 文件浏览/传输 |
 | 10 | `ClipboardTextChangeReq` | 剪贴板文本 |
 | 11 | `VirtualMouseSwitchRequest` | body 字段 1 = `enable`（bool） |
@@ -199,7 +201,8 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 | 26 | `EnterSuperScreenRequest` | 进入超级屏：`1` reason=1 手动，`2` `ScreenResolution{1 width,2 height}`，`3` `dpi_scale`（百分比） |
 
 `Main 22` 的 `RpcResponse`：`1: header{1 request_id}`；body 字段随请求类型变化：
-`2` CaptureSetting、`4` FileTransferFTP、`8` CreateVirtual、`9` RemoveVirtual、`10` QuitSuper、
+`2` CaptureSetting、`3` PrivateScreenSetting（`1` error_code、`2` req_privacy_type、`3` cur_privacy_type）、
+`4` FileTransferFTP、`8` CreateVirtual、`9` RemoveVirtual、`10` QuitSuper、
 `18` FlipScreen、`22` EnterSuper；body 字段 `1` = `error_code`（0 成功）。
 请求/响应都使用 `Main 21/22` 信封；`CaptureSetting` 的 body 字段 `18` = `fpsCount`（新增）。
 
@@ -249,6 +252,36 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 - **本地旋转**：不走主机 FlipScreen RPC；客户端本地 0/90/180/270 旋转，180° 用 EGL
   水平 + 垂直镜像实现，并补偿触屏/触摸板/光标坐标。FlipScreen（请求 22/响应 18）字段仍保留在
   协议表中供调研，当前流程不用。
+
+### 防窥屏 / 断开后锁屏（2026-12-16）
+
+- **防窥屏**：`PrivateScreenSettingRequest`（RPC 7）走 TEXT PPID 51：
+  `1: enable = (mode != 1)`，`2: privacy_type = 1 关闭 / 2 隐私保护 / 3 增强隐私（关闭被控端显示屏）`。
+  响应 `Main 22` 字段 3：`{1 error_code, 2 req_privacy_type, 3 cur_privacy_type}`；另有
+  `Main 15` 的 `SystemStateChange` 字段 5 `PrivateScreenState {1 error_code, 2 req, 3 cur}` 异步通知。
+  UI 在串流内「串流设置 → 安全 → 防窥屏」；请求 pending 10s 超时，状态以主机确认的
+  `cur_privacy_type` 为准。关闭显示屏未生效时主机会回退到隐私保护（`3 → 2`）。
+- **断开后锁屏**：官方设置 AutoLockScreen 对应 `SimpleAction 19 SET_AUTO_LOCK`，params 字段 5
+  `2=开启 / 1=关闭`，走 CONTROL 的 binary Main 3；每次控制握手就绪时按保存值下发一次
+  （关闭也发，避免沿用主机残留），切换设置时再发。全局设置「安全 → 断开后锁屏」与
+  串流设置「安全 → 断开后锁屏」共用 `DuoSettings.lockOnDisconnect`。
+- **指纹确认**：未在参考实现中找到主机协议，当前从安全设置移除占位入口；不伪装成可用。
+
+### 剪贴板图片 / 格式列表（2026-12-16）
+
+- **通道**：RPC 请求 `Main 21` 字段 `9`（`ClipboardRequest`），响应 `Main 22` 字段 `5`
+  （`ClipboardResponse`），走 `TEXT_DATA_CHANNEL` PPID51 protobuf text 帧。
+- **格式列表**：`ClipboardRequest` oneof：`1` `FormatList`（repeated `ClipboardFormat{1 id,2 name}`，
+  `2 has_action` 等）、`2` `FormatDataAsk{1 format_id,2 block_key,3 format_name}`、
+  `3` `DataBlock{1 block_key,2 block_id,3 data}`；响应 oneof：`1` `FormatListResponse{}`、
+  `2` `FormatDataConfirm{1 err,2 block_key,3 block_count}`、`3` `DataBlockConfirm{1 block_key,2 block_id,3 err}`。
+  `err`：1 成功、2 失败；块大小 ≤64 KiB，块号 1..512，图片总大小上限 34 MiB、文字上限 2 MiB。
+- **格式 id**：`8` = CF_DIB，`17` = CF_DIBV5，`13` = CF_UNICODETEXT（UTF-16LE）。远端剪贴板变化时主机发
+  `FormatList`；客户端回 `FormatListResponse`，若没有文字格式则对 17/8 发 `FormatDataAsk`，收齐
+  `DataBlock` 后把 DIB 转成 Android Bitmap 并写入剪贴板（FileProvider `cache/clipboard/remote-clipboard.png`）。
+- **本机发出**：Android 剪贴板为图片 URI 时解码为 ARGB、转 32 位 BI_BITFIELDS BITMAPV4HEADER DIB，
+  发送 `FormatList{17}`；主机 `FormatDataAsk` 后回 `FormatDataConfirm` 并按 `DataBlockConfirm` 逐块发送。
+- 文本旧路径 `ClipboardTextChangeReq`（RPC 10）保留；图片路径与文本路径互不覆盖，`viewOnly`/关闭同步时禁用。
 
 ## 7. `ConnectOptions`（申请控制权附件）
 

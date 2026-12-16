@@ -356,6 +356,7 @@ class MainActivity : ComponentActivity() {
                     viewOnly = saved.viewOnly,
                     gamepadEmulation = saved.gamepadEmulation,
                     audioPlayback = saved.audio && !streamingUi.muted,
+                    lockOnDisconnect = saved.lockOnDisconnect,
                 )
             }
         }
@@ -487,6 +488,7 @@ class MainActivity : ComponentActivity() {
                                     viewOnly = duoSettings.viewOnly,
                                     gamepadEmulation = duoSettings.gamepadEmulation,
                                     audioPlayback = duoSettings.audio && !streamingUi.muted,
+                                    lockOnDisconnect = duoSettings.lockOnDisconnect,
                                 )
                             }
                         }
@@ -3084,6 +3086,7 @@ class MainActivity : ComponentActivity() {
             viewOnly = resolved.viewOnly,
             gamepadEmulation = resolved.gamepadEmulation,
             audioPlayback = resolved.audio && !streamingUi.muted,
+            lockOnDisconnect = resolved.lockOnDisconnect,
         )
         lifecycleScope.launch { settingsStore.save(resolved) }
     }
@@ -3882,10 +3885,15 @@ class MainActivity : ComponentActivity() {
                 else -> false
             }
         }
-        val rows = settingsRows(settingsUi.category, duoSettings, ::updateSettings) {
-            settingsUi.confirmReset = true
-            settingsUi.confirmSelection = 0
-        }
+        val rows = settingsRows(
+            settingsUi.category,
+            duoSettings,
+            ::updateSettings,
+            onRestoreDefaults = {
+                settingsUi.confirmReset = true
+                settingsUi.confirmSelection = 0
+            },
+        )
         return when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_L1 -> {
                 settingsUi.moveCategory(-1)

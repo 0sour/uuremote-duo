@@ -12,6 +12,7 @@ import android.os.VibratorManager
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.runtime.getValue
+import androidx.core.content.FileProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.gson.JsonArray
@@ -26,10 +27,13 @@ import com.sour.duoremote.protocol.proto.CaptureChangeCodec
 import com.sour.duoremote.protocol.proto.CaptureSettingSyncCodec
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.proto.ClipboardCodec
+import com.sour.duoremote.protocol.proto.ClipboardImageCodec
+import com.sour.duoremote.protocol.proto.ClipboardIncoming
 import com.sour.duoremote.protocol.proto.CursorMessage
 import com.sour.duoremote.protocol.proto.CursorShapeCodec
 import com.sour.duoremote.protocol.proto.FeatureFlags
 import com.sour.duoremote.protocol.proto.MainFieldProbe
+import com.sour.duoremote.protocol.proto.PrivacyScreenCodec
 import com.sour.duoremote.protocol.proto.ProtoWriter
 import com.sour.duoremote.protocol.proto.RemoteSettingsCodec
 import com.sour.duoremote.protocol.proto.ReportErrorCodec
@@ -197,6 +201,22 @@ class SessionController(
     var virtualDisplayError by mutableStateOf<String?>(null)
         private set
 
+    /** Host privacy-screen mode: 1 off, 2 normal privacy, 3 enhanced / screen off. */
+    var privacyMode by mutableStateOf(PrivacyScreenCodec.MODE_OFF)
+        private set
+    var privacyKnown by mutableStateOf(false)
+        private set
+    var privacyPending by mutableStateOf(false)
+        private set
+    var privacyNotice by mutableStateOf<String?>(null)
+        private set
+
+    /** Local countdown for scheduled shutdown; requires the session to stay connected. */
+    var shutdownScheduledMinutes by mutableStateOf(0)
+        private set
+    var shutdownDeadlineAt by mutableStateOf(0L)
+        private set
+
     val superScreenActive: Boolean
         get() = superRpcActive ||
             remoteScreens.firstOrNull { it.id == currentRemoteScreenId }?.isSuper == true
@@ -260,6 +280,11 @@ class SessionController(
     private var pendingScreenSwitchId: Int? = null
     private var screenSwitchTimeoutJob: Job? = null
     private val pendingVirtualRpcs = ConcurrentHashMap<Long, Boolean>()
+    private val pendingPrivacyRpcs = ConcurrentHashMap<Long, Int>()
+    private var privacyRequestedMode: Int? = null
+    private var privacyTimeoutJob: Job? = null
+    private var shutdownTimerJob: Job? = null
+    private var lockOnDisconnect = false
     private var virtualOpCreate = false
     private var virtualOpAccepted = false
     private var virtualOpBeforeIds: Set<Int> = emptySet()
@@ -342,6 +367,14 @@ class SessionController(
     private var ignoreClipboardChange = false
     private var lastClipboardText: String? = null
     private var clipboardRequestId = 1L
+    private var clipboardImageSeq = 1L
+    private var clipboardImageRequestId = 70_000L
+    private var pendingClipboardPayload: PendingClipboardPayload? = null
+    private var offeredClipboardBytes: ByteArray? = null
+    private var offeredClipboardFormat = 0
+    private var offeredClipboardKey: String? = null
+    private var offeredClipboardBlockCount = 0
+    private var offeredClipboardNextBlock = 0
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         onLocalClipboardChanged()
     }
@@ -385,6 +418,8 @@ class SessionController(
         controlRequestId = 1000L
         pendingControlRpcs.clear()
         resetSuperScreenState()
+        resetPrivacyState()
+        resetHostActions()
         hostCursorCaptureApplied = null
         cursorSettingJob?.cancel()
         cursorSettingJob = null
@@ -434,6 +469,8 @@ class SessionController(
         lastOptions = null
         resetCursorShape()
         resetSuperScreenState()
+        resetPrivacyState()
+        resetHostActions()
         OpsTrace.stop()
         stopGamepad()
         stopClipboard()
@@ -480,9 +517,15 @@ class SessionController(
         viewOnly: Boolean,
         gamepadEmulation: String = "off",
         audioPlayback: Boolean = true,
+        lockOnDisconnect: Boolean = false,
     ) {
         this.audioPlayback = audioPlayback
         rtc?.setAudioPlayout(audioPlayback)
+        val lockChanged = this.lockOnDisconnect != lockOnDisconnect
+        this.lockOnDisconnect = lockOnDisconnect
+        if (lockChanged && protocolReady) {
+            sendAutoLockSetting(lockOnDisconnect, "settings_changed")
+        }
         val emulationMode = GamepadEmulationMode.fromStorage(gamepadEmulation)
         val emulationChanged = this.gamepadEmulationMode != emulationMode
         val passthroughChanged = this.gamepadPassthrough != gamepadPassthrough
@@ -1732,9 +1775,19 @@ class SessionController(
     }
 
     private fun stopClipboard() {
+        resetClipboardImageState()
         if (!clipboardListening) return
         clipboardListening = false
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
+    }
+
+    private fun resetClipboardImageState() {
+        pendingClipboardPayload = null
+        offeredClipboardBytes = null
+        offeredClipboardFormat = 0
+        offeredClipboardKey = null
+        offeredClipboardBlockCount = 0
+        offeredClipboardNextBlock = 0
     }
 
     private fun onLocalClipboardChanged() {
@@ -1743,12 +1796,39 @@ class SessionController(
             ignoreClipboardChange = false
             return
         }
+        val clip = clipboardManager?.primaryClip?.takeIf { it.itemCount > 0 }
+        val item = clip?.getItemAt(0)
+        val uri = item?.uri
+        if (uri != null) {
+            val mime = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+            val imageMime = mime?.startsWith("image/") == true ||
+                clip.description?.hasMimeType("image/*") == true
+            if (imageMime) {
+                val image = readLocalClipboardImage(uri) ?: return
+                val dib = ClipboardImageCodec.imageToDib(image) ?: return
+                if (offeredClipboardFormat == ClipboardImageCodec.FORMAT_DIBV5 &&
+                    offeredClipboardBytes?.contentEquals(dib) == true
+                ) {
+                    return
+                }
+                resetClipboardImageState()
+                offeredClipboardBytes = dib
+                offeredClipboardFormat = ClipboardImageCodec.FORMAT_DIBV5
+                val sent = rtc?.sendProtobufText(
+                    UuRtcClient.TEXT_CHANNEL,
+                    ClipboardImageCodec.encodeFormatList(
+                        seq = clipboardImageSeq++,
+                        timestamp = System.currentTimeMillis(),
+                        id = clipboardImageRequestId++,
+                        formatIds = listOf(ClipboardImageCodec.FORMAT_DIBV5),
+                    ),
+                ) == true
+                OpsTrace.record("clipboard_image_offer", "bytes=${dib.size};sent=$sent")
+                return
+            }
+        }
         val text = runCatching {
-            clipboardManager?.primaryClip
-                ?.takeIf { it.itemCount > 0 }
-                ?.getItemAt(0)
-                ?.coerceToText(appContext)
-                ?.toString()
+            clip?.getItemAt(0)?.coerceToText(appContext)?.toString()
         }.getOrNull() ?: return
         if (text.isEmpty() || text.length > ClipboardCodec.MAX_TEXT_LENGTH) return
         if (text == lastClipboardText) return
@@ -1761,6 +1841,7 @@ class SessionController(
 
     private fun onRemoteClipboard(bytes: ByteArray) {
         if (!clipboardSync || viewOnly) return
+        if (handleClipboardFormatSync(bytes)) return
         val incoming = runCatching { ClipboardCodec.parseIncomingText(bytes) }.getOrNull() ?: return
         val manager = clipboardManager ?: return
         if (incoming.text != lastClipboardText) {
@@ -1778,6 +1859,314 @@ class SessionController(
             UuRtcClient.TEXT_CHANNEL,
             ClipboardCodec.encodeTextResponse(incoming.id),
         )
+    }
+
+    private fun handleClipboardFormatSync(bytes: ByteArray): Boolean {
+        val incoming = runCatching { ClipboardImageCodec.parseIncoming(bytes) }.getOrNull() ?: return false
+        val currentRtc = rtc ?: return true
+        fun send(payload: ByteArray) {
+            currentRtc.sendProtobufText(UuRtcClient.TEXT_CHANNEL, payload)
+        }
+        when (incoming) {
+            is ClipboardIncoming.FormatList -> {
+                send(
+                    ClipboardImageCodec.encodeFormatListResponse(
+                        clipboardImageSeq++,
+                        System.currentTimeMillis(),
+                        incoming.id,
+                    ),
+                )
+                if (pendingClipboardPayload == null) {
+                    val format = when {
+                        ClipboardImageCodec.FORMAT_UNICODE_TEXT in incoming.formatIds ->
+                            ClipboardImageCodec.FORMAT_UNICODE_TEXT
+
+                        ClipboardImageCodec.FORMAT_DIBV5 in incoming.formatIds ->
+                            ClipboardImageCodec.FORMAT_DIBV5
+
+                        ClipboardImageCodec.FORMAT_DIB in incoming.formatIds ->
+                            ClipboardImageCodec.FORMAT_DIB
+
+                        else -> null
+                    }
+                    if (format != null) {
+                        val key = UUID.randomUUID().toString()
+                        pendingClipboardPayload = PendingClipboardPayload(format, key)
+                        send(
+                            ClipboardImageCodec.encodeFormatAsk(
+                                seq = clipboardImageSeq++,
+                                timestamp = System.currentTimeMillis(),
+                                id = clipboardImageRequestId++,
+                                formatId = format,
+                                blockKey = key,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            is ClipboardIncoming.FormatAsk -> {
+                val offered = offeredClipboardBytes
+                val validKey = incoming.blockKey.isNotEmpty() && incoming.blockKey.length <= 128
+                val supported = offered != null && validKey &&
+                    incoming.formatId == offeredClipboardFormat
+                if (!supported) {
+                    send(
+                        ClipboardImageCodec.encodeFormatConfirm(
+                            clipboardImageSeq++,
+                            System.currentTimeMillis(),
+                            incoming.id,
+                            ClipboardImageCodec.CB_FAILED,
+                            incoming.blockKey,
+                            0,
+                        ),
+                    )
+                } else {
+                    val count = ((offered!!.size + ClipboardImageCodec.BLOCK_BYTES - 1) /
+                        ClipboardImageCodec.BLOCK_BYTES).coerceAtLeast(1)
+                    offeredClipboardKey = incoming.blockKey
+                    offeredClipboardBlockCount = count
+                    offeredClipboardNextBlock = 1
+                    send(
+                        ClipboardImageCodec.encodeFormatConfirm(
+                            clipboardImageSeq++,
+                            System.currentTimeMillis(),
+                            incoming.id,
+                            ClipboardImageCodec.CB_SUCCEEDED,
+                            incoming.blockKey,
+                            count,
+                        ),
+                    )
+                    sendNextOfferedClipboardBlock(currentRtc)
+                }
+            }
+
+            is ClipboardIncoming.DataBlock -> {
+                val pending = pendingClipboardPayload
+                if (pending == null || pending.blockKey != incoming.blockKey) {
+                    send(
+                        ClipboardImageCodec.encodeBlockConfirm(
+                            clipboardImageSeq++,
+                            System.currentTimeMillis(),
+                            incoming.id,
+                            incoming.blockKey,
+                            incoming.blockId,
+                            ClipboardImageCodec.CB_FAILED,
+                        ),
+                    )
+                    return true
+                }
+                if (incoming.blockId !in 1..ClipboardImageCodec.MAX_BLOCKS) {
+                    pendingClipboardPayload = null
+                    send(
+                        ClipboardImageCodec.encodeBlockConfirm(
+                            clipboardImageSeq++,
+                            System.currentTimeMillis(),
+                            incoming.id,
+                            incoming.blockKey,
+                            incoming.blockId,
+                            ClipboardImageCodec.CB_FAILED,
+                        ),
+                    )
+                    return true
+                }
+                val limit = if (pending.format == ClipboardImageCodec.FORMAT_UNICODE_TEXT) {
+                    ClipboardImageCodec.MAX_TEXT_BYTES
+                } else {
+                    ClipboardImageCodec.MAX_IMAGE_BYTES
+                }
+                val previous = pending.parts[incoming.blockId]
+                if (previous != null && !previous.contentEquals(incoming.data)) {
+                    pendingClipboardPayload = null
+                    send(
+                        ClipboardImageCodec.encodeBlockConfirm(
+                            clipboardImageSeq++,
+                            System.currentTimeMillis(),
+                            incoming.id,
+                            incoming.blockKey,
+                            incoming.blockId,
+                            ClipboardImageCodec.CB_FAILED,
+                        ),
+                    )
+                    return true
+                }
+                if (previous == null) {
+                    if (pending.bytes + incoming.data.size > limit) {
+                        pendingClipboardPayload = null
+                        send(
+                            ClipboardImageCodec.encodeBlockConfirm(
+                                clipboardImageSeq++,
+                                System.currentTimeMillis(),
+                                incoming.id,
+                                incoming.blockKey,
+                                incoming.blockId,
+                                ClipboardImageCodec.CB_FAILED,
+                            ),
+                        )
+                        return true
+                    }
+                    pending.parts[incoming.blockId] = incoming.data
+                    pending.bytes += incoming.data.size
+                }
+                send(
+                    ClipboardImageCodec.encodeBlockConfirm(
+                        clipboardImageSeq++,
+                        System.currentTimeMillis(),
+                        incoming.id,
+                        incoming.blockKey,
+                        incoming.blockId,
+                        ClipboardImageCodec.CB_SUCCEEDED,
+                    ),
+                )
+                finishClipboardPayloadIfComplete(pending)
+            }
+
+            is ClipboardIncoming.FormatConfirm -> {
+                val pending = pendingClipboardPayload
+                if (pending != null && pending.blockKey == incoming.blockKey) {
+                    if (incoming.err != ClipboardImageCodec.CB_SUCCEEDED ||
+                        incoming.blockCount !in 0..ClipboardImageCodec.MAX_BLOCKS
+                    ) {
+                        pendingClipboardPayload = null
+                    } else {
+                        pending.blockCount = incoming.blockCount
+                        finishClipboardPayloadIfComplete(pending)
+                    }
+                }
+            }
+
+            is ClipboardIncoming.BlockConfirm -> {
+                val offered = offeredClipboardBytes
+                if (offered != null && offeredClipboardKey == incoming.blockKey &&
+                    incoming.blockId == offeredClipboardNextBlock - 1
+                ) {
+                    if (incoming.err == ClipboardImageCodec.CB_SUCCEEDED) {
+                        sendNextOfferedClipboardBlock(currentRtc)
+                    } else {
+                        offeredClipboardNextBlock = 0
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    private fun sendNextOfferedClipboardBlock(currentRtc: UuRtcClient) {
+        val bytes = offeredClipboardBytes ?: return
+        val blockId = offeredClipboardNextBlock
+        if (blockId <= 0 || blockId > offeredClipboardBlockCount) return
+        val offset = (blockId - 1) * ClipboardImageCodec.BLOCK_BYTES
+        if (offset >= bytes.size) {
+            offeredClipboardNextBlock = 0
+            return
+        }
+        val end = minOf(offset + ClipboardImageCodec.BLOCK_BYTES, bytes.size)
+        val key = offeredClipboardKey ?: return
+        val sent = currentRtc.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            ClipboardImageCodec.encodeDataBlock(
+                seq = clipboardImageSeq++,
+                timestamp = System.currentTimeMillis(),
+                id = clipboardImageRequestId++,
+                blockKey = key,
+                blockId = blockId,
+                data = bytes.copyOfRange(offset, end),
+            ),
+        )
+        OpsTrace.record("clipboard_image_block", "block=$blockId/$offeredClipboardBlockCount;sent=$sent")
+        if (sent) {
+            offeredClipboardNextBlock = blockId + 1
+        } else {
+            offeredClipboardNextBlock = 0
+        }
+    }
+
+    private fun finishClipboardPayloadIfComplete(pending: PendingClipboardPayload) {
+        val count = pending.blockCount ?: return
+        if (count <= 0 || pending.parts.size != count) return
+        for (i in 1..count) if (!pending.parts.containsKey(i)) return
+        val bytes = java.io.ByteArrayOutputStream(pending.bytes).apply {
+            for (i in 1..count) write(pending.parts[i] ?: ByteArray(0))
+        }.toByteArray()
+        pendingClipboardPayload = null
+        if (pending.format == ClipboardImageCodec.FORMAT_UNICODE_TEXT) {
+            val text = ClipboardImageCodec.decodeUtf16Le(bytes) ?: return
+            if (text.isEmpty() || text.length > ClipboardCodec.MAX_TEXT_LENGTH) return
+            if (text == lastClipboardText) return
+            lastClipboardText = text
+            ignoreClipboardChange = true
+            runCatching {
+                clipboardManager?.setPrimaryClip(ClipData.newPlainText("DuoRemote", text))
+            }
+            scope.launch {
+                delay(500)
+                ignoreClipboardChange = false
+            }
+            OpsTrace.record("clipboard_text_pull", "chars=${text.length}")
+            return
+        }
+        val image = ClipboardImageCodec.dibToImage(bytes) ?: return
+        publishClipboardImage(image)
+    }
+
+    private fun publishClipboardImage(image: ClipboardImageCodec.ImageData) {
+        val bitmap = runCatching {
+            Bitmap.createBitmap(image.argb, image.width, image.height, Bitmap.Config.ARGB_8888)
+        }.getOrNull() ?: return
+        val file = File(File(appContext.cacheDir, "clipboard").apply { mkdirs() }, "remote-clipboard.png")
+        val written = runCatching {
+            file.outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }.getOrDefault(false)
+        bitmap.recycle()
+        if (!written) return
+        val uri = runCatching {
+            FileProvider.getUriForFile(appContext, appContext.packageName + ".files", file)
+        }.getOrNull() ?: return
+        ignoreClipboardChange = true
+        lastClipboardText = null
+        runCatching {
+            clipboardManager?.setPrimaryClip(ClipData.newUri(appContext.contentResolver, "DuoRemote", uri))
+        }
+        scope.launch {
+            delay(500)
+            ignoreClipboardChange = false
+        }
+        OpsTrace.record("clipboard_image_received", "size=${image.width}x${image.height}")
+    }
+
+    private fun readLocalClipboardImage(uri: android.net.Uri): ClipboardImageCodec.ImageData? {
+        val resolver = appContext.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching {
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        }
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0) return null
+        var sample = 1
+        while (width.toLong() * height.toLong() / (sample.toLong() * sample.toLong()) >
+            ClipboardImageCodec.MAX_IMAGE_PIXELS && sample < 16
+        ) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = runCatching {
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        }.getOrNull() ?: return null
+        if (bitmap.width.toLong() * bitmap.height.toLong() > ClipboardImageCodec.MAX_IMAGE_PIXELS) {
+            bitmap.recycle()
+            return null
+        }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val result = ClipboardImageCodec.ImageData(bitmap.width, bitmap.height, pixels)
+        bitmap.recycle()
+        return result
     }
 
     private fun sendAction(action: String, vararg fields: Pair<String, Any>): Boolean {
@@ -2116,6 +2505,24 @@ class SessionController(
                 )
                 return
             }
+            val privacyState = runCatching { SystemStateCodec.parsePrivateScreen(bytes) }.getOrNull()
+            if (privacyState != null) {
+                OpsTrace.record(
+                    "privacy_state",
+                    "code=${privacyState.errorCode};" +
+                        "req=${privacyState.requestedMode};cur=${privacyState.currentMode}",
+                )
+                if (privacyState.errorCode == 0 &&
+                    privacyState.currentMode in PrivacyScreenCodec.MODE_OFF..PrivacyScreenCodec.MODE_SCREEN_OFF
+                ) {
+                    val current = privacyState.currentMode
+                    scope.launch(Dispatchers.Main.immediate) {
+                        privacyMode = current
+                        privacyKnown = true
+                    }
+                }
+                return
+            }
             if (handleCursorMessage(bytes)) return
             if (handleProtocolMessage(bytes)) return
             onRemoteClipboard(bytes)
@@ -2169,6 +2576,56 @@ class SessionController(
     }
 
     private fun handleProtocolMessage(bytes: ByteArray): Boolean {
+        val privacyResponse = runCatching { PrivacyScreenCodec.parseResponse(bytes) }.getOrNull()
+        if (privacyResponse != null) {
+            val requested = pendingPrivacyRpcs.remove(privacyResponse.requestId)
+            if (requested != null) {
+                privacyTimeoutJob?.cancel()
+                privacyTimeoutJob = null
+                OpsTrace.record(
+                    "privacy_ack",
+                    "id=${privacyResponse.requestId};code=${privacyResponse.errorCode};" +
+                        "req=${privacyResponse.requestedMode};cur=${privacyResponse.currentMode}",
+                )
+                scope.launch(Dispatchers.Main.immediate) {
+                    privacyPending = false
+                    privacyRequestedMode = null
+                    val current = privacyResponse.currentMode
+                        .takeIf { it in PrivacyScreenCodec.MODE_OFF..PrivacyScreenCodec.MODE_SCREEN_OFF }
+                    val echoed = privacyResponse.requestedMode
+                        .takeIf { it in PrivacyScreenCodec.MODE_OFF..PrivacyScreenCodec.MODE_SCREEN_OFF }
+                        ?: requested
+                    if (current != null) {
+                        privacyMode = current
+                        privacyKnown = true
+                    } else {
+                        privacyKnown = false
+                    }
+                    privacyNotice = when {
+                        privacyResponse.errorCode != 0 ->
+                            "电脑未完成屏幕保护设置（错误 ${privacyResponse.errorCode}）"
+
+                        echoed != requested ->
+                            "电脑返回的请求模式不一致，请核对当前屏幕状态"
+
+                        current == null ->
+                            "电脑已接受请求，但未返回实际模式，请核对显示器"
+
+                        requested == PrivacyScreenCodec.MODE_SCREEN_OFF &&
+                            current == PrivacyScreenCodec.MODE_PRIVACY ->
+                            "关闭显示屏未生效，电脑已回退到隐私保护"
+
+                        current != requested ->
+                            "电脑当前模式与请求不同，请核对显示器"
+
+                        current == PrivacyScreenCodec.MODE_OFF -> "已关闭屏幕保护"
+                        current == PrivacyScreenCodec.MODE_PRIVACY -> "已开启隐私保护"
+                        else -> "已关闭显示屏，请确认实际效果"
+                    }
+                }
+            }
+            return true
+        }
         val virtualResponse = runCatching { SuperScreenCodec.parseVirtualDisplayResponse(bytes) }.getOrNull()
         if (virtualResponse != null) {
             val expectedCreate = pendingVirtualRpcs.remove(virtualResponse.requestId)
@@ -2315,6 +2772,7 @@ class SessionController(
         // the control session is up; do the same so a stale window source cannot stall us.
         if (firstReady) {
             sendCaptureAction(4, "desktop_on_ready")
+            sendAutoLockSetting(lockOnDisconnect, "protocol_ready")
             // CursorSetting does not depend on the SimpleAction handshake; the control channel
             // is already open here, so only schedule it if the channel-open path did not.
             scheduleHostCursorSetting()
@@ -2833,6 +3291,143 @@ class SessionController(
         OpsTrace.record("capture_action", "action=$action;$reason;sent=$sent")
     }
 
+    /**
+     * SimpleAction 19 SET_AUTO_LOCK: value 2 = enabled, 1 = disabled. Sent once the
+     * control handshake is ready and again whenever the local preference changes.
+     */
+    private fun sendAutoLockSetting(enabled: Boolean, reason: String) {
+        val currentRtc = rtc ?: return
+        val sent = currentRtc.sendBinary(
+            UuRtcClient.CONTROL_CHANNEL,
+            FileTransferCodec.encodeAction(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                action = 19,
+                value = if (enabled) 2 else 1,
+            ),
+        )
+        OpsTrace.record("auto_lock_action", "enabled=$enabled;$reason;sent=$sent")
+    }
+
+    /**
+     * RpcRequest field 7 PrivateScreenSetting: mode 1 off, 2 normal privacy, 3 enhanced
+     * (host screen off). The response is acknowledged asynchronously by PrivacyScreenCodec.
+     */
+    fun setPrivacyMode(mode: Int): Boolean {
+        if (mode !in PrivacyScreenCodec.MODE_OFF..PrivacyScreenCodec.MODE_SCREEN_OFF) {
+            privacyNotice = "无效的屏幕保护模式"
+            return false
+        }
+        if (privacyPending) {
+            privacyNotice = "正在等待电脑确认屏幕保护模式…"
+            return false
+        }
+        val currentRtc = rtc ?: run {
+            privacyNotice = "会话未连接"
+            return false
+        }
+        val requestId = controlRequestId++
+        val sent = currentRtc.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            PrivacyScreenCodec.encodeSetting(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                mode = mode,
+            ),
+        )
+        if (!sent) {
+            privacyNotice = "控制通道未就绪，无法设置屏幕保护"
+            return false
+        }
+        pendingPrivacyRpcs[requestId] = mode
+        privacyRequestedMode = mode
+        privacyPending = true
+        privacyNotice = "正在等待电脑确认屏幕保护模式…"
+        privacyTimeoutJob?.cancel()
+        privacyTimeoutJob = scope.launch {
+            delay(10_000)
+            if (pendingPrivacyRpcs.containsKey(requestId)) {
+                pendingPrivacyRpcs.remove(requestId)
+                if (privacyRequestedMode == mode) {
+                    privacyPending = false
+                    privacyNotice = "电脑未确认屏幕保护模式，请检查主机版本和权限"
+                }
+            }
+        }
+        OpsTrace.record("privacy_request", "id=$requestId;mode=$mode")
+        return true
+    }
+
+    private fun resetPrivacyState() {
+        privacyTimeoutJob?.cancel()
+        privacyTimeoutJob = null
+        pendingPrivacyRpcs.clear()
+        privacyRequestedMode = null
+        privacyPending = false
+        privacyKnown = false
+        privacyMode = PrivacyScreenCodec.MODE_OFF
+        privacyNotice = null
+    }
+
+    /**
+     * Sends one of the host SimpleAction commands (2 desktop, 9 reboot, 10 lock,
+     * 12 shutdown, 13 task manager) on the CONTROL channel as a binary Main message.
+     */
+    fun sendSystemAction(action: Int, reason: String = "ui"): Boolean {
+        if (viewOnly) return false
+        if (action !in SYSTEM_ACTIONS) return false
+        val currentRtc = rtc ?: return false
+        val sent = currentRtc.sendBinary(
+            UuRtcClient.CONTROL_CHANNEL,
+            FileTransferCodec.encodeAction(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                action = action,
+            ),
+        )
+        OpsTrace.record("system_action", "action=$action;$reason;sent=$sent")
+        return sent
+    }
+
+    /**
+     * Schedules host shutdown after [minutes] while this session remains connected.
+     * Passing 0 cancels a pending countdown. Not persisted across disconnects.
+     */
+    fun scheduleShutdown(minutes: Int): Boolean {
+        shutdownTimerJob?.cancel()
+        shutdownTimerJob = null
+        if (minutes <= 0) {
+            shutdownScheduledMinutes = 0
+            shutdownDeadlineAt = 0L
+            return true
+        }
+        if (viewOnly || rtc == null) return false
+        val clamped = minutes.coerceIn(1, 24 * 60)
+        val delayMs = clamped * 60_000L
+        shutdownScheduledMinutes = clamped
+        shutdownDeadlineAt = System.currentTimeMillis() + delayMs
+        val run = generation
+        shutdownTimerJob = scope.launch {
+            delay(delayMs)
+            if (run == generation && rtc != null) {
+                val sent = sendSystemAction(12, "scheduled_shutdown")
+                OpsTrace.record("scheduled_shutdown", "minutes=$clamped;sent=$sent")
+            }
+            shutdownScheduledMinutes = 0
+            shutdownDeadlineAt = 0L
+            shutdownTimerJob = null
+        }
+        return true
+    }
+
+    private fun resetHostActions() {
+        shutdownTimerJob?.cancel()
+        shutdownTimerJob = null
+        shutdownScheduledMinutes = 0
+        shutdownDeadlineAt = 0L
+    }
+
     private fun handleCaptureChange(change: CaptureChange) {
         if (change.type == lastCaptureType) return
         lastCaptureType = change.type
@@ -3026,6 +3621,8 @@ class SessionController(
         handshakeJob = null
         runOnMain {
             resetSuperScreenState()
+            resetPrivacyState()
+            resetHostActions()
             abortTransferQueue("连接中断", TransferHistoryStatus.FAILED)
         }
         clearTransferBatch()
@@ -3064,6 +3661,7 @@ class SessionController(
     }
 
     private companion object {
+        val SYSTEM_ACTIONS = setOf(2, 9, 10, 12, 13)
         const val FRAME_MS = 16L
         const val KEEPALIVE_MS = 500L
         const val DISCONNECT_GRACE_MS = 5000L
@@ -3073,3 +3671,11 @@ class SessionController(
         const val CAPTURE_RESTART_COOLDOWN_MS = 6000L
     }
 }
+
+private data class PendingClipboardPayload(
+    val format: Int,
+    val blockKey: String,
+    var blockCount: Int? = null,
+    val parts: java.util.TreeMap<Int, ByteArray> = java.util.TreeMap(),
+    var bytes: Int = 0,
+)

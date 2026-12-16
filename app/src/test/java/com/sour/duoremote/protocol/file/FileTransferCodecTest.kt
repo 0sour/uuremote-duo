@@ -1,6 +1,7 @@
 package com.sour.duoremote.protocol.file
 
 import com.sour.duoremote.protocol.proto.FeatureFlags
+import com.sour.duoremote.protocol.proto.ProtoLite
 import com.sour.duoremote.protocol.proto.ProtoReader
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -129,6 +130,21 @@ class FileTransferCodecTest {
         )
         val decoded = FeatureFlags.parse(flags.encode())
         assertEquals(flags, decoded)
+    }
+
+    @Test
+    fun autoLockActionCarriesValueTwoForEnabledAndOneForDisabled() {
+        val enabled = FileTransferCodec.encodeAction(3, 4, 19, value = 2)
+        val enabledAction = FileTransferCodec.parseMain(enabled) as FileTransferCodec.Incoming.Action
+        assertEquals(19, enabledAction.action)
+        val enabledBody = ProtoLite.findMessage(enabled, 3)!!
+        val enabledFields = ProtoLite.fields(enabledBody)!!.associate { it.number to it.value }
+        assertEquals(19L, enabledFields[1])
+        assertEquals(2L, enabledFields[5])
+
+        val disabled = FileTransferCodec.encodeAction(3, 4, 19, value = 1)
+        val disabledBody = ProtoLite.findMessage(disabled, 3)!!
+        assertEquals(1L, ProtoLite.fields(disabledBody)!!.first { it.number == 5 }.value)
     }
 
     @Test
