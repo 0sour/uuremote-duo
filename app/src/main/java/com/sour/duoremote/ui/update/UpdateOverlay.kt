@@ -640,7 +640,7 @@ private fun UpdateActionPane(
                     }
                 }
 
-                "error-install" -> {
+                "error-install" -> Column {
                     val current = state as? UpdateUiState.Error
                     if (current != null) {
                         Text(
@@ -679,7 +679,7 @@ private fun UpdateActionPane(
                     )
                 }
 
-                else -> {
+                else -> Column {
                     val error = state as? UpdateUiState.Error
                     if (error != null) {
                         Text(
@@ -727,27 +727,29 @@ private fun SourceButtons(
     onCn: () -> Unit,
     onGithub: () -> Unit,
 ) {
-    UpdateSourceButton(
-        title = UpdateSource.CN.title,
-        subtitle = if (cnUrl != null) UpdateSource.CN.subtitle else "当前清单未提供",
-        primary = true,
-        enabled = cnUrl != null,
-        focusRequester = cnFocus,
-        infoFocus = infoFocus,
-        otherFocus = if (githubUrl != null) githubFocus else cnFocus,
-        onClick = onCn,
-    )
-    Spacer(Modifier.height(8.dp))
-    UpdateSourceButton(
-        title = UpdateSource.GITHUB.title,
-        subtitle = if (githubUrl != null) UpdateSource.GITHUB.subtitle else "当前清单未提供",
-        primary = false,
-        enabled = githubUrl != null,
-        focusRequester = githubFocus,
-        infoFocus = infoFocus,
-        otherFocus = if (cnUrl != null) cnFocus else githubFocus,
-        onClick = onGithub,
-    )
+    Column {
+        UpdateSourceButton(
+            title = UpdateSource.CN.title,
+            subtitle = if (cnUrl != null) UpdateSource.CN.subtitle else "当前清单未提供",
+            primary = true,
+            enabled = cnUrl != null,
+            focusRequester = cnFocus,
+            infoFocus = infoFocus,
+            otherFocus = if (githubUrl != null) githubFocus else cnFocus,
+            onClick = onCn,
+        )
+        Spacer(Modifier.height(8.dp))
+        UpdateSourceButton(
+            title = UpdateSource.GITHUB.title,
+            subtitle = if (githubUrl != null) UpdateSource.GITHUB.subtitle else "当前清单未提供",
+            primary = false,
+            enabled = githubUrl != null,
+            focusRequester = githubFocus,
+            infoFocus = infoFocus,
+            otherFocus = if (cnUrl != null) cnFocus else githubFocus,
+            onClick = onGithub,
+        )
+    }
 }
 
 @Composable
