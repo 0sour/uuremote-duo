@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>系统输入法展开态 · 下屏 1280×960 · v3</title>
+<style>
+  :root{
+    --bg:#0B0D10;--s1:#15191F;--s2:#1C222B;--s3:#222932;--s4:#2B3440;
+    --line:#2E3742;--line-strong:#3A4552;--text:#E8EDF4;--muted:#A7B3C2;--faint:#6F7C8C;
+    --accent:#6CCBFF;--accent-soft:rgba(108,203,255,.13);--accent-line:rgba(108,203,255,.42);
+    --on-accent:#00243A;--ring:#EAF6FF;--success:#6BE3A4;--warn:#FFC46B;--danger:#FF8A80;
+    --radius:20px;--font:"Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{min-height:100%;margin:0}
+  body{background:#05070A;color:var(--text);font-family:var(--font);font-size:28px;line-height:1.4;-webkit-font-smoothing:antialiased;padding:18px 0 40px}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  button:focus-visible{outline:4px solid var(--ring);outline-offset:2px}
+  input{font:inherit}
+  svg{display:block}
+  .ico{width:36px;height:36px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .hidden{display:none!important}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  .designbar{width:1280px;max-width:calc(100% - 24px);margin:0 auto 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;border:1px solid rgba(255,255,255,.09);border-radius:14px;background:#0d1117}
+  .designbar .db-title{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;font-weight:600;margin-right:auto}
+  .designbar .db-title b{color:var(--text);font-size:14px}
+  .designbar .db-title span{color:var(--faint);font-weight:400}
+  .db-seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:#151b23;border:1px solid #26303b}
+  .db-seg button{height:30px;padding:0 11px;border-radius:7px;font-size:12px;color:var(--muted)}
+  .db-seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .db-toggle{height:30px;padding:0 11px;border-radius:8px;border:1px solid #26303b;background:#151b23;color:var(--muted);font-size:12px;display:inline-flex;align-items:center;gap:7px}
+  .db-toggle.on{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+  .db-toggle .led{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+  .db-toggle.on .led{background:var(--accent);box-shadow:0 0 8px rgba(108,203,255,.65)}
+
+  .stage{width:1280px;height:960px;margin:0 auto;background:#05070A;position:relative}
+  .screen{width:1280px;height:960px;position:relative;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+
+  .topbar{height:96px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--s1);border-bottom:2px solid var(--line)}
+  .iconbtn{width:68px;height:68px;border-radius:16px;display:grid;place-items:center;color:var(--muted);border:2px solid transparent;flex:none}
+  .iconbtn:hover{background:var(--s2);color:var(--text)}
+  .titleblock{display:flex;align-items:baseline;gap:14px;min-width:0}
+  .titleblock h1{font-size:40px;font-weight:600;letter-spacing:-.01em;margin:0}
+  .titleblock span{font-size:20px;color:var(--faint);letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .status{height:60px;padding:0 16px;border-radius:30px;border:2px solid var(--line);background:var(--s2);display:flex;align-items:center;gap:10px;color:var(--muted);font-size:22px;white-space:nowrap}
+  .status .dot{width:10px;height:10px;border-radius:50%;background:var(--success);flex:none}
+  .status b{color:var(--text);font-weight:600}
+  .lat{font-variant-numeric:tabular-nums}
+
+  .tabbar{height:92px;flex:none;display:flex;align-items:center;gap:4px;padding:0 16px;background:var(--s1);border-bottom:2px solid var(--line)}
+  .tab{height:68px;display:flex;align-items:center;gap:12px;padding:0 24px;border-radius:14px;color:var(--muted);font-size:28px;white-space:nowrap}
+  .tab.active{background:var(--s2);color:var(--text);box-shadow:inset 0 0 0 2px var(--line)}
+  .tab .ico{width:30px;height:30px}
+  .tabhint{margin-left:auto;font-size:20px;color:var(--faint);white-space:nowrap}
+
+  .main{flex:1;min-height:0;padding:20px;display:flex;flex-direction:column}
+  .page{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px}
+
+  .subrow{height:60px;flex:none;display:flex;align-items:center;gap:12px;min-width:0}
+  .modelabel{font-size:26px;color:var(--muted);flex:none}
+  .seg{display:flex;gap:4px;background:var(--s2);border:2px solid var(--line);border-radius:14px;padding:4px;flex:none}
+  .seg button{height:52px;padding:0 18px;border-radius:10px;color:var(--muted);font-size:24px;white-space:nowrap}
+  .seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .modehint{font-size:20px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+  .kbcard{flex:1;min-height:0;background:var(--s1);border:2px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:8px}
+
+  /* Collapsed (not expanded): existing side-by-side layout */
+  .sysgrid{flex:1;min-height:0;display:flex;gap:16px}
+  .sysinput{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .syshead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:22px;color:var(--muted)}
+  .keycap{font-size:18px;line-height:1.2;padding:2px 8px;border-radius:8px;background:var(--s2);border:2px solid var(--line);color:var(--faint);font-family:var(--mono)}
+  .sysinput input,.compact-input input{flex:1;min-width:0;min-height:0;background:var(--s2);border:2px solid var(--line);border-radius:16px;color:var(--text);font-size:28px;padding:16px 20px;outline:none}
+  .sysinput input:focus,.compact-input input:focus{border-color:var(--accent-line)}
+  .sysinput input::placeholder,.compact-input input::placeholder{color:var(--faint)}
+  .minipad{flex:0 0 400px;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .padarea{
+    flex:1;min-height:0;position:relative;border-radius:16px;border:2px solid var(--line);
+    background-color:var(--s2);
+    background-image:radial-gradient(circle,rgba(167,179,194,.16) 1px,transparent 1px);
+    background-size:24px 24px;overflow:hidden;touch-action:none;
+  }
+  .cursor{position:absolute;left:50%;top:50%;width:28px;height:28px;border-radius:50%;border:3px solid var(--accent);transform:translate(-50%,-50%);box-shadow:0 0 0 8px rgba(108,203,255,.08);pointer-events:none}
+  .cursor::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%)}
+  .padhint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:92%;text-align:center;font-size:18px;color:var(--faint);line-height:1.4;pointer-events:none}
+
+  /* Expanded: compact input row + full-width touchpad strip */
+  .compact{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+  .compact-input{height:56px;flex:none;display:flex;align-items:center;gap:10px}
+  .compact-input .tag{flex:none;height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--s2);display:flex;align-items:center;gap:8px;color:var(--muted);font-size:20px;white-space:nowrap}
+  .compact-input .tag .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+  .compact-input input{height:56px;padding:0 18px;border-radius:14px;font-size:26px;border-width:2px}
+  .sendbtn{flex:none;height:56px;padding:0 26px;border-radius:14px;background:var(--accent);color:var(--on-accent);font-size:24px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
+  .sendbtn:active{transform:scale(.96)}
+  .sendbtn svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+  .padstrip{
+    flex:1;min-height:0;display:flex;gap:10px;
+  }
+  .padstrip .padarea{
+    flex:1;min-height:0;border-radius:16px;background-color:var(--s2);
+    background-image:radial-gradient(circle,rgba(167,179,194,.16) 1px,transparent 1px),linear-gradient(180deg,rgba(108,203,255,.035),transparent 45%);
+    background-size:24px 24px,100% 100%;
+  }
+  .padstrip .padhint{bottom:10px;font-size:18px}
+  .padstrip .padmeta{position:absolute;left:16px;top:12px;font-size:18px;color:var(--faint);display:flex;align-items:center;gap:8px;pointer-events:none}
+  .padstrip .padmeta b{color:var(--accent);font-weight:500;font-family:var(--mono);font-size:17px}
+  .clickcol{flex:none;width:190px;display:grid;grid-template-rows:1.35fr 1fr 0.8fr;gap:8px}
+  .clickkey{
+    position:relative;border-radius:14px;border:2px solid var(--line);background:var(--s2);color:var(--muted);
+    font-size:22px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;
+    transition:transform 100ms cubic-bezier(.2,1.35,.35,1),background .12s,border-color .12s,color .12s;
+    touch-action:manipulation;user-select:none;
+  }
+  .clickkey svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .clickkey.primary{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}
+  .clickkey:active{transform:translateY(3px) scale(.95);background:rgba(108,203,255,.22);border-color:var(--ring);color:#FFFFFF}
+  .clickkey.primary:active{background:var(--accent);color:var(--on-accent)}
+  .clickkey .sub{font-size:15px;color:var(--faint);font-weight:400}
+  .clickkey.primary .sub{color:rgba(108,203,255,.68)}
+
+  /* Simulated system IME panel, purely illustrative */
+  .ime-sim{
+    flex:none;height:380px;background:#0f1318;border-top:2px solid var(--line);padding:14px 20px 16px;display:flex;flex-direction:column;gap:10px;
+  }
+  .ime-head{flex:none;display:flex;align-items:center;gap:10px;color:var(--faint);font-size:18px}
+  .ime-head b{color:var(--muted);font-weight:500}
+  .ime-head .pill{margin-left:auto;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--s2);font-size:15px}
+  .ime-candidates{flex:none;height:48px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:12px;background:var(--s1);border:1px solid var(--line);color:var(--muted);font-size:20px;overflow:hidden}
+  .ime-candidates span{padding:4px 10px;border-radius:8px;background:var(--s2);white-space:nowrap}
+  .ime-candidates span:first-child{background:var(--accent-soft);color:var(--accent)}
+  .ime-rows{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;opacity:.5;pointer-events:none}
+  .ime-row{flex:1;display:flex;gap:8px}
+  .ime-key{flex:1;border-radius:9px;background:#1b222c;border:1px solid #2a3440;display:flex;align-items:center;justify-content:center;color:#8c99aa;font-size:20px}
+  .ime-key.w15{flex:1.5}.ime-key.w25{flex:2.5}.ime-key.space{flex:6}
+  .ime-key.dim{background:#161c24;color:#586473;font-size:17px}
+
+  .toast{position:absolute;left:50%;bottom:34px;transform:translate(-50%,12px);opacity:0;pointer-events:none;padding:12px 22px;border-radius:999px;background:#0d131b;border:2px solid var(--accent-line);color:var(--text);font-size:22px;box-shadow:0 12px 32px rgba(0,0,0,.45);transition:opacity .14s ease,transform .14s ease;z-index:20;max-width:900px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  .design-notes{width:1280px;max-width:calc(100% - 24px);margin:18px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .note{border:1px solid rgba(255,255,255,.08);border-radius:14px;background:#0d1117;padding:14px 16px}
+  .note h4{margin:0 0 6px;font-size:13px;color:var(--text);font-weight:600}
+  .note p{margin:0;font-size:12px;line-height:1.7;color:var(--faint)}
+  .note code{font-family:var(--mono);font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<div class="designbar" aria-label="设计稿测试控件">
+  <div class="db-title"><b>系统输入法展开态 v3</b><span>下屏 1280×960 · 可点击原型</span></div>
+  <div class="db-seg" id="stateSwitch" role="group" aria-label="输入法状态">
+    <button data-state="expanded" class="active">系统输入法展开 · 新方案</button>
+    <button data-state="collapsed">收起 · 现有布局</button>
+  </div>
+  <button class="db-toggle on" id="hapticToggle"><span class="led"></span>触感模拟 开</button>
+</div>
+
+<div class="stage">
+  <div class="screen" id="screen" data-state="expanded">
+
+    <header class="topbar">
+      <button class="iconbtn" id="menuBtn" aria-label="本地菜单">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+      </button>
+      <div class="titleblock"><h1>串流</h1><span>DESKTOP-2GURODP</span></div>
+      <div class="topright">
+        <button class="status" id="statusChip">
+          <span class="dot"></span>
+          <span><b>1080p</b> · 60 · <span class="lat">8ms+4ms</span></span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabbar">
+      <button class="tab" data-page="touchpad">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="4"/><path d="M12 3v7"/></svg>触摸板
+      </button>
+      <button class="tab active" data-page="input">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h10"/></svg>输入
+      </button>
+      <button class="tab" data-page="shortcuts">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>快捷键
+      </button>
+      <button class="tab" data-page="details">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 18V9M10 18V5M16 18v-6M22 18H2"/></svg>详情
+      </button>
+      <div class="tabhint">点按切换</div>
+    </nav>
+
+    <main class="main" id="mainArea">
+      <!-- Collapsed: existing side-by-side layout -->
+      <section class="page hidden" id="collapsedView">
+        <div class="subrow">
+          <span class="modelabel">键盘模式</span>
+          <div class="seg">
+            <button data-kbmode="custom">自制键盘</button>
+            <button data-kbmode="system" class="active">系统输入法</button>
+          </div>
+          <span class="modehint">系统输入法在本机显示候选 · 右侧触控板移动鼠标</span>
+        </div>
+        <div class="kbcard">
+          <div class="sysgrid">
+            <div class="sysinput">
+              <div class="syshead"><span>本机输入框</span><span class="keycap">Enter 发送</span></div>
+              <input id="imeInputA" placeholder="系统输入法只在本机显示，发送后上屏显示候选" autocomplete="off">
+            </div>
+            <div class="minipad">
+              <div class="syshead"><span>迷你触控板</span><span class="mono">1.0×</span></div>
+              <div class="padarea" data-pad>
+                <div class="cursor" data-cursor></div>
+                <span class="padhint">移动 · 点按左键 · 双指滚动</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Expanded: new compact layout above the system IME -->
+      <section class="page" id="expandedView">
+        <div class="compact">
+          <div class="compact-input">
+            <span class="tag"><span class="dot"></span>系统输入法</span>
+            <input id="imeInputB" placeholder="输入文字，候选由系统输入法显示…" autocomplete="off">
+            <button class="sendbtn" id="sendBtn">
+              <svg viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></svg>发送
+            </button>
+          </div>
+          <div class="padstrip">
+            <div class="padarea" data-pad>
+              <div class="padmeta">触控板 · <b>1.0×</b> · 剩余区域全宽使用</div>
+              <div class="cursor" data-cursor></div>
+              <span class="padhint">单指移动 · 点按左键 · 双指滚动</span>
+            </div>
+            <div class="clickcol">
+              <button class="clickkey primary" data-mouse="左键">左键 <span class="sub">点按</span></button>
+              <button class="clickkey" data-mouse="右键">右键</button>
+              <button class="clickkey" data-mouse="中键">中键</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Simulated system IME; the real window is drawn by Gboard/搜狗 etc. -->
+    <section class="ime-sim" id="imeSim" aria-label="系统输入法示意区域">
+      <div class="ime-head">
+        <b>系统输入法区域</b>
+        <span>由 Gboard / 搜狗等绘制，App 不控制其按键</span>
+        <span class="pill">示意 · 约 380px</span>
+      </div>
+      <div class="ime-candidates">
+        <span>1. 你好</span><span>2. 尼日</span><span>3. 泥</span><span>4. 你</span><span>5. 拟</span>
+      </div>
+      <div class="ime-rows">
+        <div class="ime-row"><div class="ime-key">q</div><div class="ime-key">w</div><div class="ime-key">e</div><div class="ime-key">r</div><div class="ime-key">t</div><div class="ime-key">y</div><div class="ime-key">u</div><div class="ime-key">i</div><div class="ime-key">o</div><div class="ime-key">p</div></div>
+        <div class="ime-row"><div class="ime-key">a</div><div class="ime-key">s</div><div class="ime-key">d</div><div class="ime-key">f</div><div class="ime-key">g</div><div class="ime-key">h</div><div class="ime-key">j</div><div class="ime-key">k</div><div class="ime-key">l</div></div>
+        <div class="ime-row"><div class="ime-key w15 dim">Shift</div><div class="ime-key">z</div><div class="ime-key">x</div><div class="ime-key">c</div><div class="ime-key">v</div><div class="ime-key">b</div><div class="ime-key">n</div><div class="ime-key">m</div><div class="ime-key w15 dim">⌫</div></div>
+        <div class="ime-row"><div class="ime-key dim">?123</div><div class="ime-key">中/英</div><div class="ime-key space">空格</div><div class="ime-key w25 dim">回车</div></div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast"><span id="toastText"></span></div>
+  </div>
+</div>
+
+<div class="design-notes" aria-label="设计说明">
+  <article class="note">
+    <h4>展开时：输入条 + 全宽触控板</h4>
+    <p>检测到系统 IME 展开（<code>WindowInsets.ime</code> 或可用高度阈值）时，隐藏模式行与标题行：输入框压成 56px 单行条，触控板占满键盘上方剩余区域（约 144dp 高 × 全宽），右侧放较大的左/中/右键按钮。</p>
+  </article>
+  <article class="note">
+    <h4>为什么不是单纯压缩</h4>
+    <p>旧布局左右分栏时，高度同时被 IME 压缩，右侧 200dp 宽触控板会变成很矮的窄条；新布局把宽度换给触控板并保持至少约 110–140dp 的可滑动高度，左手拇指在触控板、右手在输入/按键之间切换更稳定。</p>
+  </article>
+  <article class="note">
+    <h4>其他可选方案</h4>
+    <p><strong>上屏临时触控板</strong>：系统 IME 展开时在上屏显示半透明触控板，下屏只负责打字（双屏体验最好，但会占用上屏视频）。<strong>悬浮窗</strong>：用 <code>SYSTEM_ALERT_WINDOW</code> 把触控板浮在 IME 上方，但需要额外权限，不推荐。收起 IME 后自动恢复现有左右布局。</p>
+  </article>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const toastEl = $('#toast');
+  const toastText = $('#toastText');
+  let toastTimer = 0;
+  let hapticOn = true;
+  let state = 'expanded';
+
+  function say(text, timeout = 1500) {
+    toastText.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), timeout);
+  }
+
+  function haptic() {
+    if (!hapticOn) return;
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
+  }
+
+  function setState(next) {
+    state = next;
+    $('#screen').dataset.state = next;
+    $$('#stateSwitch button').forEach(b => b.classList.toggle('active', b.dataset.state === next));
+    const expanded = next === 'expanded';
+    $('#expandedView').classList.toggle('hidden', !expanded);
+    $('#collapsedView').classList.toggle('hidden', expanded);
+    $('#imeSim').classList.toggle('hidden', !expanded);
+    $('#tabHint') && ($('#tabHint').textContent = expanded ? '系统输入法已展开' : '点按切换');
+    say(expanded ? '系统输入法展开：自动切换为紧凑输入条 + 全宽触控板' : '系统输入法收起：恢复现有左右布局');
+  }
+
+  // Pads: drag moves cursor; tap triggers left click. Each pad manages its own cursor.
+  $$('[data-pad]').forEach(pad => {
+    const cursor = $('[data-cursor]', pad);
+    let dragging = false;
+    let last = null;
+    let moved = 0;
+    function setPos(clientX, clientY) {
+      const rect = pad.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      cursor.style.left = (x * 100) + '%';
+      cursor.style.top = (y * 100) + '%';
+    }
+    pad.addEventListener('pointerdown', e => {
+      dragging = true;
+      last = { x: e.clientX, y: e.clientY };
+      moved = 0;
+      pad.setPointerCapture && pad.setPointerCapture(e.pointerId);
+      haptic();
+    });
+    pad.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      if (last) moved += Math.hypot(e.clientX - last.x, e.clientY - last.y);
+      last = { x: e.clientX, y: e.clientY };
+      setPos(e.clientX, e.clientY);
+    });
+    function end(e) {
+      if (!dragging) return;
+      dragging = false;
+      if (moved < 6) {
+        haptic();
+        setPos(e.clientX, e.clientY);
+        say('触控板：左键点击');
+      } else {
+        say('触控板：移动');
+      }
+    }
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', () => { dragging = false; });
+  });
+
+  $$('[data-mouse]').forEach(btn => {
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      haptic();
+      say('鼠标：' + btn.dataset.mouse);
+    });
+  });
+
+  // Inputs
+  function bindInput(input, label) {
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const text = input.value.trim();
+        say(text ? '已发送文本：' + text : '已发送 Enter');
+        input.value = '';
+      }
+    });
+    input.addEventListener('focus', () => say(label + '获得焦点'));
+  }
+  bindInput($('#imeInputA'), '输入框');
+  bindInput($('#imeInputB'), '输入框');
+  $('#sendBtn').addEventListener('click', () => {
+    const input = $('#imeInputB');
+    const text = input.value.trim();
+    haptic();
+    say(text ? '已发送文本：' + text : '已发送 Enter');
+    input.value = '';
+  });
+
+  $$('[data-kbmode]').forEach(b => b.addEventListener('click', () => {
+    say(b.dataset.kbmode === 'custom'
+      ? '自制键盘：请查看 自制键盘-v3.html 原型'
+      : '系统输入法：当前原型');
+  }));
+
+  // Design controls
+  $$('#stateSwitch button').forEach(b => b.addEventListener('click', () => setState(b.dataset.state)));
+  $('#hapticToggle').addEventListener('click', () => {
+    hapticOn = !hapticOn;
+    const btn = $('#hapticToggle');
+    btn.classList.toggle('on', hapticOn);
+    btn.innerHTML = '<span class="led"></span>触感模拟 ' + (hapticOn ? '开' : '关');
+    say(hapticOn ? '触感反馈：开' : '触感反馈：关');
+  });
+  $$('.tab').forEach(tab => tab.addEventListener('click', () => {
+    if (tab.dataset.page === 'input') { say('输入 · 当前原型'); return; }
+    say(tab.textContent.trim() + '页签沿用串流页 v2，此原型聚焦系统输入法展开态');
+  }));
+  $('#menuBtn').addEventListener('click', () => say('本地菜单（设计稿外，沿用串流页 v2）'));
+  $('#statusChip').addEventListener('click', () => say('网络 8ms + 解码 4ms = 12ms'));
+})();
+</script>
+</body>
+</html>

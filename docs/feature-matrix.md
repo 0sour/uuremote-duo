@@ -39,6 +39,10 @@
 > - UI：`UpdateViewModel` 状态机（Idle/Checking/Latest/Available/Downloading/Ready/NeedsPermission/Installing/Error）；`UpdateOverlay` 为 Compose 内嵌 overlay（非 Dialog），左说明右操作，双源手动选择、进度/速度/取消/重试、B 关闭；设置 → 关于新增检查更新与「打开应用时自动检查更新」开关（默认开，进程内只自动检查一次）；上屏显示发现新版本；R8 保留 `data.update` 包。
 > - 下载站：`web/index.html`、`web/icon.svg`（DuoRemote 图标）、`web/update-history.json` 已改为 DuoRemote 青色主题与 `0sour/uuremote-duo` 链接；历史版本只给更新说明与 GitHub 链接。
 > - 验证：239 JVM 单测通过、lintDebug 通过、release 0.5.0 构建成功，签名与 0.4.0 一致（SHA-256 `7045f324…`，同 release keystore）；DEX 已确认保留 `versionCode/downloads/sha256/publishedAt` 字段。服务器部署与真实更新闭环待确认后执行。
+>
+> **2026-12-16 记录（自制键盘 v3 + 系统输入法展开态）：**
+> - 自制键盘 v3：5 行无方向键布局，新增 Esc/Tab/Caps/Del/Win、Fn 层（数字→F1–F12、Esc→`` ` ``）、长按退格/Del 连发、中/英 Ctrl+Space；右下角 2.5 格×2 行虚拟小红点（按下偏移→鼠标速度、松手回弹、轻点左键、左右键按钮、双指滚动；`Vibrator` 12ms 短震 + 可选按键音；真实按下动画 4dp 下沉/94% 缩放/150ms 回弹）。
+> - 系统输入法展开态：检测 IME/可用高度后自动切换紧凑布局——隐藏模式行，输入框压成单行（保留同一 BasicTextField 焦点），触控板占满键盘上方全宽，右侧大号左/右/中键；收起后恢复原左右布局；对 Presentation 未自动 resize 的情况按 IME 高度预留底部空间。已在 Duo debug preview 真机目视验证布局与 Gboard 展开态、Fn 层切换；真实震动与打字发送待用户复测。
 
 ## 0. 参考项目
 

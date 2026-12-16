@@ -233,6 +233,72 @@
     font-size: 13px;
     line-height: 1.6;
   }
+
+  .guide-card {
+    min-width: 0;
+    margin-top: 14px;
+    padding: clamp(20px, 3vw, 28px);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    background: rgba(255,255,255,.035);
+  }
+  .guide-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .guide-step {
+    display: flex;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: rgba(255,255,255,.03);
+  }
+  .step-num {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    color: #00243a;
+    background: var(--accent);
+    font-size: 13px;
+    font-weight: 750;
+  }
+  .guide-step h3 {
+    margin: 1px 0 6px;
+    font-size: 15px;
+    color: var(--text);
+  }
+  .guide-step p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .guide-step code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    color: #c9d4e2;
+    background: rgba(255,255,255,.06);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+  }
+  .guide-warning {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border: 1px solid rgba(255, 196, 107, .32);
+    border-radius: 14px;
+    color: #ffc46b;
+    background: rgba(255, 196, 107, .08);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .top-nav { display: flex; align-items: center; gap: 8px; flex: none; }
   .history-card {
     min-width: 0;
     margin-top: 14px;
@@ -346,6 +412,9 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   @media (max-width: 680px) {
     .shell { width: calc(100% - 28px); max-width: 980px; padding-top: 18px; }
+    .top-nav { gap: 6px; }
+    .top-nav .ghost { padding: 7px 10px; font-size: 12px; }
+    .guide-grid { grid-template-columns: 1fr; }
     .topbar { padding-bottom: 24px; }
     .hero { padding-top: 12px; }
     .card-head { flex-direction: column; gap: 10px; }
@@ -366,7 +435,10 @@
       <img class="logo" src="/icon.svg" alt="">
       <span>DuoRemote</span>
     </a>
-    <a class="ghost" href="https://github.com/0sour/uuremote-duo" target="_blank" rel="noopener">GitHub ↗</a>
+    <div class="top-nav">
+      <a class="ghost" href="#guide">首次使用</a>
+      <a class="ghost" href="https://github.com/0sour/uuremote-duo" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
   </header>
 
   <section class="hero">
@@ -411,6 +483,60 @@
     </div>
 
     <p id="statusText" class="status" aria-live="polite">正在读取最新版本…</p>
+  </section>
+
+  <section id="guide" class="guide-card" aria-labelledby="guide-title">
+    <div class="history-head">
+      <div>
+        <h2 id="guide-title">首次使用教程</h2>
+        <p class="muted">首次启动需要从官方 UU 远程 TV 3.5.0 安装包导入签名材料；应用不会内置或上传签名材料。</p>
+      </div>
+    </div>
+    <div class="guide-grid">
+      <article class="guide-step">
+        <span class="step-num">1</span>
+        <div>
+          <h3>安装 DuoRemote</h3>
+          <p>下载上方 release APK。首次安装时，按系统提示允许 DuoRemote 安装未知应用并完成安装。</p>
+        </div>
+      </article>
+      <article class="guide-step">
+        <span class="step-num">2</span>
+        <div>
+          <h3>准备官方 TV 3.5.0 APK</h3>
+          <p>从 UU 远程官方渠道获取 <strong>TV 3.5.0</strong> 安装包，并把 APK 文件保存到 Duo 设备本地（如 Download 文件夹）。本站不提供官方 APK。</p>
+        </div>
+      </article>
+      <article class="guide-step">
+        <span class="step-num">3</span>
+        <div>
+          <h3>首次打开并导入签名材料</h3>
+          <p>启动 DuoRemote，在「首次使用需要导入签名材料」页面点击 <code>选择官方 TV APK</code>，选中刚保存的官方 TV 3.5.0 APK。</p>
+        </div>
+      </article>
+      <article class="guide-step">
+        <span class="step-num">4</span>
+        <div>
+          <h3>等待本地提取完成</h3>
+          <p>应用只在本机读取 APK 内的 <code>classes*.dex</code>，用 SHA-256 找到 24 字节签名材料，加密保存后删除临时文件；不会安装、执行或上传 APK。看到「材料已加密保存」后进入登录页。</p>
+        </div>
+      </article>
+      <article class="guide-step">
+        <span class="step-num">5</span>
+        <div>
+          <h3>登录并连接电脑</h3>
+          <p>使用 UU 账号扫码或短信登录，选择在线电脑即可开始远控。请确认你拥有目标电脑的远控授权。</p>
+        </div>
+      </article>
+      <article class="guide-step">
+        <span class="step-num">6</span>
+        <div>
+          <h3>后续更新</h3>
+          <p>在「设置 → 关于 → 检查更新」检查新版本（默认启动时自动检查）；国内源优先、GitHub 备用。正式测试版使用同一签名，可覆盖安装并保留登录、设置与历史。</p>
+        </div>
+      </article>
+    </div>
+    <div class="guide-warning">注意：必须使用官方 UU 远程 <strong>TV 3.5.0</strong> APK。官方 Android 4.46 APK 不包含 DuoRemote 所需的签名材料，导入会提示无法提取；请改用 TV 3.5.0 安装包。DuoRemote 为非官方客户端，与网易 / UU 远程无隶属关系。</div>
   </section>
 
   <section id="historySection" class="history-card hidden" aria-labelledby="history-title">

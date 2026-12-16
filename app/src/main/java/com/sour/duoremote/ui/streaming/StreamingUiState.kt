@@ -68,6 +68,8 @@ class StreamingUiState {
     var modifiers by mutableStateOf<Set<Int>>(emptySet())
     /** The custom keyboard's Fn layer turns the number row into F1–F12. */
     var fnLayer by mutableStateOf(false)
+    /** Visual Caps Lock state for the custom keyboard; the remote toggles via VK_CAPS. */
+    var capsLock by mutableStateOf(false)
 
     val events = mutableStateListOf<StreamEvent>()
 
@@ -126,6 +128,7 @@ class StreamingUiState {
     fun clearKeyboardState() {
         modifiers = emptySet()
         fnLayer = false
+        capsLock = false
     }
 
     fun subItemCount(nextTab: ToolTab = tab): Int = when (nextTab) {
@@ -268,6 +271,7 @@ class StreamingUiState {
         cursorY = 0.5f
         modifiers = emptySet()
         fnLayer = false
+        capsLock = false
         events.clear()
     }
 }

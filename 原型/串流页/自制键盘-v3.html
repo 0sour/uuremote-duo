@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自制键盘 · 下屏 1280×960 · v3</title>
+<style>
+  :root{
+    --bg:#0B0D10;
+    --s1:#15191F;
+    --s2:#1C222B;
+    --s3:#222932;
+    --s4:#2B3440;
+    --line:#2E3742;
+    --line-strong:#3A4552;
+    --text:#E8EDF4;
+    --muted:#A7B3C2;
+    --faint:#6F7C8C;
+    --accent:#6CCBFF;
+    --accent-soft:rgba(108,203,255,.13);
+    --accent-line:rgba(108,203,255,.42);
+    --on-accent:#00243A;
+    --ring:#EAF6FF;
+    --success:#6BE3A4;
+    --warn:#FFC46B;
+    --danger:#FF8A80;
+    --radius:20px;
+    --font:"Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Consolas,monospace;
+    --key-radius:10px;
+    --key-dur-down:45ms;
+    --key-dur-up:150ms;
+  }
+  *{box-sizing:border-box}
+  html,body{min-height:100%;margin:0}
+  body{
+    background:#05070A;color:var(--text);font-family:var(--font);font-size:28px;line-height:1.4;
+    -webkit-font-smoothing:antialiased;padding:18px 0 40px;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  button:focus-visible{outline:4px solid var(--ring);outline-offset:2px}
+  svg{display:block}
+  .ico{width:36px;height:36px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .hidden{display:none!important}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  /* Prototype toolbar (outside the 1280×960 device canvas) */
+  .designbar{
+    width:1280px;max-width:calc(100% - 24px);margin:0 auto 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:10px 14px;border:1px solid rgba(255,255,255,.09);border-radius:14px;background:#0d1117;
+  }
+  .designbar .db-title{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;font-weight:600;margin-right:auto}
+  .designbar .db-title b{color:var(--text);font-size:14px}
+  .designbar .db-title span{color:var(--faint);font-weight:400}
+  .db-seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:#151b23;border:1px solid #26303b}
+  .db-seg button{height:30px;padding:0 11px;border-radius:7px;font-size:12px;color:var(--muted)}
+  .db-seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .db-toggle{height:30px;padding:0 11px;border-radius:8px;border:1px solid #26303b;background:#151b23;color:var(--muted);font-size:12px;display:inline-flex;align-items:center;gap:7px}
+  .db-toggle.on{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+  .db-toggle .led{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+  .db-toggle.on .led{background:var(--accent);box-shadow:0 0 8px rgba(108,203,255,.65)}
+
+  .stage{width:1280px;height:960px;margin:0 auto;background:#05070A;position:relative}
+  .screen{width:1280px;height:960px;position:relative;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+
+  /* Shell chrome, same geometry as 串流页-v2 */
+  .topbar{height:96px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--s1);border-bottom:2px solid var(--line)}
+  .iconbtn{width:68px;height:68px;border-radius:16px;display:grid;place-items:center;color:var(--muted);border:2px solid transparent;flex:none;transition:background .12s,color .12s}
+  .iconbtn:hover{background:var(--s2);color:var(--text)}
+  .titleblock{display:flex;align-items:baseline;gap:14px;min-width:0}
+  .titleblock h1{font-size:40px;font-weight:600;letter-spacing:-.01em;margin:0}
+  .titleblock span{font-size:20px;color:var(--faint);letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .status{height:60px;padding:0 16px;border-radius:30px;border:2px solid var(--line);background:var(--s2);display:flex;align-items:center;gap:10px;color:var(--muted);font-size:22px;white-space:nowrap}
+  .status .dot{width:10px;height:10px;border-radius:50%;background:var(--success);flex:none}
+  .status .statusText b{font-size:22px;color:var(--text);font-weight:600}
+  .status .lat{color:var(--muted);font-variant-numeric:tabular-nums}
+
+  .tabbar{height:92px;flex:none;display:flex;align-items:center;gap:4px;padding:0 16px;background:var(--s1);border-bottom:2px solid var(--line)}
+  .tab{height:68px;display:flex;align-items:center;gap:12px;padding:0 24px;border-radius:14px;color:var(--muted);font-size:28px;white-space:nowrap}
+  .tab.active{background:var(--s2);color:var(--text);box-shadow:inset 0 0 0 2px var(--line)}
+  .tab .ico{width:30px;height:30px}
+  .tabhint{margin-left:auto;font-size:20px;color:var(--faint);white-space:nowrap}
+
+  .main{flex:1;min-height:0;padding:20px;display:flex;flex-direction:column}
+  .page{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px}
+
+  .subrow{height:60px;flex:none;display:flex;align-items:center;gap:12px;min-width:0}
+  .modelabel{font-size:26px;color:var(--muted);flex:none}
+  .seg{display:flex;gap:4px;background:var(--s2);border:2px solid var(--line);border-radius:14px;padding:4px;flex:none}
+  .seg button{height:52px;padding:0 18px;border-radius:10px;color:var(--muted);font-size:24px;white-space:nowrap}
+  .seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .modehint{font-size:20px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .lastkey{margin-left:auto;flex:none;height:42px;padding:0 14px;border-radius:21px;border:1px solid var(--line);background:var(--s2);display:flex;align-items:center;gap:8px;font-size:18px;color:var(--faint);max-width:330px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lastkey b{color:var(--accent);font-weight:500;font-family:var(--mono);font-size:17px}
+
+  /* Keyboard card */
+  .kbcard{
+    flex:1;min-height:0;background:var(--s1);border:2px solid var(--line);border-radius:var(--radius);
+    padding:14px;display:flex;flex-direction:column;gap:8px;position:relative;
+  }
+  .kbrows{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+  .kbrow{flex:1;display:flex;gap:8px;min-height:0}
+  .kblower{flex:2;min-height:0;display:flex;gap:8px}
+  .kbleft{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+  .kbleft .kbrow{flex:1}
+
+  /* Docked virtual TrackPoint nub (spans rows 4–5) */
+  .nub-dock{
+    flex:0 0 calc((100% - 8px) * 2.5 / 15);
+    min-width:0;min-height:0;
+    display:flex;flex-direction:column;align-items:stretch;gap:6px;
+    padding:7px 7px 6px;
+    border-radius:12px;
+    border:2px solid #34404D;
+    background:linear-gradient(180deg,#202832 0%,#171D25 100%);
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.05),inset 0 -3px 0 rgba(0,0,0,.22);
+  }
+  .nub-head{flex:none;display:flex;align-items:center;justify-content:center;gap:5px;font-size:17px;line-height:1;color:var(--faint);white-space:nowrap}
+  .nub-head b{font-weight:500;color:var(--muted)}
+  .nub-head .nub-led{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+  .nub-dock.active .nub-led{background:var(--accent);box-shadow:0 0 8px rgba(108,203,255,.85)}
+  .nub-pad{
+    flex:1;min-height:0;min-width:0;position:relative;
+    display:flex;align-items:center;justify-content:center;
+    border-radius:10px;touch-action:none;user-select:none;-webkit-user-select:none;
+    background:radial-gradient(circle at 50% 46%,rgba(108,203,255,.06),transparent 62%);
+  }
+  .nub-base{
+    width:min(104px,74%);aspect-ratio:1/1;max-height:100%;
+    border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 34% 28%,#33404E 0%,#1A212A 58%,#10151B 100%);
+    border:2px solid #3C4B5C;
+    box-shadow:inset 0 3px 5px rgba(255,255,255,.08),inset 0 -5px 8px rgba(0,0,0,.48),0 2px 5px rgba(0,0,0,.35);
+    position:relative;
+  }
+  .nub-base::before{
+    content:"";position:absolute;inset:9px;border-radius:50%;
+    border:1px dashed rgba(167,179,194,.18);
+  }
+  .nub-cap{
+    width:42%;aspect-ratio:1/1;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#8FE2FF 0%,#4CB8E8 46%,#1E79A6 100%);
+    border:2px solid #C9F0FF;
+    box-shadow:0 0 12px rgba(108,203,255,.36),inset 0 2px 3px rgba(255,255,255,.35);
+    transform:translate(0px,0px);
+    transition:transform 160ms cubic-bezier(.2,1.35,.35,1),box-shadow .12s ease;
+    pointer-events:none;
+  }
+  .nub-dock.active .nub-cap{
+    transition:box-shadow .12s ease;
+    box-shadow:0 0 20px rgba(108,203,255,.8),inset 0 2px 3px rgba(255,255,255,.45);
+  }
+  .nub-btns{flex:none;height:52px;display:flex;gap:6px}
+  .nub-btn{
+    flex:1;min-width:0;border-radius:8px;border:1px solid var(--line);
+    background:var(--s2);color:var(--muted);font-size:20px;line-height:1;
+    display:flex;align-items:center;justify-content:center;
+    touch-action:manipulation;user-select:none;-webkit-user-select:none;
+    transition:transform 90ms cubic-bezier(.2,1.35,.35,1),background .12s,border-color .12s,color .12s;
+  }
+  .nub-btn.pressed{transform:translateY(2px) scale(.94);background:rgba(108,203,255,.20);border-color:var(--ring);color:#fff}
+  body[data-keycap="flat"] .nub-dock{background:#161C24;border-color:#3E4C5C;box-shadow:none}
+  body[data-keycap="flat"] .nub-base{background:#1C222B;border-color:#3E4C5C;box-shadow:none}
+  body[data-keycap="flat"] .nub-cap{background:var(--accent);border-color:var(--ring);box-shadow:none}
+  body[data-keycap="flat"] .nub-dock.active .nub-cap{box-shadow:0 0 0 4px rgba(108,203,255,.22)}
+  body[data-keycap="flat"] .nub-btn.pressed{background:var(--accent);color:var(--on-accent);border-color:var(--ring)}
+
+  .key{
+    --w:1;
+    flex:var(--w);
+    min-width:0;
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:var(--key-radius);
+    border:2px solid #34404D;
+    background:linear-gradient(180deg,#232B36 0%,#1B222C 100%);
+    color:#DCE6F0;
+    font-size:24px;
+    line-height:1;
+    letter-spacing:.01em;
+    white-space:nowrap;
+    overflow:hidden;
+    user-select:none;
+    -webkit-user-select:none;
+    touch-action:manipulation;
+    transform:translateY(0) scale(1);
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.07),inset 0 -3px 0 rgba(0,0,0,.28),0 2px 0 rgba(0,0,0,.28);
+    transition:
+      transform var(--key-dur-up) cubic-bezier(.2,1.35,.35,1),
+      background .12s ease,
+      border-color .12s ease,
+      color .12s ease,
+      box-shadow .12s ease;
+  }
+  .key .label{position:relative;z-index:1;pointer-events:none}
+  .key .sub{
+    position:absolute;right:8px;top:7px;z-index:1;pointer-events:none;
+    font-family:var(--mono);font-size:15px;line-height:1;color:rgba(167,179,194,.52);font-weight:400;
+  }
+  .key.mod{font-size:21px;color:var(--muted);font-weight:500}
+  .key.mod .label{font-size:21px}
+  .key.space{font-size:21px;color:var(--muted);font-weight:500}
+  .key.esc{border-color:rgba(255,196,107,.46);color:#FFD89B;font-weight:600}
+  .key.esc .sub{color:rgba(255,196,107,.55)}
+  .key.accent{border-color:rgba(108,203,255,.55);color:var(--accent);background:linear-gradient(180deg,rgba(108,203,255,.15),rgba(108,203,255,.07));font-weight:600}
+  .key.lang{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft);font-size:21px;font-weight:600}
+  .key.icon-key{padding:0}
+  .key.icon-key .glyph{display:flex;align-items:center;justify-content:center;gap:8px}
+  .key.icon-key svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+  .key.letter{font-size:25px;font-weight:500}
+  .key.shifted .letter-label,.key.uppercase .letter-label{text-transform:uppercase}
+
+  /* Sticky / active modifier state */
+  .key.active{
+    background:linear-gradient(180deg,rgba(108,203,255,.19),rgba(108,203,255,.10));
+    border-color:var(--accent);
+    color:var(--accent);
+    box-shadow:inset 0 0 0 1px rgba(108,203,255,.22),0 0 16px rgba(108,203,255,.10);
+  }
+  .key.active::before{
+    content:"";position:absolute;left:10px;top:10px;width:8px;height:8px;border-radius:50%;
+    background:var(--accent);box-shadow:0 0 9px rgba(108,203,255,.85);z-index:2;
+  }
+  .key.fn-active{background:linear-gradient(180deg,rgba(255,196,107,.22),rgba(255,196,107,.10));border-color:var(--warn);color:var(--warn);box-shadow:inset 0 0 0 1px rgba(255,196,107,.20)}
+  .key.fn-active::before{background:var(--warn);box-shadow:0 0 9px rgba(255,196,107,.85)}
+
+  /* Press feedback: down instantly depresses, release springs back with halo */
+  .key.pressed{
+    transform:translateY(4px) scale(.94);
+    background:linear-gradient(180deg,#183C51 0%,#163547 100%)!important;
+    border-color:var(--ring)!important;
+    color:#FFFFFF!important;
+    box-shadow:inset 0 4px 10px rgba(0,0,0,.38),0 0 0 3px rgba(108,203,255,.18),0 0 18px rgba(108,203,255,.16)!important;
+    transition-duration:var(--key-dur-down);
+    z-index:2;
+  }
+  .key.pressed.mod{color:#EAF6FF!important}
+  .key.repeating.pressed{
+    animation:key-repeat-pulse 180ms ease-in-out infinite alternate;
+  }
+  @keyframes key-repeat-pulse{
+    from{transform:translateY(4px) scale(.94);filter:brightness(1)}
+    to{transform:translateY(4px) scale(.965);filter:brightness(1.16)}
+  }
+  .key.flash::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.25),transparent 70%);
+    animation:key-flash 150ms ease-out forwards;
+  }
+  @keyframes key-flash{
+    from{opacity:.8}
+    to{opacity:0}
+  }
+
+  /* Style B: flat high-contrast keycaps */
+  body[data-keycap="flat"] .key{
+    background:#1C222B;
+    border-color:#3E4C5C;
+    box-shadow:none;
+    color:#F2F6FA;
+    font-weight:600;
+  }
+  body[data-keycap="flat"] .key.mod{color:#B7C4D4;font-weight:500}
+  body[data-keycap="flat"] .key.esc{border-color:rgba(255,196,107,.58);color:var(--warn)}
+  body[data-keycap="flat"] .key.accent{border-color:var(--accent);color:var(--accent);background:rgba(108,203,255,.12)}
+  body[data-keycap="flat"] .key.lang{border-color:var(--accent);color:var(--accent);background:rgba(108,203,255,.10)}
+  body[data-keycap="flat"] .key.active{background:rgba(108,203,255,.16);border-color:var(--accent);color:var(--accent);box-shadow:none}
+  body[data-keycap="flat"] .key.fn-active{background:rgba(255,196,107,.16);border-color:var(--warn);color:var(--warn);box-shadow:none}
+  body[data-keycap="flat"] .key.pressed{
+    transform:translateY(2px) scale(.95);
+    background:var(--accent)!important;
+    border-color:var(--ring)!important;
+    color:var(--on-accent)!important;
+    box-shadow:0 0 0 3px rgba(108,203,255,.22)!important;
+  }
+  body[data-keycap="flat"] .key.pressed .sub{color:rgba(0,36,58,.62)!important}
+  body[data-keycap="flat"] .key.esc.pressed{background:var(--warn)!important;color:#2B1A00!important}
+  body[data-keycap="flat"] .key.accent.pressed,
+  body[data-keycap="flat"] .key.lang.pressed{background:var(--ring)!important;color:var(--accent)!important}
+  body[data-keycap="flat"] .key.active::before{background:var(--accent)}
+  body[data-keycap="flat"] .key.fn-active::before{background:var(--warn)}
+
+  .kbfooter{
+    height:32px;flex:none;display:flex;align-items:center;gap:14px;padding:0 4px;
+    font-size:19px;color:var(--faint);white-space:nowrap;overflow:hidden;
+  }
+  .kbfooter b{color:var(--muted);font-weight:500}
+  .kbfooter .spacer{flex:1}
+  .kbfooter .pill{height:26px;padding:0 9px;border-radius:13px;border:1px solid var(--line);background:var(--s2);display:inline-flex;align-items:center;gap:6px;font-size:16px;color:var(--muted)}
+  .kbfooter .pill .led{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+  .kbfooter .pill.on{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+  .kbfooter .pill.on .led{background:var(--accent);box-shadow:0 0 7px rgba(108,203,255,.7)}
+
+  /* System IME card (existing layout, kept reachable from the mode switch) */
+  .sysgrid{flex:1;min-height:0;display:flex;gap:16px}
+  .sysinput{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .syshead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:22px;color:var(--muted)}
+  .syshead .keycap{font-size:18px;line-height:1.2;padding:2px 8px;border-radius:8px;background:var(--s2);border:2px solid var(--line);color:var(--faint);font-family:var(--mono)}
+  .sysinput input{flex:1;min-height:0;background:var(--s2);border:2px solid var(--line);border-radius:16px;color:var(--text);font:inherit;font-size:28px;padding:20px;outline:none}
+  .sysinput input:focus{border-color:var(--accent-line)}
+  .sysinput input::placeholder{color:var(--faint)}
+  .minipad{flex:0 0 400px;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .minipadarea{
+    flex:1;min-height:0;position:relative;border-radius:16px;border:2px solid var(--line);
+    background-color:var(--s2);
+    background-image:radial-gradient(circle,rgba(167,179,194,.16) 1px,transparent 1px);
+    background-size:24px 24px;overflow:hidden;touch-action:none;
+  }
+  .minicursor{position:absolute;left:50%;top:50%;width:28px;height:28px;border-radius:50%;border:3px solid var(--accent);transform:translate(-50%,-50%);box-shadow:0 0 0 8px rgba(108,203,255,.08);pointer-events:none}
+  .minicursor::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%)}
+  .minipadhint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:90%;text-align:center;font-size:18px;color:var(--faint);line-height:1.4;pointer-events:none}
+
+  .toast{
+    position:absolute;left:50%;bottom:34px;transform:translate(-50%,12px);opacity:0;pointer-events:none;
+    padding:12px 22px;border-radius:999px;background:#0d131b;border:2px solid var(--accent-line);color:var(--text);
+    font-size:22px;box-shadow:0 12px 32px rgba(0,0,0,.45);transition:opacity .14s ease,transform .14s ease;z-index:20;
+    max-width:900px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  .design-notes{width:1280px;max-width:calc(100% - 24px);margin:18px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .note{border:1px solid rgba(255,255,255,.08);border-radius:14px;background:#0d1117;padding:14px 16px}
+  .note h4{margin:0 0 6px;font-size:13px;color:var(--text);font-weight:600}
+  .note p{margin:0;font-size:12px;line-height:1.7;color:var(--faint)}
+  .note code{font-family:var(--mono);font-size:11px;color:var(--muted)}
+  @media (max-width:1320px){
+    body{padding:12px 0 28px}
+    .stage{transform-origin:top center}
+  }
+</style>
+</head>
+<body data-keycap="luma">
+
+<div class="designbar" aria-label="设计稿测试控件">
+  <div class="db-title"><b>自制键盘 v3</b><span>下屏 1280×960 · 可点击原型</span></div>
+  <div class="db-seg" id="styleSwitch" role="group" aria-label="键帽风格">
+    <button data-keycap="luma" class="active">A · Luma 键帽</button>
+    <button data-keycap="flat">B · 高对比扁平</button>
+  </div>
+  <button class="db-toggle on" id="hapticToggle"><span class="led"></span>触感模拟 开</button>
+  <button class="db-toggle" id="soundToggle"><span class="led"></span>按键音模拟 关</button>
+</div>
+
+<div class="stage">
+  <div class="screen" id="screen">
+
+    <header class="topbar">
+      <button class="iconbtn" id="menuBtn" title="本地菜单" aria-label="本地菜单">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+      </button>
+      <div class="titleblock"><h1>串流</h1><span>DESKTOP-2GURODP</span></div>
+      <div class="topright">
+        <button class="status" id="statusChip" title="网络 8ms + 解码 4ms = 12ms">
+          <span class="dot"></span>
+          <span class="statusText"><b>1080p</b> · 60 · <span class="lat">8ms+4ms</span></span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabbar">
+      <button class="tab" data-page="touchpad">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="4"/><path d="M12 3v7"/></svg>触摸板
+      </button>
+      <button class="tab active" data-page="input">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h10"/></svg>输入
+      </button>
+      <button class="tab" data-page="shortcuts">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>快捷键
+      </button>
+      <button class="tab" data-page="details">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 18V9M10 18V5M16 18v-6M22 18H2"/></svg>详情
+      </button>
+      <div class="tabhint">点按切换</div>
+    </nav>
+
+    <main class="main">
+      <section class="page" id="page-input">
+        <div class="subrow">
+          <span class="modelabel">键盘模式</span>
+          <div class="seg" id="kbMode">
+            <button data-kbmode="custom" class="active">自制键盘</button>
+            <button data-kbmode="system">系统输入法</button>
+          </div>
+          <span class="modehint" id="modeHint">Esc · Tab · Caps · Fn(F1–F12) · 无方向键布局</span>
+          <span class="lastkey" id="lastKey">等待按键</span>
+        </div>
+
+        <div class="kbcard" id="customKeyboard">
+          <div class="kbrows" id="kbRows"></div>
+          <div class="kbfooter">
+            <span>Fn 层：<b id="fnState">关闭</b></span>
+            <span>长按退格 / Del 连发</span>
+            <span>右侧小红点控制鼠标 · 中/英 = Ctrl+Space</span>
+            <span class="spacer"></span>
+            <span class="pill on" id="hapticPill"><span class="led"></span>触感 <b id="hapticText">开</b></span>
+            <span class="pill" id="soundPill"><span class="led"></span>按键音 <b id="soundText">关</b></span>
+          </div>
+        </div>
+
+        <div class="kbcard hidden" id="systemKeyboard">
+          <div class="sysgrid">
+            <div class="sysinput">
+              <div class="syshead"><span>本机输入框</span><span class="keycap">Enter 发送</span></div>
+              <input id="imeInput" placeholder="系统输入法只在本机显示，发送后上屏显示候选" autocomplete="off">
+            </div>
+            <div class="minipad">
+              <div class="syshead"><span>迷你触控板</span><span class="mono">1.0×</span></div>
+              <div class="minipadarea" id="miniPad">
+                <div class="minicursor" id="miniCursor"></div>
+                <span class="minipadhint">移动 · 点按左键 · 双指滚动</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast"><span id="toastText"></span></div>
+  </div>
+</div>
+
+<div class="design-notes" aria-label="设计说明">
+  <article class="note">
+    <h4>功能补齐 · 无方向键 5 行布局 + 右下角小红点</h4>
+    <p>新增 <code>Esc</code>、<code>Tab</code>、<code>Caps Lock</code>、<code>Del</code>、<code>Win</code>、<code>Shift</code> / <code>Ctrl</code> / <code>Alt</code>；退格与 Del 长按连发；去掉方向键与右 Shift，右下角嵌入 <strong>2.5 格宽 × 2 行高的虚拟小红点</strong>（nub），不挤压主字母键。</p>
+  </article>
+  <article class="note">
+    <h4>虚拟小红点 · 小位移控制鼠标</h4>
+    <p>在 nub 上按下后以落点为原点，拖动偏移超过 5px 死区即产生鼠标速度（偏移越大越快，约平方曲线，最高约 960px/s）；松手立即停止并回弹；轻点 nub 或按左下按钮 = 左键，右键按钮 = 右键；双指在 nub 上拖动 = 滚轮。真实实现用 <code>Vibrator</code> 约 12ms 短震反馈。</p>
+  </article>
+  <article class="note">
+    <h4>风格可切换 · 保留现有触控尺寸</h4>
+    <p>默认 <strong>A · Luma 键帽</strong>：轻拟物渐变 + 内侧高光/底边，与现有界面一致；可切换 <strong>B · 高对比扁平</strong>：去掉立体阴影、按下反色为青色实心，适合弱光或喜欢更明确反馈的用户；键高约 56dp，单手/拇指可达。</p>
+  </article>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const toastEl = $('#toast');
+  const toastText = $('#toastText');
+  let toastTimer = 0;
+  let hapticOn = true;
+  let soundOn = false;
+  let audioCtx = null;
+
+  let layerFn = false;
+  let shift = false;
+  let caps = false;
+  const sticky = new Set(); // ctrl, alt, win
+  let lastKeyTimer = 0;
+
+  const VK = {
+    ESC: 27, BACKSPACE: 8, TAB: 9, CAPS: 20, ENTER: 13, DEL: 46, SPACE: 32,
+    SHIFT: 16, CTRL: 17, ALT: 18, WIN: 91
+  };
+
+  function say(text, timeout = 1500) {
+    toastText.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), timeout);
+  }
+
+  function setLastKey(combo) {
+    const el = $('#lastKey');
+    el.innerHTML = '已发送 <b>' + escapeHtml(combo) + '</b>';
+    el.style.borderColor = 'var(--accent-line)';
+    el.style.color = 'var(--muted)';
+    clearTimeout(lastKeyTimer);
+    lastKeyTimer = setTimeout(() => {
+      el.innerHTML = '等待按键';
+      el.style.borderColor = '';
+      el.style.color = '';
+    }, 2400);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function hapticPulse() {
+    if (!hapticOn) return;
+    if (navigator.vibrate) {
+      try { navigator.vibrate(12); } catch {}
+    }
+    const pill = $('#hapticPill');
+    if (pill) {
+      pill.style.transform = 'scale(1.12)';
+      pill.style.borderColor = 'var(--accent)';
+      setTimeout(() => { pill.style.transform = ''; pill.style.borderColor = ''; }, 110);
+    }
+  }
+
+  function clickSound() {
+    if (!soundOn) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const t = audioCtx.currentTime;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1180, t);
+      osc.frequency.exponentialRampToValueAtTime(760, t + 0.03);
+      gain.gain.setValueAtTime(0.035, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.04);
+    } catch {}
+  }
+
+  function keyFeedback() {
+    hapticPulse();
+    clickSound();
+  }
+
+  // ---- Key model ----
+  const numbers = [
+    ['1', 49, 'F1'], ['2', 50, 'F2'], ['3', 51, 'F3'], ['4', 52, 'F4'],
+    ['5', 53, 'F5'], ['6', 54, 'F6'], ['7', 55, 'F7'], ['8', 56, 'F8'],
+    ['9', 57, 'F9'], ['0', 48, 'F10'], ['-', 189, 'F11'], ['=', 187, 'F12']
+  ];
+  const rows = [
+    [
+      { id: 'esc', label: 'Esc', w: 1.25, vk: VK.ESC, cls: 'esc', fnLabel: '`', sub: '`' },
+      ...numbers.map(([l, vk, fn]) => ({ id: 'n' + l, label: l, fnLabel: fn, sub: fn, w: 1, vk })),
+      { id: 'back', w: 1.75, vk: VK.BACKSPACE, cls: 'mod icon-key util', repeat: true, aria: '退格 Backspace',
+        icon: '<svg viewBox="0 0 24 24"><path d="M9 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-6-6z"/><path d="M12.5 10l4.5 4M17 10l-4.5 4"/></svg>' }
+    ],
+    [
+      { id: 'tab', label: 'Tab', w: 2, vk: VK.TAB, cls: 'mod' },
+      ...'qwertyuiop'.split('').map((ch, i) => ({ id: 'k' + ch, label: ch, w: 1, vk: [81,87,69,82,84,89,85,73,79,80][i], cls: 'letter' })),
+      { id: 'lbracket', label: '[', w: 1, vk: 219 }, { id: 'rbracket', label: ']', w: 1, vk: 221 }, { id: 'backslash', label: '\\', w: 1, vk: 220 }
+    ],
+    [
+      { id: 'caps', label: 'Caps', w: 1.75, vk: VK.CAPS, cls: 'mod', special: 'caps' },
+      ...'asdfghjkl'.split('').map((ch, i) => ({ id: 'k' + ch, label: ch, w: 1, vk: [65,83,68,70,71,72,74,75,76][i], cls: 'letter' })),
+      { id: 'semicolon', label: ';', w: 1, vk: 186 }, { id: 'quote', label: "'", w: 1, vk: 222 },
+      { id: 'enter', label: 'Enter', w: 2.25, vk: VK.ENTER, cls: 'accent' }
+    ],
+    [
+      { id: 'shiftL', label: 'Shift', w: 1.5, vk: VK.SHIFT, cls: 'mod', special: 'shift' },
+      ...'zxcvbnm'.split('').map((ch, i) => ({ id: 'k' + ch, label: ch, w: 1, vk: [90,88,67,86,66,78,77][i], cls: 'letter' })),
+      { id: 'comma', label: ',', w: 1, vk: 188 }, { id: 'period', label: '.', w: 1, vk: 190 }, { id: 'slash', label: '/', w: 1, vk: 191 },
+      { id: 'del', label: 'Del', w: 1, vk: VK.DEL, cls: 'mod', repeat: true }
+    ],
+    [
+      { id: 'fn', label: 'Fn', w: 1.25, vk: null, cls: 'mod', special: 'fn' },
+      { id: 'ctrlL', label: 'Ctrl', w: 1.5, vk: VK.CTRL, cls: 'mod', special: 'ctrl' },
+      { id: 'altL', label: 'Alt', w: 1.25, vk: VK.ALT, cls: 'mod', special: 'alt' },
+      { id: 'win', label: 'Win', w: 1, vk: VK.WIN, cls: 'mod', special: 'win' },
+      { id: 'space', label: '空格', w: 4, vk: VK.SPACE, cls: 'space' },
+      { id: 'lang', label: '中/英', w: 1.5, vk: null, cls: 'lang', special: 'lang' },
+      { id: 'altR', label: 'Alt', w: 1, vk: VK.ALT, cls: 'mod', special: 'alt' },
+      { id: 'ctrlR', label: 'Ctrl', w: 1, vk: VK.CTRL, cls: 'mod', special: 'ctrl' }
+    ]
+  ];
+
+  const keyEls = new Map();
+  function makeKeyEl(spec) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'key ' + (spec.cls || '');
+    el.style.setProperty('--w', spec.w);
+    el.dataset.id = spec.id;
+    el.dataset.vk = spec.vk ?? '';
+    el.dataset.special = spec.special || '';
+    el.dataset.repeat = spec.repeat ? '1' : '0';
+    el.dataset.baseLabel = spec.label || '';
+    el.dataset.fnLabel = spec.fnLabel || '';
+    el.dataset.sub = spec.sub || '';
+    el.setAttribute('aria-label', spec.aria || spec.label || spec.fnLabel || '按键');
+    renderKey(el);
+    attachKeyHandlers(el, spec);
+    keyEls.set(spec.id, el);
+    return el;
+  }
+
+  function makeRowEl(rowSpecs) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'kbrow';
+    rowSpecs.forEach(spec => rowEl.appendChild(makeKeyEl(spec)));
+    return rowEl;
+  }
+
+  function buildKeyboard() {
+    const container = $('#kbRows');
+    container.innerHTML = '';
+    rows.slice(0, 3).forEach(rowSpecs => container.appendChild(makeRowEl(rowSpecs)));
+    const lower = document.createElement('div');
+    lower.className = 'kblower';
+    const left = document.createElement('div');
+    left.className = 'kbleft';
+    left.appendChild(makeRowEl(rows[3]));
+    left.appendChild(makeRowEl(rows[4]));
+    lower.appendChild(left);
+    const nub = document.createElement('div');
+    nub.className = 'nub-dock';
+    nub.id = 'nubDock';
+    nub.innerHTML = `
+      <div class="nub-head"><span class="nub-led"></span><b>鼠标</b> 小红点</div>
+      <div class="nub-pad" id="nubPad" role="application" aria-label="虚拟小红点：按住拖动移动鼠标，轻点左键">
+        <div class="nub-base"><div class="nub-cap" id="nubCap"></div></div>
+      </div>
+      <div class="nub-btns">
+        <button type="button" class="nub-btn" id="nubLeft" aria-label="鼠标左键">左键</button>
+        <button type="button" class="nub-btn" id="nubRight" aria-label="鼠标右键">右键</button>
+      </div>`;
+    lower.appendChild(nub);
+    container.appendChild(lower);
+    attachNubHandlers();
+    syncVisualState();
+  }
+
+  function attachNubHandlers() {
+    const dock = $('#nubDock');
+    const pad = $('#nubPad');
+    const cap = $('#nubCap');
+    const pointers = new Map();
+    let active = false;
+    let origin = null;
+    let maxOffset = 30;
+    let downAt = 0;
+    let moved = 0;
+    let scrollMode = false;
+    let raf = 0;
+    let lastTs = 0;
+    let simX = 0.5;
+    let simY = 0.5;
+
+    function padRect() { return pad.getBoundingClientRect(); }
+
+    function resetCap() {
+      cap.style.transform = 'translate(0px,0px)';
+      dock.classList.remove('active');
+      active = false;
+      origin = null;
+      scrollMode = false;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+
+    function tick(ts) {
+      if (!active) return;
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      const p = pointers.values().next().value;
+      if (p && !scrollMode) {
+        let dx = p.x - origin.x;
+        let dy = p.y - origin.y;
+        const dist = Math.hypot(dx, dy);
+        moved = Math.max(moved, dist);
+        const dead = 5;
+        if (dist > dead) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const over = Math.min(maxOffset, dist) - dead;
+          const speed = (Math.max(0, over) / Math.max(1, maxOffset - dead));
+          // TrackPoint-like: cursor speed grows with displacement from the press origin.
+          const maxSpeed = 960; // CSS px per second in prototype
+          const v = maxSpeed * Math.pow(speed, 1.35);
+          simX = Math.max(0, Math.min(1, simX + nx * v * dt / 1280));
+          simY = Math.max(0, Math.min(1, simY + ny * v * dt / 960));
+          const clamped = Math.min(maxOffset, dist);
+          cap.style.transform = `translate(${(nx * clamped * 0.34).toFixed(1)}px,${(ny * clamped * 0.34).toFixed(1)}px)`;
+          setMovingHint(nx, ny, v);
+        } else {
+          cap.style.transform = `translate(${(dx * 0.34).toFixed(1)}px,${(dy * 0.34).toFixed(1)}px)`;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    }
+
+    let lastHintAt = 0;
+    function setMovingHint(nx, ny, v) {
+      const now = performance.now();
+      if (now - lastHintAt < 180) return;
+      lastHintAt = now;
+      const arrow = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? '→' : '←') : (ny > 0 ? '↓' : '↑');
+      const el = $('#lastKey');
+      el.style.borderColor = 'var(--accent-line)';
+      el.style.color = 'var(--muted)';
+      el.innerHTML = '鼠标移动 <b>' + arrow + ' ' + Math.round(v) + ' px/s</b>';
+    }
+
+    pad.addEventListener('pointerdown', e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault();
+      pad.setPointerCapture && pad.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, lastY: e.clientY });
+      hapticPulse();
+      if (pointers.size === 1) {
+        const rect = padRect();
+        origin = { x: e.clientX, y: e.clientY };
+        maxOffset = Math.max(18, Math.min(rect.width, rect.height) * 0.30);
+        active = true;
+        scrollMode = false;
+        moved = 0;
+        downAt = performance.now();
+        lastTs = 0;
+        dock.classList.add('active');
+        raf = requestAnimationFrame(tick);
+      } else if (pointers.size >= 2) {
+        scrollMode = true;
+        cap.style.transform = 'translate(0px,0px)';
+      }
+    });
+
+    pad.addEventListener('pointermove', e => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const prevY = p.lastY;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      p.lastY = e.clientY;
+      if (scrollMode && pointers.size >= 2) {
+        const dy = e.clientY - prevY;
+        if (Math.abs(dy) > 0.5) {
+          setLastKey('滚轮 ' + (dy > 0 ? '↓' : '↑'));
+          say('触控板：滚动', 600);
+          e.preventDefault();
+        }
+      }
+    });
+
+    function release(e) {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      if (pointers.size === 0) {
+        const wasClick = !scrollMode && moved < 7 && performance.now() - downAt < 320;
+        const wasScroll = scrollMode;
+        resetCap();
+        if (wasClick) {
+          hapticPulse();
+          setLastKey('鼠标左键');
+          say('触控板：左键点击');
+        } else if (wasScroll) {
+          setLastKey('滚轮');
+        } else if (moved >= 7) {
+          setLastKey('鼠标移动');
+        }
+      } else if (pointers.size === 1) {
+        scrollMode = false;
+      }
+    }
+    pad.addEventListener('pointerup', release);
+    pad.addEventListener('pointercancel', release);
+
+    function bindNubButton(id, label) {
+      const btn = $(id);
+      btn.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        btn.classList.add('pressed');
+        hapticPulse();
+        const el = $('#lastKey');
+        el.style.borderColor = 'var(--accent-line)';
+        el.style.color = 'var(--muted)';
+        el.innerHTML = '鼠标 <b>' + label + '</b>';
+        say('鼠标：' + label);
+      });
+      const up = () => btn.classList.remove('pressed');
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointercancel', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('contextmenu', e => e.preventDefault());
+    }
+    bindNubButton('#nubLeft', '左键');
+    bindNubButton('#nubRight', '右键');
+  }
+
+  function renderKey(el) {
+    const fnOn = el.dataset.id === 'esc' ? layerFn : (el.dataset.id.startsWith('n') && layerFn);
+    const main = fnOn && el.dataset.fnLabel ? el.dataset.fnLabel : (el.dataset.baseLabel || el.dataset.fnLabel || '');
+    const sub = fnOn && el.dataset.fnLabel ? (el.dataset.id === 'esc' ? 'Esc' : el.dataset.baseLabel) : el.dataset.sub;
+    const isIcon = el.dataset.id === 'back';
+    if (isIcon) {
+      const spec = rows.flat().find(s => s.id === 'back');
+      el.innerHTML = '<span class="glyph">' + spec.icon + '</span>';
+      return;
+    }
+    let html = '<span class="label' + (el.classList.contains('letter') ? ' letter-label' : '') + '">' + escapeHtml(main) + '</span>';
+    if (sub) html += '<span class="sub">' + escapeHtml(sub) + '</span>';
+    el.innerHTML = html;
+  }
+
+  function isLetterKey(el) {
+    return el.classList.contains('letter');
+  }
+
+  function sendKey(spec, el, fromRepeat = false) {
+    if (spec.special === 'fn') {
+      layerFn = !layerFn;
+      syncVisualState();
+      say(layerFn ? 'Fn 层：数字行切换为 F1–F12' : 'Fn 层：关闭');
+      return;
+    }
+    if (spec.special === 'caps') {
+      caps = !caps;
+      syncVisualState();
+      say(caps ? 'Caps Lock：开' : 'Caps Lock：关');
+      return;
+    }
+    if (spec.special === 'shift') {
+      shift = !shift;
+      syncVisualState();
+      say(shift ? 'Shift：已按下（下一次按键后自动释放）' : 'Shift：已释放');
+      return;
+    }
+    if (spec.special === 'ctrl' || spec.special === 'alt' || spec.special === 'win') {
+      const id = spec.special;
+      if (sticky.has(id)) sticky.delete(id); else sticky.add(id);
+      syncVisualState();
+      say(labelOf(spec.special) + (sticky.has(id) ? '：已按下' : '：已释放'));
+      return;
+    }
+    if (spec.special === 'lang') {
+      const parts = ['Ctrl', 'Space'];
+      setLastKey(parts.join(' + '));
+      say('已发送 Ctrl + Space（中/英切换）');
+      releaseTransientModifiers();
+      return;
+    }
+    // normal key: collect modifiers, send combo, then release one-shot modifiers
+    const mods = [];
+    if (sticky.has('ctrl')) mods.push('Ctrl');
+    if (sticky.has('alt')) mods.push('Alt');
+    if (sticky.has('win')) mods.push('Win');
+    if (shift) mods.push('Shift');
+    let label = spec.label || spec.fnLabel || '';
+    if (isLetterKey(el) && (shift || caps)) label = label.toUpperCase();
+    if (el.dataset.id === 'esc' && layerFn) label = '`';
+    if (el.dataset.id.startsWith('n') && layerFn) label = el.dataset.fnLabel;
+    const combo = [...mods, label].filter(Boolean).join(' + ');
+    // normal key visual press
+    setLastKey(combo);
+    say('已发送 ' + combo, 1100);
+    if (spec.id === 'back') {
+      // no-op visual; handled by repeat loop
+    }
+    if (!fromRepeat || spec.repeat) {
+      releaseTransientModifiers();
+    }
+  }
+
+  function labelOf(special) {
+    return ({ ctrl: 'Ctrl', alt: 'Alt', win: 'Win' })[special] || special;
+  }
+
+  function releaseTransientModifiers() {
+    let changed = false;
+    if (shift) { shift = false; changed = true; }
+    if (sticky.size) { sticky.clear(); changed = true; }
+    if (changed) syncVisualState();
+  }
+
+  function releaseAllModifiersForSystem() {
+    shift = false;
+    sticky.clear();
+    layerFn = false;
+    caps = false;
+    syncVisualState();
+  }
+
+  function syncVisualState() {
+    const card = $('#customKeyboard');
+    $$('.key').forEach(el => {
+      const id = el.dataset.id;
+      const special = el.dataset.special;
+      let active = false;
+      let fnActive = false;
+      if (special === 'fn') fnActive = layerFn;
+      else if (special === 'caps') active = caps;
+      else if (special === 'shift') active = shift;
+      else if (special === 'ctrl') active = sticky.has('ctrl');
+      else if (special === 'alt') active = sticky.has('alt');
+      else if (special === 'win') active = sticky.has('win');
+      el.classList.toggle('active', active);
+      el.classList.toggle('fn-active', fnActive);
+      if (el.classList.contains('letter')) {
+        el.classList.toggle('uppercase', shift || caps);
+      }
+      renderKey(el);
+    });
+    $('#fnState').textContent = layerFn ? 'F1–F12' : '关闭';
+    $('#fnState').style.color = layerFn ? 'var(--warn)' : 'var(--muted)';
+  }
+
+  function attachKeyHandlers(el, spec) {
+    let repeatTimer = null;
+    let repeatInterval = null;
+    let held = false;
+
+    function start(e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault();
+      held = true;
+      el.classList.add('pressed');
+      if (spec.repeat) el.classList.add('repeating');
+      el.classList.remove('flash');
+      void el.offsetWidth;
+      el.classList.add('flash');
+      keyFeedback();
+      if (spec.repeat) {
+        sendKey(spec, el, false);
+        const initialDelay = 420;
+        repeatTimer = setTimeout(() => {
+          if (!held) return;
+          repeatInterval = setInterval(() => {
+            if (!held) return;
+            keyFeedback();
+            sendKey(spec, el, true);
+            el.classList.remove('flash');
+            void el.offsetWidth;
+            el.classList.add('flash');
+          }, 55);
+        }, initialDelay);
+      }
+      el.setPointerCapture && el.setPointerCapture(e.pointerId);
+    }
+
+    function end(e) {
+      if (!held) return;
+      held = false;
+      el.classList.remove('pressed', 'repeating');
+      clearTimeout(repeatTimer);
+      clearInterval(repeatInterval);
+      repeatTimer = null;
+      repeatInterval = null;
+      if (!spec.repeat) {
+        // send the logical key action on release so pressing/canceling feels natural for tap keys
+        sendKey(spec, el, false);
+      } else {
+        // repeat keys already sent on press
+        setLastKey(spec.label || '退格');
+        say('已发送 ' + (spec.label || '退格'));
+      }
+      el.classList.remove('flash');
+    }
+
+    function cancel() {
+      if (!held) return;
+      held = false;
+      el.classList.remove('pressed', 'repeating', 'flash');
+      clearTimeout(repeatTimer);
+      clearInterval(repeatInterval);
+      repeatTimer = null;
+      repeatInterval = null;
+    }
+
+    el.addEventListener('pointerdown', start);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('pointerleave', e => {
+      // keep hold/repeat even if finger drifts slightly; cancel only if no capture
+      if (!el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) cancel();
+    });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // ---- Mode switch ----
+  function setKbMode(mode) {
+    $$('#kbMode button').forEach(b => b.classList.toggle('active', b.dataset.kbmode === mode));
+    const custom = $('#customKeyboard');
+    const system = $('#systemKeyboard');
+    const hint = $('#modeHint');
+    const last = $('#lastKey');
+    if (mode === 'custom') {
+      custom.classList.remove('hidden');
+      system.classList.add('hidden');
+      hint.textContent = 'Esc · Tab · Caps · Fn(F1–F12) · 无方向键布局';
+      last.classList.remove('hidden');
+      releaseAllModifiersForSystem();
+    } else {
+      releaseAllModifiersForSystem();
+      custom.classList.add('hidden');
+      system.classList.remove('hidden');
+      hint.textContent = '系统输入法在本机显示候选 · 右侧迷你触控板';
+      last.classList.add('hidden');
+      setTimeout(() => { const input = $('#imeInput'); if (input) input.focus(); }, 80);
+    }
+    say(mode === 'custom' ? '自制键盘：主方案' : '系统输入法：备用');
+  }
+
+  // ---- Mode / shell buttons ----
+  $$('#kbMode button').forEach(b => b.addEventListener('click', () => setKbMode(b.dataset.kbmode)));
+  $$('.tab').forEach(tab => tab.addEventListener('click', () => {
+    if (tab.dataset.page === 'input') { say('输入 · 当前原型'); return; }
+    say(tab.textContent.trim() + '页签沿用串流页 v2，此原型聚焦输入页');
+  }));
+  $('#menuBtn').addEventListener('click', () => say('本地菜单（设计稿外，沿用串流页 v2）'));
+  $('#statusChip').addEventListener('click', () => say('网络 8ms + 解码 4ms = 12ms'));
+
+  // ---- Design toolbar ----
+  $$('#styleSwitch button').forEach(btn => btn.addEventListener('click', () => {
+    document.body.dataset.keycap = btn.dataset.keycap;
+    $$('#styleSwitch button').forEach(b => b.classList.toggle('active', b === btn));
+    say('键帽风格：' + btn.textContent.trim());
+  }));
+  $('#hapticToggle').addEventListener('click', () => {
+    hapticOn = !hapticOn;
+    const btn = $('#hapticToggle');
+    btn.classList.toggle('on', hapticOn);
+    btn.innerHTML = '<span class="led"></span>触感模拟 ' + (hapticOn ? '开' : '关');
+    const pill = $('#hapticPill');
+    pill.classList.toggle('on', hapticOn);
+    $('#hapticText').textContent = hapticOn ? '开' : '关';
+    say(hapticOn ? '触感反馈：开（按键按下时触发一次短震）' : '触感反馈：关');
+  });
+  $('#soundToggle').addEventListener('click', () => {
+    soundOn = !soundOn;
+    const btn = $('#soundToggle');
+    btn.classList.toggle('on', soundOn);
+    btn.innerHTML = '<span class="led"></span>按键音模拟 ' + (soundOn ? '开' : '关');
+    const pill = $('#soundPill');
+    pill.classList.toggle('on', soundOn);
+    $('#soundText').textContent = soundOn ? '开' : '关';
+    say(soundOn ? '按键音：开' : '按键音：关');
+  });
+
+  // ---- System IME mock ----
+  const imeInput = $('#imeInput');
+  imeInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const text = imeInput.value.trim();
+      say(text ? '已发送文本：' + text : '已发送 Enter');
+      imeInput.value = '';
+    }
+  });
+  const miniPad = $('#miniPad');
+  const miniCursor = $('#miniCursor');
+  let dragging = false;
+  function moveCursor(e) {
+    const rect = miniPad.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    miniCursor.style.left = x + 'px';
+    miniCursor.style.top = y + 'px';
+  }
+  miniPad.addEventListener('pointerdown', e => {
+    dragging = true;
+    miniPad.setPointerCapture && miniPad.setPointerCapture(e.pointerId);
+    moveCursor(e);
+    say('迷你触控板：左键');
+  });
+  miniPad.addEventListener('pointermove', e => { if (dragging) moveCursor(e); });
+  miniPad.addEventListener('pointerup', () => { dragging = false; });
+  miniPad.addEventListener('pointercancel', () => { dragging = false; });
+
+  // init
+  buildKeyboard();
+})();
+</script>
+</body>
+</html>
