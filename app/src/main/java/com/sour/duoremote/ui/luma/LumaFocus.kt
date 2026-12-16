@@ -4,6 +4,9 @@ package com.sour.duoremote.ui.luma
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -15,15 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sour.duoremote.ui.components.duoFocusRing
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.input.GamepadStyle
 import com.sour.duoremote.ui.theme.LocalDuoColors
@@ -84,47 +85,7 @@ fun Modifier.lumaFocusRing(
     cornerRadius: Dp,
     focused: Boolean,
     outer: Boolean = false,
-): Modifier {
-    val colors = LocalDuoColors.current
-    return drawWithContent {
-        drawContent()
-        if (!focused) return@drawWithContent
-        val topLeft: Offset
-        val ringSize: Size
-        val radius: CornerRadius
-        if (outer) {
-            // Wrap the control from the outside and grow the radius with it, so the ring keeps
-            // the control's corner shape. Used where there is room around the control (e.g. the
-            // device filters); dense lists keep the inset ring to avoid clipping neighbours.
-            val outset = 2.dp.toPx()
-            topLeft = Offset(-outset, -outset)
-            ringSize = Size(size.width + outset * 2, size.height + outset * 2)
-            radius = CornerRadius(cornerRadius.toPx() + outset)
-        } else {
-            val inset = 2.dp.toPx()
-            topLeft = Offset(inset, inset)
-            ringSize = Size(
-                width = (size.width - inset * 2).coerceAtLeast(0f),
-                height = (size.height - inset * 2).coerceAtLeast(0f),
-            )
-            radius = CornerRadius(cornerRadius.toPx())
-        }
-        drawRoundRect(
-            color = colors.bg,
-            topLeft = topLeft,
-            size = ringSize,
-            cornerRadius = radius,
-            style = Stroke(5.dp.toPx()),
-        )
-        drawRoundRect(
-            color = colors.focusRing,
-            topLeft = topLeft,
-            size = ringSize,
-            cornerRadius = radius,
-            style = Stroke(LumaMetrics.FocusStroke.toPx()),
-        )
-    }
-}
+): Modifier = duoFocusRing(focused = focused, radius = cornerRadius, outer = outer)
 
 /** Single focus/click surface for touch and controller. */
 @Composable
@@ -142,6 +103,12 @@ fun LumaFocusable(
 ) {
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.985f else 1f,
+        animationSpec = tween(90),
+        label = "luma-press-scale",
+    )
     val selfFocus = focusRequester ?: remember { FocusRequester() }
     val memory = LocalDuoFocusMemory.current
 
@@ -194,7 +161,11 @@ fun LumaFocusable(
                 enabled = enabled,
                 onClick = { activate() },
             )
-            .lumaFocusRing(cornerRadius, focused && enabled, outer = outerRing),
+            .lumaFocusRing(cornerRadius, focused && enabled, outer = outerRing)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
     ) {
         content(focused && enabled)
     }

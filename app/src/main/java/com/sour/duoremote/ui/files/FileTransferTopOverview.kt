@@ -55,6 +55,7 @@ import com.sour.duoremote.session.TransferHistoryItem
 import com.sour.duoremote.session.TransferHistoryStatus
 import com.sour.duoremote.session.TransferTask
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.lumaPageEnter
 import com.sour.duoremote.ui.luma.LumaShapes
 
 private data class TopCopy(
@@ -144,21 +145,24 @@ fun FileTransferTopOverview(
             art = Icons.Outlined.Upload,
         )
     }
+    val accentColor = LumaColors.Accent
+    val stageColor = LumaColors.Bg
+    val textColor = LumaColors.Text
     CompositionLocalProvider(
         LocalTextStyle provides TextStyle(
-            color = LumaColors.Text,
+            color = textColor,
             fontSize = 10.sp,
         ),
     ) {
     Box(
         modifier
             .fillMaxSize()
-            .background(Color(0xFF05070A)),
+            .background(stageColor),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(LumaColors.Accent.copy(alpha = 0.13f), Color.Transparent),
+                    colors = listOf(accentColor.copy(alpha = 0.13f), Color.Transparent),
                     center = Offset(size.width * 0.83f, size.height * 0.5f),
                     radius = size.minDimension * 0.55f,
                 ),
@@ -212,7 +216,7 @@ fun FileTransferTopOverview(
                     .padding(top = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).lumaPageEnter(screen)) {
                     Text(
                         copy.eyebrow,
                         fontSize = 10.sp,
@@ -356,10 +360,11 @@ fun FileTransferTopOverview(
                 Box(
                     Modifier
                         .size(130.dp)
+                        .lumaPageEnter(screen)
                         .clip(RoundedCornerShape(17.dp))
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(Color(0xFF1A222C), Color(0xFF12171D)),
+                                colors = listOf(LumaColors.Surface2, LumaColors.Surface1),
                                 start = Offset(0f, 0f),
                                 end = Offset(500f, 500f),
                             ),

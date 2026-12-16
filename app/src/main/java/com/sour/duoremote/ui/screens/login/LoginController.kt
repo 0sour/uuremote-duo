@@ -13,11 +13,35 @@ import kotlinx.coroutines.launch
 
 enum class LoginMode { QR, SMS }
 
-enum class LoginFocusTarget { REFRESH, SMS_TOGGLE, PHONE, CODE, SEND, LOGIN }
+enum class LoginField { PHONE, CODE }
+
+enum class LoginNav { UP, DOWN, LEFT, RIGHT }
+
+/** All focus stops on the bottom login pane, including every keypad key. */
+sealed interface LoginFocusTarget {
+    data object Refresh : LoginFocusTarget
+    data object SmsToggle : LoginFocusTarget
+    data object Phone : LoginFocusTarget
+    data object Code : LoginFocusTarget
+    data object Send : LoginFocusTarget
+    data object Login : LoginFocusTarget
+    data class Keypad(val index: Int) : LoginFocusTarget
+}
+
+/** 3x4 in-app numeric keypad labels; index 9 clears, index 11 is backspace. */
+val LoginKeypadLabels: List<String> = listOf(
+    "1", "2", "3",
+    "4", "5", "6",
+    "7", "8", "9",
+    "清空", "0", "⌫",
+)
 
 /**
- * Activity-scoped login state shared by the top QR pane and the bottom controls.
+ * Activity-scoped login state shared by the top read-only pane and the bottom controls.
  * Owns the polling/cooldown jobs so both screens see the same state.
+ *
+ * SMS login has no system text fields: [activeField] decides where keypad presses land,
+ * and [focusTarget] drives the manual focus ring so the gamepad can reach every key.
  */
 class LoginController(
     private val api: UuApiClient,
@@ -26,11 +50,13 @@ class LoginController(
 ) {
     var mode by mutableStateOf(LoginMode.QR)
         private set
-    var focusIndex by mutableStateOf(0)
+    var focusTarget by mutableStateOf<LoginFocusTarget>(LoginFocusTarget.Refresh)
         private set
-    var editing by mutableStateOf(false)
-    var editToken by mutableStateOf(0)
+    var activeField by mutableStateOf(LoginField.PHONE)
         private set
+    var sentNotice by mutableStateOf(false)
+        private set
+
     var qr by mutableStateOf<UuApiClient.QrLogin?>(null)
     var qrLoading by mutableStateOf(false)
     var qrError by mutableStateOf<String?>(null)
@@ -52,29 +78,22 @@ class LoginController(
     private var cooldownJob: Job? = null
     private var completed = false
 
-    val focusTargets: List<LoginFocusTarget>
-        get() = when (mode) {
-            LoginMode.QR -> listOf(LoginFocusTarget.REFRESH, LoginFocusTarget.SMS_TOGGLE)
-            LoginMode.SMS -> listOf(
-                LoginFocusTarget.PHONE,
-                LoginFocusTarget.CODE,
-                LoginFocusTarget.SEND,
-                LoginFocusTarget.LOGIN,
-                LoginFocusTarget.SMS_TOGGLE,
-            )
-        }
+    val focusedTarget: LoginFocusTarget
+        get() = focusTarget
 
-    val focusedTarget: LoginFocusTarget?
-        get() = focusTargets.getOrNull(focusIndex)
-
-    fun isFocused(target: LoginFocusTarget): Boolean = focusedTarget == target
+    fun isFocused(target: LoginFocusTarget): Boolean = focusTarget == target
 
     fun switchMode(next: LoginMode) {
         if (mode == next) return
         mode = next
-        focusIndex = 0
-        editing = false
         smsError = null
+        sentNotice = false
+        if (next == LoginMode.SMS) {
+            focusTarget = LoginFocusTarget.Phone
+            activeField = LoginField.PHONE
+        } else {
+            focusTarget = LoginFocusTarget.Refresh
+        }
     }
 
     fun toggleMode() {
@@ -82,49 +101,180 @@ class LoginController(
     }
 
     fun focusOn(target: LoginFocusTarget) {
-        val index = focusTargets.indexOf(target)
-        if (index >= 0) focusIndex = index
-    }
+        focusTarget = target
+        when (target) {
+            LoginFocusTarget.Phone -> {
+                activeField = LoginField.PHONE
+                sentNotice = false
+                smsError = null
+            }
 
-    fun moveFocus(delta: Int) {
-        if (editing || focusTargets.isEmpty()) return
-        focusIndex = (focusIndex + delta).coerceIn(0, focusTargets.lastIndex)
-    }
+            LoginFocusTarget.Code -> {
+                activeField = LoginField.CODE
+                sentNotice = false
+                smsError = null
+            }
 
-    /** A button: activate the selected control, or leave the current text field. */
-    fun activateFocused(): Boolean {
-        if (editing) {
-            editing = false
-            return true
+            else -> Unit
         }
-        return when (focusedTarget) {
-            LoginFocusTarget.REFRESH -> {
-                refreshQr()
-                true
+    }
+
+    /**
+     * D-pad navigation graph. The right 3x4 keypad is fully connected to the form:
+     * Right enters the keypad, Left leaves it, and Up/Down/Left/Right move inside the grid.
+     */
+    fun moveFocus(direction: LoginNav) {
+        if (mode == LoginMode.QR) {
+            focusTarget = when (direction) {
+                LoginNav.UP, LoginNav.LEFT -> LoginFocusTarget.Refresh
+                LoginNav.DOWN, LoginNav.RIGHT -> LoginFocusTarget.SmsToggle
+            }
+            return
+        }
+        val current = focusTarget
+        if (current is LoginFocusTarget.Keypad) {
+            val index = current.index
+            val row = index / 3
+            val col = index % 3
+            when (direction) {
+                LoginNav.UP -> if (row > 0) focusTarget = LoginFocusTarget.Keypad(index - 3)
+                LoginNav.DOWN -> if (row < 3) focusTarget = LoginFocusTarget.Keypad(index + 3)
+                LoginNav.RIGHT -> if (col < 2) focusTarget = LoginFocusTarget.Keypad(index + 1)
+                LoginNav.LEFT -> {
+                    if (col > 0) {
+                        focusTarget = LoginFocusTarget.Keypad(index - 1)
+                    } else {
+                        focusTarget = when (row) {
+                            0 -> LoginFocusTarget.Phone
+                            1 -> LoginFocusTarget.Send
+                            2 -> LoginFocusTarget.Login
+                            else -> LoginFocusTarget.SmsToggle
+                        }
+                        if (focusTarget == LoginFocusTarget.Phone) activeField = LoginField.PHONE
+                    }
+                }
+            }
+            return
+        }
+        val next: LoginFocusTarget = when (current) {
+            LoginFocusTarget.Phone -> when (direction) {
+                LoginNav.DOWN -> LoginFocusTarget.Code
+                LoginNav.RIGHT -> LoginFocusTarget.Keypad(0)
+                else -> current
             }
 
-            LoginFocusTarget.SMS_TOGGLE -> {
-                toggleMode()
-                true
+            LoginFocusTarget.Code -> when (direction) {
+                LoginNav.UP -> LoginFocusTarget.Phone
+                LoginNav.DOWN -> LoginFocusTarget.Login
+                LoginNav.RIGHT -> LoginFocusTarget.Send
+                else -> current
             }
 
-            LoginFocusTarget.PHONE, LoginFocusTarget.CODE -> {
-                editing = true
-                editToken += 1
-                true
+            LoginFocusTarget.Send -> when (direction) {
+                LoginNav.UP -> LoginFocusTarget.Phone
+                LoginNav.DOWN -> LoginFocusTarget.Login
+                LoginNav.LEFT -> LoginFocusTarget.Code
+                LoginNav.RIGHT -> LoginFocusTarget.Keypad(3)
             }
 
-            LoginFocusTarget.SEND -> {
-                sendSmsCode()
-                true
+            LoginFocusTarget.Login -> when (direction) {
+                LoginNav.UP -> LoginFocusTarget.Code
+                LoginNav.DOWN -> LoginFocusTarget.SmsToggle
+                LoginNav.RIGHT -> LoginFocusTarget.Keypad(6)
+                else -> current
             }
 
-            LoginFocusTarget.LOGIN -> {
-                loginSms()
-                true
+            LoginFocusTarget.SmsToggle -> when (direction) {
+                LoginNav.UP -> LoginFocusTarget.Login
+                LoginNav.RIGHT -> LoginFocusTarget.Keypad(9)
+                else -> current
             }
 
-            null -> false
+            else -> current
+        }
+        focusTarget = next
+        when (next) {
+            LoginFocusTarget.Phone -> {
+                activeField = LoginField.PHONE
+                sentNotice = false
+                smsError = null
+            }
+
+            LoginFocusTarget.Code -> {
+                activeField = LoginField.CODE
+                sentNotice = false
+                smsError = null
+            }
+
+            else -> Unit
+        }
+    }
+
+    fun activateFocused(): Boolean = when (val target = focusTarget) {
+        LoginFocusTarget.Refresh -> {
+            refreshQr()
+            true
+        }
+
+        LoginFocusTarget.SmsToggle -> {
+            toggleMode()
+            true
+        }
+
+        LoginFocusTarget.Phone -> {
+            focusOn(LoginFocusTarget.Phone)
+            true
+        }
+
+        LoginFocusTarget.Code -> {
+            focusOn(LoginFocusTarget.Code)
+            true
+        }
+
+        LoginFocusTarget.Send -> {
+            sendSmsCode()
+            true
+        }
+
+        LoginFocusTarget.Login -> {
+            loginSms()
+            true
+        }
+
+        is LoginFocusTarget.Keypad -> {
+            pressKeypad(target.index)
+            true
+        }
+    }
+
+    /** Applies a keypad press to the active field; never touches the system IME. */
+    fun pressKeypad(index: Int) {
+        if (mode != LoginMode.SMS) return
+        smsError = null
+        sentNotice = false
+        val target = activeField
+        when (index) {
+            in 0..8 -> appendDigit((index + 1).toString(), target)
+            9 -> {
+                if (target == LoginField.PHONE) mobile = "" else smsCode = ""
+            }
+
+            10 -> appendDigit("0", target)
+            11 -> {
+                if (target == LoginField.PHONE) {
+                    mobile = mobile.dropLast(1)
+                } else {
+                    smsCode = smsCode.dropLast(1)
+                }
+            }
+        }
+    }
+
+    private fun appendDigit(digit: String, target: LoginField) {
+        if (target == LoginField.PHONE) {
+            if (mobile.length < 15) mobile += digit
+        } else if (smsCode.length < 6) {
+            smsCode += digit
         }
     }
 
@@ -211,11 +361,14 @@ class LoginController(
             return
         }
         smsError = null
+        sentNotice = false
         smsSending = true
         scope.launch {
             try {
                 api.sendSmsCode(countryCode, digits)
                 startCooldown()
+                activeField = LoginField.CODE
+                sentNotice = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -234,6 +387,7 @@ class LoginController(
             return
         }
         smsError = null
+        sentNotice = false
         smsLogging = true
         scope.launch {
             try {
@@ -263,7 +417,6 @@ class LoginController(
     private fun completeLogin() {
         if (completed) return
         completed = true
-        editing = false
         pollJob?.cancel()
         timerJob?.cancel()
         cooldownJob?.cancel()

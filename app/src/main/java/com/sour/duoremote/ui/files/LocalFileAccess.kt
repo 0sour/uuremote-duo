@@ -138,16 +138,6 @@ object LocalFileAccess {
         )
     }
 
-    fun openInput(context: Context, entry: LocalEntry): InputStream? {
-        if (entry.isDirectory) return null
-        return runCatching { File(entry.path).inputStream() }.getOrNull()
-    }
-
-    fun sizeOf(context: Context, entry: LocalEntry): Long {
-        if (entry.size >= 0L) return entry.size
-        return runCatching { File(entry.path).length() }.getOrDefault(-1L)
-    }
-
     /**
      * Recursively collects a local folder for upload. Relative paths use `/` so they can be
      * turned into remote paths without ambiguity. Returns null when unreadable or too large.

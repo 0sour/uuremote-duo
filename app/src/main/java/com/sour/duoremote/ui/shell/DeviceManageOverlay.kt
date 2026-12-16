@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.sour.duoremote.ui.shell
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,8 +33,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -48,13 +56,16 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sour.duoremote.ui.components.duoFocusRing
 import com.sour.duoremote.ui.devices.DeviceManageAction
 import com.sour.duoremote.ui.devices.DeviceManageUiState
 import com.sour.duoremote.ui.home.DemoDevice
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
 import com.sour.duoremote.ui.luma.LumaShapes
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.luma.lumaPageEnter
 import kotlinx.coroutines.delay
 
 /**
@@ -77,7 +88,9 @@ fun DeviceManageOverlay(
     val action = ui.action
     DuoOverlay(onDismiss = { if (action == null) onDismiss() else onCancelAction() }) {
         Column(
-            Modifier.onPreviewKeyEvent { event ->
+            Modifier
+                .lumaPageEnter(ui.action)
+                .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.ButtonB, Key.Back -> {
@@ -107,6 +120,7 @@ fun DeviceManageOverlay(
                 )
 
                 DeviceManageAction.REBOOT,
+                DeviceManageAction.SHUTDOWN,
                 DeviceManageAction.REMOVE,
                 -> ConfirmPanel(
                     device = device,
@@ -150,12 +164,13 @@ private fun ManageActionList(
         ManageActionItem(
             title = "文件传输",
             detail = when {
+                !online -> "设备离线，无法传输文件"
                 !filesAllowed -> "仅观看模式下不可用"
                 filesAvailable -> "在这台设备上收发文件"
                 else -> "将自动连接该设备并打开文件传输"
             },
             icon = Icons.Outlined.Folder,
-            enabled = filesAllowed && !ui.busy,
+            enabled = online && filesAllowed && !ui.busy,
         ) { onFiles() },
         ManageActionItem(
             title = "重启",
@@ -166,11 +181,11 @@ private fun ManageActionList(
         ) { onBeginAction(DeviceManageAction.REBOOT) },
         ManageActionItem(
             title = "关机",
-            detail = "串流中通过「串流设置 → 主机 → 关机」操作",
+            detail = if (online) "发送关机请求；未保存的工作可能丢失" else "设备离线，无法关机",
             icon = Icons.Outlined.PowerSettingsNew,
-            enabled = false,
-            tag = "串流内",
-        ) {},
+            enabled = online && !ui.busy,
+            danger = true,
+        ) { onBeginAction(DeviceManageAction.SHUTDOWN) },
         ManageActionItem(
             title = "删除设备",
             detail = if (online) "在线设备需先在设备上退出登录" else "解除与当前账号的绑定",
@@ -181,7 +196,7 @@ private fun ManageActionList(
     )
     val requesters = remember(device.id) { List(actions.size) { FocusRequester() } }
     // Disabled rows are not focus targets; link the ring between the enabled ones so
-    // Down skips "文件传输（需先连接）" and "关机（串流内）" instead of getting stuck.
+    // Down skips "文件传输（离线不可用）" and "删除设备（在线不可用）" instead of getting stuck.
     val enabled = actions.indices.filter { actions[it].enabled }
     val initial = enabled.firstOrNull() ?: 0
     RequestFocusOnAppear(requesters[initial])
@@ -212,13 +227,29 @@ private fun ManageActionList(
             downFocus = if (item.enabled) requesters[downIndex] else null,
         )
     }
-    if (ui.error != null) {
-        Spacer(Modifier.height(6.dp))
-        Text(ui.error.orEmpty(), style = LumaType.micro, color = LumaColors.Error)
+    AnimatedVisibility(
+        visible = ui.error != null,
+        enter = fadeIn(tween(LumaMotion.ValueIn)),
+        exit = fadeOut(tween(LumaMotion.ValueOut)),
+    ) {
+        Text(
+            ui.error.orEmpty(),
+            style = LumaType.micro,
+            color = LumaColors.Error,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
-    if (ui.notice != null) {
-        Spacer(Modifier.height(6.dp))
-        Text(ui.notice.orEmpty(), style = LumaType.micro, color = LumaColors.Accent)
+    AnimatedVisibility(
+        visible = ui.notice != null,
+        enter = fadeIn(tween(LumaMotion.ValueIn)),
+        exit = fadeOut(tween(LumaMotion.ValueOut)),
+    ) {
+        Text(
+            ui.notice.orEmpty(),
+            style = LumaType.micro,
+            color = LumaColors.Accent,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
     Spacer(Modifier.height(6.dp))
     Text("B 关闭", style = LumaType.micro, color = LumaColors.Tertiary)
@@ -307,6 +338,7 @@ private fun RenamePanel(
     val fieldFocus = remember { FocusRequester() }
     val cancelFocus = remember { FocusRequester() }
     val saveFocus = remember { FocusRequester() }
+    var fieldFocused by remember { androidx.compose.runtime.mutableStateOf(false) }
     val valid = ui.draftName.trim().isNotEmpty() && ui.draftName.length <= 40
 
     RequestFocusOnAppear(fieldFocus, keyboard = keyboard)
@@ -316,6 +348,7 @@ private fun RenamePanel(
     Spacer(Modifier.height(2.dp))
     Text(device.name, style = LumaType.micro, color = LumaColors.Tertiary)
     Spacer(Modifier.height(8.dp))
+    Box(Modifier.fillMaxWidth().duoFocusRing(fieldFocused, 10.dp, outer = true)) {
     OutlinedTextField(
         value = ui.draftName,
         onValueChange = ui::updateDraftName,
@@ -329,8 +362,10 @@ private fun RenamePanel(
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(fieldFocus)
+            .onFocusChanged { fieldFocused = it.isFocused }
             .focusProperties { down = cancelFocus },
     )
+    }
     if (ui.error != null) {
         Spacer(Modifier.height(6.dp))
         Text(ui.error.orEmpty(), style = LumaType.micro, color = LumaColors.Error)
@@ -370,8 +405,13 @@ private fun ConfirmPanel(
     RequestFocusOnAppear(cancelFocus)
 
     val remove = action == DeviceManageAction.REMOVE
+    val shutdown = action == DeviceManageAction.SHUTDOWN
     Text(
-        if (remove) "删除设备？" else "重启电脑？",
+        when {
+            remove -> "删除设备？"
+            shutdown -> "关闭电脑？"
+            else -> "重启电脑？"
+        },
         style = LumaType.titleM,
         color = LumaColors.Text,
     )
@@ -385,6 +425,8 @@ private fun ConfirmPanel(
             } else {
                 "将解除该设备与当前账号的绑定。设备离线时才可删除。"
             }
+        } else if (shutdown) {
+            "将向这台在线设备发送关机请求。未保存的工作可能丢失。"
         } else {
             "将向这台在线设备发送重启请求。未保存的工作可能丢失。"
         },
@@ -406,7 +448,11 @@ private fun ConfirmPanel(
             modifier = Modifier.weight(1f),
         )
         DuoTextButton(
-            if (remove) "确认删除" else "确认重启",
+            when {
+                remove -> "确认删除"
+                shutdown -> "确认关机"
+                else -> "确认重启"
+            },
             onClick = onConfirm,
             enabled = !ui.busy,
             danger = true,

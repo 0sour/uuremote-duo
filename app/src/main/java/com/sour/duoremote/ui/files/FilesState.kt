@@ -3,15 +3,10 @@ package com.sour.duoremote.ui.files
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.sour.duoremote.protocol.file.FileEntry
 import com.sour.duoremote.session.FileTransferState
-
-enum class FilesTab(val label: String) {
-    BROWSE("浏览"),
-    QUEUE("队列"),
-}
 
 /** New file-transfer flow pages, matching the v2 prototype. */
 enum class FilesScreenPage {
@@ -45,58 +40,22 @@ data class PendingTransfer(
     val items: List<TransferPick>,
 )
 
-/** Directional focus zones; every action is reachable with the D-pad and confirm. */
-enum class FilesRegion {
-    RAIL,
-    TABS,
-    PATH,
-    LIST,
-    ACTIONS,
-}
-
 /**
- * Focusable destinations in the left rail, top to bottom. Tabs live above the list.
- * Drives are fixed buttons and never mirror the current folder path; going up is B/back.
- */
-sealed interface FilesRailItem {
-    data class Drive(val path: String) : FilesRailItem
-    data object Local : FilesRailItem
-    data object Path : FilesRailItem
-}
-
-fun filesRailItems(drives: List<String>): List<FilesRailItem> = buildList {
-    drives.forEach { add(FilesRailItem.Drive(it)) }
-    add(FilesRailItem.Local)
-    add(FilesRailItem.Path)
-}
-
-/**
- * Activity-scoped focus/tab state for the file page. The remote listing and transfer progress
- * live in [com.sour.duoremote.session.FileTransferState]; only presentation state lives here so
- * the bottom Presentation can be rebuilt without losing the selected row.
+ * Activity-scoped presentation state for the file page. The remote listing and transfer
+ * progress live in [com.sour.duoremote.session.FileTransferState]; only navigation, draft and
+ * selection state lives here so the bottom Presentation can be rebuilt without losing them.
  */
 class FilesUiState {
-    var tab by mutableStateOf(FilesTab.BROWSE)
     var index by mutableStateOf(0)
-    var region by mutableStateOf(FilesRegion.LIST)
-    var railIndex by mutableStateOf(0)
-    /** 0 = browse tab, 1 = queue tab, 2 = refresh; only used while [region] is TABS. */
-    var tabCursor by mutableStateOf(0)
-    /** Index into the right-hand action list while [region] is ACTIONS. */
-    var actionIndex by mutableStateOf(0)
-    var queueIndex by mutableStateOf(0)
     var error by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
     var pathEditorOpen by mutableStateOf(false)
     var pathDraft by mutableStateOf(TextFieldValue(""))
-    var marked by mutableStateOf<Map<String, FileEntry>>(emptyMap())
-        private set
     private var pendingBackParent by mutableStateOf<String?>(null)
     private var pendingBackChild by mutableStateOf<String?>(null)
     var restoreFocusIndex by mutableStateOf<Int?>(null)
         private set
 
-    // ---- new transfer flow ----
     var screen by mutableStateOf(FilesScreenPage.HOME)
     var queueTab by mutableStateOf(FilesQueueTab.QUEUE)
     var historyFilter by mutableStateOf(FilesHistoryFilter.ALL)
@@ -113,37 +72,12 @@ class FilesUiState {
     val localPicks: List<TransferPick>
         get() = localSelected.values.toList()
 
-    val markedEntries: List<FileEntry>
-        get() = marked.values.filterNot { it.isDirectory }.sortedBy { it.name.lowercase() }
-
-    fun isMarked(entry: FileEntry): Boolean = entry.fullPath in marked
-
-    fun toggleMarked(entry: FileEntry) {
-        if (entry.isDirectory) return
-        marked = if (entry.fullPath in marked) marked - entry.fullPath else marked + (entry.fullPath to entry)
-    }
-
-    fun clearMarked() {
-        marked = emptyMap()
-    }
-
     fun clearRemoteSelection() {
         remoteSelected = emptyMap()
     }
 
     fun clearLocalSelection() {
         localSelected = emptyMap()
-    }
-
-    fun clearTransferFlow() {
-        screen = FilesScreenPage.HOME
-        queueTab = FilesQueueTab.QUEUE
-        historyFilter = FilesHistoryFilter.ALL
-        remoteSelected = emptyMap()
-        localSelected = emptyMap()
-        pendingTransfer = null
-        clearHistoryConfirm = false
-        restoreFocusIndex = null
     }
 
     fun toggleRemotePick(entry: FileEntry, basePath: String) {
@@ -211,21 +145,21 @@ class FilesUiState {
     }
 
     fun reset() {
-        tab = FilesTab.BROWSE
         index = 0
-        region = FilesRegion.LIST
-        railIndex = 0
-        tabCursor = 0
-        actionIndex = 0
-        queueIndex = 0
         error = null
         notice = null
         pathEditorOpen = false
         pathDraft = TextFieldValue("")
-        marked = emptyMap()
         pendingBackParent = null
         pendingBackChild = null
-        clearTransferFlow()
+        screen = FilesScreenPage.HOME
+        queueTab = FilesQueueTab.QUEUE
+        historyFilter = FilesHistoryFilter.ALL
+        remoteSelected = emptyMap()
+        localSelected = emptyMap()
+        pendingTransfer = null
+        clearHistoryConfirm = false
+        restoreFocusIndex = null
     }
 
     fun rememberBackSelection(parentPath: String, childName: String) {
@@ -257,68 +191,9 @@ class FilesUiState {
         if (index >= 0) this.index = index
     }
 
-    fun moveTab(delta: Int) {
-        val values = FilesTab.entries
-        tab = values[(tab.ordinal + delta + values.size) % values.size]
-    }
-
     fun clamp(count: Int) {
         index = index.coerceIn(0, maxOf(0, count - 1))
     }
-
-    /** Keeps the rail cursor valid when the drive list changes. */
-    fun clampRail(drives: List<String>) {
-        railIndex = railIndex.coerceIn(0, filesRailItems(drives).lastIndex)
-    }
-
-    fun moveRail(delta: Int, drives: List<String>) {
-        val count = filesRailItems(drives).size
-        railIndex = (railIndex + delta + count) % count
-    }
-
-    fun clampQueue(count: Int) {
-        queueIndex = queueIndex.coerceIn(0, maxOf(0, count - 1))
-    }
-
-    /** Three tab-row targets: browse, queue, refresh. */
-    fun moveTabCursor(delta: Int) {
-        tabCursor = (tabCursor + delta + 3) % 3
-    }
-
-    fun clampAction(count: Int) {
-        actionIndex = actionIndex.coerceIn(0, maxOf(0, count - 1))
-    }
-
-    fun moveAction(delta: Int, count: Int) {
-        if (count <= 0) {
-            actionIndex = 0
-            return
-        }
-        actionIndex = (actionIndex + delta + count) % count
-    }
-}
-
-/** Right-hand detail actions, triggered by their shortcut keys or touch. */
-enum class FilesDetailAction {
-    OPEN,
-    DOWNLOAD,
-    MARK,
-    UPLOAD,
-}
-
-fun filesDetailActions(selected: FileEntry?): List<FilesDetailAction> = when {
-    selected == null -> listOf(FilesDetailAction.UPLOAD)
-    selected.isDirectory -> listOf(
-        FilesDetailAction.OPEN,
-        FilesDetailAction.DOWNLOAD,
-        FilesDetailAction.UPLOAD,
-    )
-
-    else -> listOf(
-        FilesDetailAction.DOWNLOAD,
-        FilesDetailAction.MARK,
-        FilesDetailAction.UPLOAD,
-    )
 }
 
 /** Last path component, used to restore the folder cursor when returning to its parent. */

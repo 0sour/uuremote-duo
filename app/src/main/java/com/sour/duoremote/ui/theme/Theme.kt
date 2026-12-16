@@ -22,7 +22,10 @@ import com.sour.duoremote.ui.input.GamepadStyle
 import com.sour.duoremote.ui.luma.DuoFocusMemory
 import com.sour.duoremote.ui.luma.DuoKeys
 import com.sour.duoremote.ui.luma.LocalDuoFocusMemory
+import com.sour.duoremote.ui.luma.DarkLumaPalette
+import com.sour.duoremote.ui.luma.LightLumaPalette
 import com.sour.duoremote.ui.luma.LocalDuoKeys
+import com.sour.duoremote.ui.luma.LocalLumaColors
 
 /**
  * Visual tokens mirrored from docs/ui/tokens.md.
@@ -74,25 +77,26 @@ val DarkDuoColors = DuoColors(
 )
 
 val LightDuoColors = DuoColors(
-    bg = Color(0xFFE9EBF0),
-    surface1 = Color(0xFFF7F8FA),
-    surface2 = Color(0xFFFFFFFF),
-    surface3 = Color(0xFFDFE3EA),
-    surfaceInset = Color(0xFFD8DDE5),
-    outline = Color(0xFFC9D0DA),
-    outlineStrong = Color(0xFFAEB8C6),
-    accent = Color(0xFF0B7FB5),
+    // Soft paper-grey light palette: keep surfaces below pure white so large cards do not glare.
+    bg = Color(0xFFE1E4EA),
+    surface1 = Color(0xFFECEFF3),
+    surface2 = Color(0xFFF3F4F6),
+    surface3 = Color(0xFFD9DEE6),
+    surfaceInset = Color(0xFFD2D8E1),
+    outline = Color(0xFFBDC5D0),
+    outlineStrong = Color(0xFFA4AEBB),
+    accent = Color(0xFF0A6E9C),
     onAccent = Color(0xFFFFFFFF),
-    accentSoft = Color(0x1F0B7FB5),
-    online = Color(0xFF0E8A5A),
-    warning = Color(0xFFA86500),
-    error = Color(0xFFC0362C),
-    textPrimary = Color(0xFF141A21),
-    textSecondary = Color(0xFF4B5665),
-    textTertiary = Color(0xFF7C8797),
-    focusRing = Color(0xFF0B0D10),
-    focusGap = Color(0xFFF7F8FA),
-    scrim = Color(0xCCE9EBF0),
+    accentSoft = Color(0x1F0A6E9C),
+    online = Color(0xFF0B7A50),
+    warning = Color(0xFF955700),
+    error = Color(0xFFB33128),
+    textPrimary = Color(0xFF1A2027),
+    textSecondary = Color(0xFF46515F),
+    textTertiary = Color(0xFF6C7786),
+    focusRing = Color(0xFF1A2027),
+    focusGap = Color(0xFFECEFF3),
+    scrim = Color(0x990B0D10),
 )
 
 val LocalDuoColors = staticCompositionLocalOf { DarkDuoColors }
@@ -195,6 +199,7 @@ fun DuoRemoteTheme(
         else -> true
     }
     val base = if (dark) DarkDuoColors else LightDuoColors
+    val lumaPalette = if (dark) DarkLumaPalette else LightLumaPalette
     val colors = if (focusRingStyle == "cyan") {
         base.copy(
             focusRing = Color(0xFF35E0FF),
@@ -209,6 +214,7 @@ fun DuoRemoteTheme(
     val focusMemory = remember { DuoFocusMemory() }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalDuoColors provides colors,
+        LocalLumaColors provides lumaPalette,
         LocalDuoFeedback provides DuoFeedback(hapticFeedback, soundFeedback),
         LocalDuoKeys provides DuoKeys.labels(gamepadStyle),
         LocalDuoFocusMemory provides focusMemory,

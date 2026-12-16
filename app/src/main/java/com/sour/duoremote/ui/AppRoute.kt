@@ -12,7 +12,4 @@ sealed interface AppRoute {
     data object Settings : AppRoute
     data object Account : AppRoute
     data object Files : AppRoute
-
-    /** Account-level device management: rename, reboot, or unbind. */
-    data object Devices : AppRoute
 }

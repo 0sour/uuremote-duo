@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.webrtc.VideoTrack
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,21 +15,21 @@ enum class ToolTab(val label: String) {
     DETAILS("详情"),
 }
 
-enum class InputSubTab(val label: String) {
-    KEYBOARD("键盘"),
-    SHORTCUTS("快捷键"),
-}
-
 enum class KbMode(val label: String) {
     CUSTOM("自制键盘"),
     SYSTEM("系统输入法"),
 }
 
 /** Which input the top screen accepts while the bottom screen is the toolkit. */
-enum class ScreenInputMode(val label: String) {
-    OFF("关闭"),
-    TOUCH("触屏"),
-    TOUCHPAD("触摸板"),
+enum class ScreenInputMode(val storage: String, val label: String) {
+    OFF("off", "关闭"),
+    TOUCH("touch", "触屏"),
+    TOUCHPAD("touchpad", "触摸板");
+
+    companion object {
+        fun fromStorage(value: String?): ScreenInputMode =
+            entries.firstOrNull { it.storage == value } ?: OFF
+    }
 }
 
 data class StreamEvent(
@@ -45,11 +44,9 @@ data class StreamEvent(
  */
 class StreamingUiState {
     var tab by mutableStateOf(ToolTab.TOUCHPAD)
-    var inputSubTab by mutableStateOf(InputSubTab.KEYBOARD)
     var kbMode by mutableStateOf(KbMode.CUSTOM)
     var screenInput by mutableStateOf(ScreenInputMode.OFF)
     var localMenu by mutableStateOf(false)
-    var localMenuIndex by mutableStateOf(0)
     /** In-stream settings drawer from the v2 design; independent of the global settings page. */
     var streamSettingsOpen by mutableStateOf(false)
     var streamSettingsCategory by mutableStateOf<String?>(null)
@@ -73,12 +70,6 @@ class StreamingUiState {
 
     val events = mutableStateListOf<StreamEvent>()
 
-    /** 0 = tabs, 1 = page sub-row (mode chips / subtabs), 2 = body row. */
-    var toolkitFocusRow by mutableStateOf(0)
-    var toolkitFocusIndex by mutableStateOf(0)
-    var toolkitSubIndex by mutableStateOf(0)
-    var toolkitBodyIndex by mutableStateOf(0)
-
     /**
      * Keeps the touchpad's notion of the remote cursor in sync with direct touches on the video.
      * Without this a later touchpad click would first jump the cursor back to its stale position.
@@ -90,155 +81,22 @@ class StreamingUiState {
 
     fun selectTab(next: ToolTab) {
         tab = next
-        toolkitFocusIndex = next.ordinal
-        toolkitFocusRow = 0
-        toolkitSubIndex = 0
-        toolkitBodyIndex = 0
         clearKeyboardState()
-    }
-
-    fun moveTab(delta: Int) {
-        val values = ToolTab.entries
-        selectTab(values[(tab.ordinal + delta + values.size) % values.size])
-    }
-
-    fun selectInputSubTab(next: InputSubTab) {
-        inputSubTab = next
-        toolkitSubIndex = next.ordinal
-        toolkitBodyIndex = 0
-        if (next == InputSubTab.SHORTCUTS) kbMode = KbMode.CUSTOM
-    }
-
-    fun moveInputSubTab(delta: Int) {
-        val values = InputSubTab.entries
-        selectInputSubTab(values[(inputSubTab.ordinal + delta + values.size) % values.size])
     }
 
     fun selectKbMode(next: KbMode) {
         kbMode = next
-        toolkitBodyIndex = next.ordinal
         clearKeyboardState()
     }
 
     fun selectScreenInput(next: ScreenInputMode) {
         screenInput = next
-        toolkitSubIndex = next.ordinal
     }
 
     fun clearKeyboardState() {
         modifiers = emptySet()
         fnLayer = false
         capsLock = false
-    }
-
-    fun subItemCount(nextTab: ToolTab = tab): Int = when (nextTab) {
-        ToolTab.TOUCHPAD -> ScreenInputMode.entries.size
-        ToolTab.INPUT -> InputSubTab.entries.size
-        ToolTab.SHORTCUTS -> 0
-        ToolTab.DETAILS -> 0
-    }
-
-    fun bodyItemCount(
-        nextTab: ToolTab = tab,
-        subTab: InputSubTab = inputSubTab,
-    ): Int = when (nextTab) {
-        ToolTab.TOUCHPAD -> 5
-        ToolTab.INPUT -> when (subTab) {
-            InputSubTab.KEYBOARD -> KbMode.entries.size
-            InputSubTab.SHORTCUTS -> ToolkitShortcuts.size
-        }
-
-        ToolTab.SHORTCUTS -> ToolkitShortcuts.size
-        ToolTab.DETAILS -> 0
-    }
-
-    fun moveToolkitFocus(delta: Int) {
-        when (toolkitFocusRow) {
-            0 -> {
-                val values = ToolTab.entries
-                tab = values[(tab.ordinal + delta + values.size) % values.size]
-                toolkitFocusIndex = tab.ordinal
-                toolkitSubIndex = 0
-                toolkitBodyIndex = 0
-                clearKeyboardState()
-            }
-
-            1 -> {
-                val count = subItemCount()
-                if (count > 0) toolkitSubIndex = (toolkitSubIndex + delta + count) % count
-            }
-
-            else -> {
-                val count = bodyItemCount()
-                if (count > 0) toolkitBodyIndex = (toolkitBodyIndex + delta + count) % count
-            }
-        }
-    }
-
-    /** Returns true when the vertical move was consumed. */
-    fun moveToolkitRow(down: Boolean): Boolean {
-        if (down) {
-            return when (toolkitFocusRow) {
-                0 -> when {
-                    subItemCount() > 0 -> {
-                        toolkitFocusRow = 1
-                        toolkitSubIndex = when (tab) {
-                            ToolTab.TOUCHPAD -> screenInput.ordinal
-                            ToolTab.INPUT -> inputSubTab.ordinal
-                            ToolTab.SHORTCUTS, ToolTab.DETAILS -> 0
-                        }
-                        true
-                    }
-
-                    bodyItemCount() > 0 -> {
-                        toolkitFocusRow = 2
-                        toolkitBodyIndex = initialBodyIndex()
-                        true
-                    }
-
-                    else -> false
-                }
-
-                1 -> if (bodyItemCount() > 0) {
-                    toolkitFocusRow = 2
-                    toolkitBodyIndex = initialBodyIndex()
-                    true
-                } else {
-                    false
-                }
-
-                else -> false
-            }
-        }
-        return when (toolkitFocusRow) {
-            2 -> {
-                if (subItemCount() > 0) {
-                    toolkitFocusRow = 1
-                    toolkitSubIndex = when (tab) {
-                        ToolTab.TOUCHPAD -> screenInput.ordinal
-                        ToolTab.INPUT -> inputSubTab.ordinal
-                        ToolTab.SHORTCUTS, ToolTab.DETAILS -> 0
-                    }
-                } else {
-                    toolkitFocusRow = 0
-                    toolkitFocusIndex = tab.ordinal
-                }
-                true
-            }
-
-            1 -> {
-                toolkitFocusRow = 0
-                toolkitFocusIndex = tab.ordinal
-                true
-            }
-
-            else -> false
-        }
-    }
-
-    private fun initialBodyIndex(): Int = when {
-        tab == ToolTab.INPUT && inputSubTab == InputSubTab.KEYBOARD -> kbMode.ordinal
-        else -> 0
     }
 
     /** Records a real session event shown on the details page (max 20). */
@@ -251,15 +109,8 @@ class StreamingUiState {
 
     fun resetForNewSession() {
         tab = ToolTab.TOUCHPAD
-        inputSubTab = InputSubTab.KEYBOARD
         kbMode = KbMode.CUSTOM
-        screenInput = ScreenInputMode.OFF
-        toolkitFocusRow = 0
-        toolkitFocusIndex = 0
-        toolkitSubIndex = 0
-        toolkitBodyIndex = 0
         localMenu = false
-        localMenuIndex = 0
         streamSettingsOpen = false
         streamSettingsCategory = null
         superScreenOpen = false
@@ -275,10 +126,3 @@ class StreamingUiState {
         events.clear()
     }
 }
-
-data class StreamUiModel(
-    val track: VideoTrack,
-    val title: String,
-    val status: String?,
-    val stats: com.sour.duoremote.session.StreamStats,
-)

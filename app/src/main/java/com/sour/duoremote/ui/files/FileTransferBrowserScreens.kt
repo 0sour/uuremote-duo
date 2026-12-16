@@ -139,8 +139,9 @@ internal fun RemoteBrowserPage(
     LaunchedEffect(remoteState.path, remoteState.entries, remoteState.loading) {
         filesUi.applyPendingBackSelection(remoteState.path, remoteState.entries, remoteState.loading)
     }
+    val navBack: () -> Unit = { if (parent != null) onUp() else onBack() }
     Column(Modifier.fillMaxSize().background(LumaColors.Bg)) {
-        FlowTopBar(title = title, sub = "$deviceName · 已连接", onBack = onBack) {
+        FlowTopBar(title = title, sub = "$deviceName · 已连接", onBack = navBack) {
             if (downloadMode) {
                 FlowStepPills(
                     firstActive = true,
@@ -531,7 +532,7 @@ private fun RemoteListContent(
         if (target != null && target in page.entries.indices) {
             focusedPath = page.path
             delay(55)
-            runCatching { listState.scrollToItem(target) }
+            runCatching { listState.animateScrollToItem(target) }
             runCatching { rowFocus.getOrNull(target)?.requestFocus() }
         } else if (page.entries.isEmpty() && !page.loading) {
             delay(55)
@@ -790,11 +791,14 @@ internal fun LocalBrowserPage(
         localState.permissionPrompt -> "需要所有文件访问权限"
         else -> "$volumeLabel · 已授权所有文件访问"
     }
+    val navBack: () -> Unit = {
+        if (localState.stack.size > 1 && !localState.permissionPrompt) onUp() else onBack()
+    }
     Column(Modifier.fillMaxSize().background(LumaColors.Bg)) {
         FlowTopBar(
             title = if (uploadMode) "从本地上传" else "从远程下载",
             sub = sub,
-            onBack = onBack,
+            onBack = navBack,
         ) {
             if (uploadMode) {
                 FlowStepPills(
@@ -957,7 +961,7 @@ internal fun LocalBrowserPage(
                             LumaFocusable(
                                 onClick = onRequestPermission,
                                 modifier = Modifier.height(25.dp),
-                                cornerRadius = 4.dp,
+                                cornerRadius = 5.5.dp,
                                 focusRequester = permissionFocus,
                             ) {
                                 Box(
@@ -1230,7 +1234,7 @@ private fun LocalListContent(
         if (target != null && target in page.entries.indices) {
             focusedPath = page.path
             delay(55)
-            runCatching { listState.scrollToItem(target) }
+            runCatching { listState.animateScrollToItem(target) }
             runCatching { rowFocus.getOrNull(target)?.requestFocus() }
         } else if (page.entries.isEmpty() && !page.loading) {
             delay(55)

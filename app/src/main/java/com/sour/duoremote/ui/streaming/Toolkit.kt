@@ -1,8 +1,14 @@
 package com.sour.duoremote.ui.streaming
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +52,7 @@ import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +74,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -78,12 +86,12 @@ import androidx.compose.ui.unit.sp
 import com.sour.duoremote.BuildConfig
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
-import com.sour.duoremote.session.OpsTrace
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaTabTransition
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoMonoStyle
 import kotlinx.coroutines.delay
@@ -132,6 +140,12 @@ fun StreamToolkit(
             delay(1600)
             if (toastId == id) toastText = null
         }
+    }
+
+    LaunchedEffect(session.hostNotice?.id) {
+        val notice = session.hostNotice ?: return@LaunchedEffect
+        ui.logEvent(notice.text, ok = !notice.warning)
+        if (notice.warning) say(notice.text)
     }
 
     fun askConfirm(
@@ -220,6 +234,7 @@ fun StreamToolkit(
                             showScreenInput = showScreenInput,
                             onScreenInput = {
                                 ui.selectScreenInput(it)
+                                onUpdateSettings(settings.copy(screenInput = it.storage))
                                 ui.logEvent("上屏输入：${it.label}")
                                 say("上屏输入：${it.label}")
                             },
@@ -253,6 +268,7 @@ fun StreamToolkit(
                             deviceName = title,
                             streamChip = streamChip,
                             viewOnly = settings.viewOnly,
+                            diagnostics = settings.diagnostics,
                         )
                     }
                 }
@@ -288,6 +304,7 @@ fun StreamToolkit(
             LocalMenuDrawer(
                 deviceName = title,
                 connected = status != null,
+                hostNotice = session.hostNotice?.text,
                 onClose = { ui.localMenu = false },
                 onSettings = ::openSettings,
                 onFiles = {
@@ -322,6 +339,7 @@ fun StreamToolkit(
         ) {
             ScreenPanel(
                 settings = settings,
+                member = member,
                 session = session,
                 onUpdateSettings = onUpdateSettings,
                 onClose = { ui.screenPanelOpen = false },
@@ -335,6 +353,7 @@ fun StreamToolkit(
         ) {
             SuperScreenPanel(
                 settings = settings,
+                member = member,
                 session = session,
                 onUpdateSettings = onUpdateSettings,
                 onClose = { ui.superScreenOpen = false },
@@ -385,6 +404,8 @@ fun StreamToolkit(
                         videoScale = "fit",
                         audio = true,
                         vibration = true,
+                        gamepadPassthrough = true,
+                        gamepadEmulation = "off",
                         gamepadStyle = com.sour.duoremote.ui.input.GamepadStyle.XBOX,
                         gamepadDeadzone = 0.16f,
                         clipboardSync = false,
@@ -397,6 +418,15 @@ fun StreamToolkit(
                         superScreenResolution = "follow",
                         superScreenScale = 100,
                         screenOrientation = "auto",
+                        screenInput = "off",
+                        osdEnabled = true,
+                        osdPosition = "top_start",
+                        osdOpacity = 100,
+                        autoReconnect = true,
+                        hapticFeedback = true,
+                        diagnostics = true,
+                        invertLeftY = false,
+                        invertRightY = false,
                     )
                     settingsState.reset()
                     ui.muted = false
@@ -449,6 +479,7 @@ fun ToolkitToolbar(
     onMenu: () -> Unit,
     onOpenDetails: () -> Unit,
 ) {
+    val outlineColor = LumaColors.Outline
     Row(
         Modifier
             .fillMaxWidth()
@@ -456,7 +487,7 @@ fun ToolkitToolbar(
             .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    LumaColors.Outline,
+                    outlineColor,
                     Offset(0f, size.height - 1f),
                     Offset(size.width, size.height - 1f),
                     1.dp.toPx(),
@@ -495,8 +526,17 @@ fun ToolkitToolbar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        val resolution = streamChip.substringBefore(" · ")
-        val rest = streamChip.removePrefix(resolution)
+        val resolution = if (stats.width > 0 && stats.height > 0) {
+            "${stats.width}×${stats.height}"
+        } else {
+            streamChip.substringBefore(" · ")
+        }
+        val fpsText = if (stats.width > 0) {
+            String.format(Locale.US, "%.0f FPS", stats.fps)
+        } else {
+            val configured = streamChip.substringAfter(" · ", "60")
+            if (configured.endsWith("FPS")) configured else "$configured FPS"
+        }
         val chipText = buildAnnotatedString {
             append(resolution)
             addStyle(
@@ -504,10 +544,16 @@ fun ToolkitToolbar(
                 0,
                 resolution.length,
             )
-            append(rest)
+            append(" · ")
+            append(fpsText)
             append(" · ")
             append(latencyChip(stats))
         }
+        val statusDot by animateColorAsState(
+            targetValue = if (status != null) LumaColors.Success else LumaColors.Warning,
+            animationSpec = tween(LumaMotion.Select),
+            label = "toolbar-status-dot",
+        )
         Row(
             Modifier
                 .height(30.dp)
@@ -522,16 +568,127 @@ fun ToolkitToolbar(
             Box(
                 Modifier
                     .size(5.dp)
-                    .background(
-                        if (status != null) LumaColors.Success else LumaColors.Warning,
-                        CircleShape,
-                    ),
+                    .background(statusDot, CircleShape),
             )
             Text(
                 chipText,
                 style = DuoMonoStyle.copy(fontSize = 11.sp, lineHeight = 14.sp),
                 color = LumaColors.Secondary,
                 maxLines = 1,
+            )
+        }
+        val battery = rememberLocalBatteryInfo()
+        val batteryTint by animateColorAsState(
+            targetValue = when {
+                battery.charging -> LumaColors.Accent
+                battery.percent <= 15 -> LumaColors.Error
+                battery.percent <= 30 -> LumaColors.Warning
+                else -> LumaColors.Success
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "battery-tint",
+        )
+        Row(
+            Modifier
+                .height(30.dp)
+                .clip(RoundedCornerShape(50))
+                .background(LumaColors.Surface2)
+                .border(1.dp, LumaColors.Outline, RoundedCornerShape(50))
+                .padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            BatteryGlyph(
+                percent = battery.percent,
+                charging = battery.charging,
+                tint = batteryTint,
+                modifier = Modifier.size(width = 20.dp, height = 11.dp),
+            )
+            Text(
+                if (battery.charging) "充电 ${battery.percent}%" else "${battery.percent}%",
+                style = DuoMonoStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                color = LumaColors.Secondary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private data class LocalBatteryInfo(
+    val percent: Int = 0,
+    val charging: Boolean = false,
+)
+
+@Composable
+private fun rememberLocalBatteryInfo(): LocalBatteryInfo {
+    val context = LocalContext.current
+    fun parse(intent: Intent?): LocalBatteryInfo {
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val percent = if (level >= 0 && scale > 0) {
+            (level * 100 / scale).coerceIn(0, 100)
+        } else {
+            0
+        }
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        return LocalBatteryInfo(percent = percent, charging = charging)
+    }
+    var battery by remember { mutableStateOf(LocalBatteryInfo()) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                battery = parse(intent)
+            }
+        }
+        val sticky = runCatching {
+            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        if (sticky != null) battery = parse(sticky)
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return battery
+}
+
+@Composable
+private fun BatteryGlyph(
+    percent: Int,
+    charging: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val stroke = 1.3.dp.toPx()
+        val capW = 2.dp.toPx()
+        val bodyW = (size.width - capW).coerceAtLeast(0f)
+        val bodyH = size.height
+        val radius = CornerRadius(2.6.dp.toPx())
+        drawRoundRect(
+            color = tint.copy(alpha = if (charging) 0.95f else 0.62f),
+            topLeft = Offset.Zero,
+            size = Size(bodyW, bodyH),
+            cornerRadius = radius,
+            style = Stroke(stroke),
+        )
+        val capH = bodyH * 0.42f
+        drawRoundRect(
+            color = tint.copy(alpha = if (charging) 0.95f else 0.62f),
+            topLeft = Offset(bodyW + 0.4.dp.toPx(), (bodyH - capH) / 2f),
+            size = Size(capW, capH),
+            cornerRadius = CornerRadius(1.dp.toPx()),
+        )
+        val pad = stroke + 1.1.dp.toPx()
+        val fillWidth = (bodyW - pad * 2).coerceAtLeast(0f) *
+            (percent.coerceIn(0, 100) / 100f)
+        if (fillWidth > 0.1f) {
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(pad, pad),
+                size = Size(fillWidth, (bodyH - pad * 2).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(1.4.dp.toPx()),
             )
         }
     }
@@ -542,6 +699,7 @@ fun ToolkitTabs(
     tab: ToolTab,
     onTab: (ToolTab) -> Unit,
 ) {
+    val outlineColor = LumaColors.Outline
     Row(
         Modifier
             .fillMaxWidth()
@@ -549,7 +707,7 @@ fun ToolkitTabs(
             .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    LumaColors.Outline,
+                    outlineColor,
                     Offset(0f, size.height - 1f),
                     Offset(size.width, size.height - 1f),
                     1.dp.toPx(),
@@ -561,37 +719,43 @@ fun ToolkitTabs(
     ) {
         ToolTab.entries.forEach { item ->
             val selected = item == tab
+            val tabBg by animateColorAsState(
+                targetValue = if (selected) LumaColors.Surface2 else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tab-bg",
+            )
+            val tabBorder by animateColorAsState(
+                targetValue = if (selected) LumaColors.Outline else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tab-border",
+            )
+            val tabIconTint by animateColorAsState(
+                targetValue = if (selected) LumaColors.Text else LumaColors.Tertiary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tab-icon",
+            )
+            val tabText by animateColorAsState(
+                targetValue = if (selected) LumaColors.Text else LumaColors.Secondary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "tab-text",
+            )
             Row(
                 Modifier
                     .height(34.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(if (selected) LumaColors.Surface2 else Color.Transparent)
-                    .border(
-                        1.dp,
-                        if (selected) LumaColors.Outline else Color.Transparent,
-                        RoundedCornerShape(7.dp),
-                    )
-                    .clickable { onTab(item) }
+                    .background(tabBg)
+                    .border(1.dp, tabBorder, RoundedCornerShape(7.dp))
+                    .clickable(onClick = feedbackAction { onTab(item) })
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                when (item) {
-                    ToolTab.TOUCHPAD -> TouchpadTabGlyph(
-                        tint = if (selected) LumaColors.Text else LumaColors.Tertiary,
-                    )
-
-                    ToolTab.DETAILS -> DetailsTabGlyph(
-                        tint = if (selected) LumaColors.Text else LumaColors.Tertiary,
-                    )
-
-                    else -> Icon(
-                        tabIcon(item),
-                        contentDescription = null,
-                        tint = if (selected) LumaColors.Text else LumaColors.Tertiary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                Icon(
+                    tabIcon(item),
+                    contentDescription = null,
+                    tint = tabIconTint,
+                    modifier = Modifier.size(15.dp),
+                )
                 Text(
                     item.label,
                     style = LumaType.bodyM.copy(
@@ -599,7 +763,7 @@ fun ToolkitTabs(
                         lineHeight = 18.sp,
                         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                     ),
-                    color = if (selected) LumaColors.Text else LumaColors.Secondary,
+                    color = tabText,
                     maxLines = 1,
                 )
             }
@@ -622,33 +786,6 @@ private fun tabIcon(tab: ToolTab): ImageVector = when (tab) {
 }
 
 @Composable
-private fun TouchpadTabGlyph(tint: Color) {
-    Canvas(Modifier.size(15.dp)) {
-        val s = size.minDimension / 24f
-        drawRoundRect(
-            tint,
-            Offset(6 * s, 3 * s),
-            Size(12 * s, 18 * s),
-            CornerRadius(4 * s),
-            style = Stroke(1.8f * s),
-        )
-        drawLine(tint, Offset(12 * s, 3 * s), Offset(12 * s, 10 * s), 1.8f * s, StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun DetailsTabGlyph(tint: Color) {
-    Canvas(Modifier.size(15.dp)) {
-        val s = size.minDimension / 24f
-        val stroke = 1.8f * s
-        drawLine(tint, Offset(4 * s, 18 * s), Offset(4 * s, 9 * s), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(10 * s, 18 * s), Offset(10 * s, 5 * s), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(16 * s, 18 * s), Offset(16 * s, 12 * s), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(22 * s, 18 * s), Offset(2 * s, 18 * s), stroke, StrokeCap.Round)
-    }
-}
-
-@Composable
 private fun TouchpadPanel(
     ui: StreamingUiState,
     settings: DuoSettings,
@@ -657,6 +794,8 @@ private fun TouchpadPanel(
     onScreenInput: (ScreenInputMode) -> Unit,
     onOpenKeyboard: () -> Unit,
 ) {
+    val dotColor = LumaColors.Secondary.copy(alpha = 0.14f)
+    val accentColor = LumaColors.Accent
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PageGap)) {
         if (showScreenInput) {
             ScreenModeBar(ui.screenInput, onScreenInput)
@@ -700,7 +839,7 @@ private fun TouchpadPanel(
                     .drawBehind {
                         val step = 16.dp.toPx()
                         val radius = 1.dp.toPx()
-                        val dot = LumaColors.Secondary.copy(alpha = 0.14f)
+                        val dot = dotColor
                         var y = 8.dp.toPx()
                         while (y < size.height) {
                             var x = 8.dp.toPx()
@@ -725,7 +864,6 @@ private fun TouchpadPanel(
                             }
                             ui.cursorX = (ui.cursorX + dx / size.width * sensitivity).coerceIn(0f, 1f)
                             ui.cursorY = (ui.cursorY + dy / size.height * sensitivity).coerceIn(0f, 1f)
-                            OpsTrace.count("tp_move")
                             session.mouseAbsolute(ui.cursorX, ui.cursorY)
                         }
                         awaitEachGesture {
@@ -824,14 +962,14 @@ private fun TouchpadPanel(
                     ) {
                         Canvas(Modifier.fillMaxSize()) {
                             val c = center
-                            drawCircle(LumaColors.Accent.copy(alpha = 0.08f), 13.dp.toPx(), c)
+                            drawCircle(accentColor.copy(alpha = 0.08f), 13.dp.toPx(), c)
                             drawCircle(
-                                LumaColors.Accent,
+                                accentColor,
                                 8.dp.toPx(),
                                 c,
                                 style = Stroke(1.5.dp.toPx()),
                             )
-                            drawCircle(LumaColors.Accent, 3.dp.toPx(), c)
+                            drawCircle(accentColor, 3.dp.toPx(), c)
                         }
                     }
                 }

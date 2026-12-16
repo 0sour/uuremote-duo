@@ -1,5 +1,8 @@
 # DuoRemote UI 设计稿
 
+
+> **历史参考说明（2026-12-16）**：本目录的 HTML 原型保留为设计过程稿；早期 `duo-control-center.html` / `single-control-center.html` 等旧控制中心页面已被应用内 v2 串流左侧栏与串流设置抽屉取代，应用不再提供独立控制中心路由。当前实现以应用代码与 `docs/feature-matrix.md` 为准。
+
 > 这是 UI 开发前的设计稿，供修改和评审。所有页面是纯 HTML/CSS/JS，无外部依赖。
 > 行为规格见 `spec.md`，实施计划见 `../implementation-plan.md`。
 

@@ -61,7 +61,7 @@ class UuApiClient(
         val name: String,
         val online: Boolean,
         val os: String,
-        val lastSeen: String?,
+        val version: String = "",
         val raw: JsonObject,
         val shared: Boolean = false,
     )
@@ -161,35 +161,7 @@ class UuApiClient(
     suspend fun getDevices(): List<Device> {
         val data = request("GET", "/api/v1/device/list", null)
             ?: throw UuApiException(0, 0, "设备列表为空")
-        val ownDeviceId = secure.deviceId()
-        val seen = mutableSetOf<String>()
-        val result = mutableListOf<Device>()
-        for ((key, shared) in listOf("my_binded_devices" to false, "others_shared_devices" to true)) {
-            data.getAsJsonArray(key)?.forEach { element ->
-                if (!element.isJsonObject) return@forEach
-                val item = element.asJsonObject
-                val id = item.stringOrNull("device_id") ?: return@forEach
-                if (id == ownDeviceId || !seen.add(id)) return@forEach
-                val status = item.stringOrNull("status")
-                    ?: item.get("online")?.takeIf { !it.isJsonNull }?.asBoolean?.toString()
-                result += Device(
-                    id = id,
-                    name = item.stringOrNull("alias")
-                        ?: item.stringOrNull("device_name")
-                        ?: item.stringOrNull("name")
-                        ?: "我的电脑",
-                    online = status != "offline" && status != "false" && status != "0",
-                    os = item.stringOrNull("system_name")
-                        ?: item.stringOrNull("os")
-                        ?: "Windows",
-                    lastSeen = item.stringOrNull("last_online_time")
-                        ?: item.stringOrNull("last_seen"),
-                    raw = item,
-                    shared = shared,
-                )
-            }
-        }
-        return result
+        return DeviceListParser.parse(data, secure.deviceId())
     }
 
     /** Renames a bound device. The alias is trimmed and limited to 40 characters. */

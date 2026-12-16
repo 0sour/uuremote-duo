@@ -1,5 +1,6 @@
 package com.sour.duoremote.ui.streaming
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -10,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,7 +55,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -64,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoMonoStyle
 import kotlinx.coroutines.delay
@@ -78,7 +83,16 @@ fun InputPanel(
     say: (String) -> Unit,
 ) {
     val density = LocalDensity.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val imeBottom = WindowInsets.ime.getBottom(density)
+
+    fun switchMode(item: KbMode) {
+        releaseKeyboardModifiers(ui, session)
+        session.releaseAllKeys()
+        if (item == KbMode.CUSTOM) keyboard?.hide()
+        onModeChange(item)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val imeHeight = with(density) { imeBottom.toDp() }
         // Presentation/edge-to-edge windows are not always resized by the IME; reserve the
@@ -112,16 +126,22 @@ fun InputPanel(
                     ) {
                         KbMode.entries.forEach { item ->
                             val active = item == ui.kbMode
+                            val modeBg by animateColorAsState(
+                                targetValue = if (active) LumaColors.AccentSoft else Color.Transparent,
+                                animationSpec = tween(LumaMotion.Select),
+                                label = "kb-mode-bg",
+                            )
+                            val modeText by animateColorAsState(
+                                targetValue = if (active) LumaColors.Accent else LumaColors.Secondary,
+                                animationSpec = tween(LumaMotion.Select),
+                                label = "kb-mode-text",
+                            )
                             Box(
                                 Modifier
                                     .height(26.dp)
                                     .clip(RoundedCornerShape(5.dp))
-                                    .background(if (active) LumaColors.AccentSoft else Color.Transparent)
-                                    .clickable {
-                                        releaseKeyboardModifiers(ui, session)
-                                        session.releaseAllKeys()
-                                        onModeChange(item)
-                                    }
+                                    .background(modeBg)
+                                    .clickable { switchMode(item) }
                                     .padding(horizontal = 9.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -131,7 +151,7 @@ fun InputPanel(
                                         fontSize = 12.sp,
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                     ),
-                                    color = if (active) LumaColors.Accent else LumaColors.Secondary,
+                                    color = modeText,
                                     maxLines = 1,
                                 )
                             }
@@ -140,7 +160,7 @@ fun InputPanel(
                     Spacer(Modifier.weight(1f))
                     Text(
                         if (ui.kbMode == KbMode.CUSTOM) {
-                            "Esc · Tab · Caps · Fn(F1–F12) · 右侧小红点控制鼠标"
+                            "Esc · Tab · Caps · Fn(F1–F12) · 右侧触摸板控制鼠标"
                         } else {
                             "系统输入法在本机显示候选 · 右侧迷你触控板"
                         },
@@ -179,6 +199,7 @@ fun InputPanel(
                         ui = ui,
                         settings = settings,
                         session = session,
+                        onSwitchToCustom = { switchMode(KbMode.CUSTOM) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -193,6 +214,7 @@ private fun SystemImeContent(
     ui: StreamingUiState,
     settings: DuoSettings,
     session: SessionController,
+    onSwitchToCustom: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -234,9 +256,21 @@ private fun SystemImeContent(
         }
     }
 
-    Layout(
-        modifier = modifier,
-        content = {
+    val headerHeight = 17.dp
+    val gap = 8.dp
+    BoxWithConstraints(modifier) {
+        // Keep the touchpad landscape (16:9, matching the remote desktop) so horizontal and
+        // vertical pointer movement have the same natural ratio as the streamed screen.
+        val buttonHeight = if (compact) 0.dp else 30.dp
+        val reservedVertical = headerHeight + 3.dp + if (compact) 0.dp else 6.dp + buttonHeight
+        val maxTouchHeight = (maxHeight - reservedVertical).coerceAtLeast(36.dp)
+        val touchWidth = minOf(maxWidth * 0.43f, maxTouchHeight * (16f / 9f))
+            .coerceAtLeast(minOf(132.dp, maxWidth * 0.34f))
+        val inputWidth = (maxWidth - touchWidth - gap).coerceAtLeast(0.dp)
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
             SystemImeInput(
                 compact = compact,
                 value = value,
@@ -245,39 +279,83 @@ private fun SystemImeContent(
                 focused = focused,
                 onFocusChanged = { focused = it },
                 onSend = { session.tapKey(13) },
+                onSwitchToCustom = onSwitchToCustom,
                 feedback = feedback,
                 hapticEnabled = settings.hapticFeedback,
                 soundEnabled = settings.soundFeedback,
+                modifier = Modifier.width(inputWidth).fillMaxHeight(),
             )
-            SystemImeTouchpadArea(
-                compact = compact,
-                ui = ui,
-                settings = settings,
-                session = session,
-                feedback = feedback,
-            )
-        },
-    ) { measurables, constraints ->
-        val gapPx = 6.dp.roundToPx()
-        val inputMeasurable = measurables[0]
-        val touchMeasurable = measurables[1]
-        if (compact) {
-            val inputHeight = minOf(36.dp.roundToPx(), constraints.maxHeight)
-            val touchHeight = (constraints.maxHeight - inputHeight - gapPx).coerceAtLeast(0)
-            val input = inputMeasurable.measure(Constraints.fixed(constraints.maxWidth, inputHeight))
-            val touch = touchMeasurable.measure(Constraints.fixed(constraints.maxWidth, touchHeight))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                input.place(0, 0)
-                touch.place(0, inputHeight + gapPx)
-            }
-        } else {
-            val touchWidth = minOf(200.dp.roundToPx(), constraints.maxWidth)
-            val inputWidth = (constraints.maxWidth - touchWidth - gapPx).coerceAtLeast(0)
-            val input = inputMeasurable.measure(Constraints.fixed(inputWidth, constraints.maxHeight))
-            val touch = touchMeasurable.measure(Constraints.fixed(touchWidth, constraints.maxHeight))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                input.place(0, 0)
-                touch.place(inputWidth + gapPx, 0)
+            Column(
+                Modifier.width(touchWidth).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().height(headerHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "迷你触控板",
+                        style = LumaType.label.copy(fontSize = 11.sp),
+                        color = LumaColors.Secondary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${String.format(java.util.Locale.US, "%.1f", settings.touchpadSensitivity)}× · 16:9",
+                        style = DuoMonoStyle.copy(fontSize = 9.sp),
+                        color = LumaColors.Tertiary,
+                    )
+                }
+                Box(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TouchpadSurface(
+                        ui = ui,
+                        settings = settings,
+                        session = session,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                    )
+                }
+                if (!compact) {
+                    Row(
+                        Modifier.fillMaxWidth().height(buttonHeight),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        MouseClickButton(
+                            label = "左键",
+                            button = 1,
+                            primary = true,
+                            ui = ui,
+                            session = session,
+                            feedback = feedback,
+                            hapticEnabled = settings.hapticFeedback,
+                            soundEnabled = settings.soundFeedback,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                        MouseClickButton(
+                            label = "右键",
+                            button = 2,
+                            primary = false,
+                            ui = ui,
+                            session = session,
+                            feedback = feedback,
+                            hapticEnabled = settings.hapticFeedback,
+                            soundEnabled = settings.soundFeedback,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                        MouseClickButton(
+                            label = "中键",
+                            button = 16,
+                            primary = false,
+                            ui = ui,
+                            session = session,
+                            feedback = feedback,
+                            hapticEnabled = settings.hapticFeedback,
+                            soundEnabled = settings.soundFeedback,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                }
             }
         }
     }
@@ -292,34 +370,79 @@ private fun SystemImeInput(
     focused: Boolean,
     onFocusChanged: (Boolean) -> Unit,
     onSend: () -> Unit,
+    onSwitchToCustom: () -> Unit,
     feedback: KeyboardFeedback,
     hapticEnabled: Boolean,
     soundEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxSize()) {
-        val fieldModifier = if (compact) {
-            Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .padding(start = 92.dp, end = 72.dp)
+    val fieldBorder by animateColorAsState(
+        targetValue = if (focused) LumaColors.Accent.copy(alpha = 0.55f) else LumaColors.Outline,
+        animationSpec = tween(LumaMotion.Select),
+        label = "ime-field-border",
+    )
+    val shapeRadius = if (compact) 7.dp else 8.dp
+    Column(
+        modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (compact) {
+            Row(
+                Modifier.fillMaxWidth().height(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CompactSwitchKeyboardButton(
+                    onClick = onSwitchToCustom,
+                    feedback = feedback,
+                    hapticEnabled = hapticEnabled,
+                    soundEnabled = soundEnabled,
+                    modifier = Modifier.width(86.dp).height(28.dp),
+                )
+                CompactSendButton(
+                    onSend = onSend,
+                    feedback = feedback,
+                    hapticEnabled = hapticEnabled,
+                    soundEnabled = soundEnabled,
+                    modifier = Modifier.width(56.dp).height(28.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Enter 发送",
+                    style = DuoMonoStyle.copy(fontSize = 8.5.sp),
+                    color = LumaColors.Tertiary,
+                    maxLines = 1,
+                )
+            }
         } else {
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(top = 20.dp)
+            Row(
+                Modifier.fillMaxWidth().height(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text("本机输入框", style = LumaType.label.copy(fontSize = 11.sp), color = LumaColors.Secondary)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Enter 发送",
+                    style = DuoMonoStyle.copy(fontSize = 9.sp),
+                    color = LumaColors.Tertiary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(LumaColors.Surface2)
+                        .border(1.dp, LumaColors.Outline, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
         }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = fieldModifier
-                .clip(RoundedCornerShape(if (compact) 7.dp else 8.dp))
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(shapeRadius))
                 .background(LumaColors.Surface2)
-                .border(
-                    if (compact) 1.dp else 1.dp,
-                    if (focused) LumaColors.Accent.copy(alpha = 0.55f) else LumaColors.Outline,
-                    RoundedCornerShape(if (compact) 7.dp else 8.dp),
-                )
+                .border(1.dp, fieldBorder, RoundedCornerShape(shapeRadius))
                 .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 10.dp)
                 .focusRequester(focusRequester)
                 .onFocusChanged { onFocusChanged(it.isFocused) },
@@ -333,7 +456,7 @@ private fun SystemImeInput(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { onSend() }),
             decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                     if (value.text.isEmpty()) {
                         Text(
                             text = if (compact) {
@@ -353,62 +476,79 @@ private fun SystemImeInput(
                 }
             },
         )
-        if (compact) {
-            Row(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .width(86.dp)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(LumaColors.Surface2)
-                    .border(1.dp, LumaColors.Outline, RoundedCornerShape(7.dp))
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(LumaColors.Accent),
-                )
-                Text(
-                    text = "系统输入法",
-                    color = LumaColors.Secondary,
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
-                    maxLines = 1,
-                )
+    }
+}
+
+@Composable
+private fun CompactSwitchKeyboardButton(
+    onClick: () -> Unit,
+    feedback: KeyboardFeedback,
+    hapticEnabled: Boolean,
+    soundEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val press = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        press.animateTo(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = if (pressed) tween(35) else spring(dampingRatio = 0.52f, stiffness = 650f),
+        )
+    }
+    val shape = RoundedCornerShape(7.dp)
+    val bg by animateColorAsState(
+        targetValue = if (pressed) LumaColors.AccentSoft else LumaColors.Surface2,
+        animationSpec = tween(100),
+        label = "compact-switch-bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (pressed) LumaColors.Accent else LumaColors.Accent.copy(alpha = 0.45f),
+        animationSpec = tween(100),
+        label = "compact-switch-border",
+    )
+    Box(
+        modifier
+            .graphicsLayer {
+                val p = press.value
+                translationY = 1.5.dp.toPx() * p
+                scaleX = 1f - 0.05f * p
+                scaleY = 1f - 0.05f * p
             }
-            CompactSendButton(
-                onSend = onSend,
-                feedback = feedback,
-                hapticEnabled = hapticEnabled,
-                soundEnabled = soundEnabled,
-                modifier = Modifier.align(Alignment.CenterEnd).width(66.dp).height(36.dp),
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    feedback.tap(hapticEnabled, soundEnabled)
+                    try {
+                        if (waitForUpOrCancellation() != null) onClick()
+                    } finally {
+                        pressed = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                Icons.Outlined.Keyboard,
+                contentDescription = null,
+                tint = LumaColors.Accent,
+                modifier = Modifier.size(13.dp),
             )
-        } else {
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .height(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text("本机输入框", style = LumaType.label.copy(fontSize = 11.sp), color = LumaColors.Secondary)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "Enter 发送",
-                    style = DuoMonoStyle.copy(fontSize = 9.sp),
-                    color = LumaColors.Tertiary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(LumaColors.Surface2)
-                        .border(1.dp, LumaColors.Outline, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
-            }
+            Text(
+                text = "自制键盘",
+                color = LumaColors.Accent,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -462,93 +602,6 @@ private fun CompactSendButton(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-private fun SystemImeTouchpadArea(
-    compact: Boolean,
-    ui: StreamingUiState,
-    settings: DuoSettings,
-    session: SessionController,
-    feedback: KeyboardFeedback,
-    modifier: Modifier = Modifier,
-) {
-    if (compact) {
-        Row(
-            modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TouchpadSurface(
-                ui = ui,
-                settings = settings,
-                session = session,
-                compact = true,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-            Row(
-                Modifier.width(96.dp).fillMaxHeight(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                MouseClickButton(
-                    label = "左键",
-                    button = 1,
-                    primary = true,
-                    ui = ui,
-                    session = session,
-                    feedback = feedback,
-                    hapticEnabled = settings.hapticFeedback,
-                    soundEnabled = settings.soundFeedback,
-                    modifier = Modifier.weight(0.54f).fillMaxHeight(),
-                )
-                Column(
-                    Modifier.weight(0.46f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    MouseClickButton(
-                        label = "右键",
-                        button = 2,
-                        primary = false,
-                        ui = ui,
-                        session = session,
-                        feedback = feedback,
-                        hapticEnabled = settings.hapticFeedback,
-                        soundEnabled = settings.soundFeedback,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
-                    MouseClickButton(
-                        label = "中键",
-                        button = 16,
-                        primary = false,
-                        ui = ui,
-                        session = session,
-                        feedback = feedback,
-                        hapticEnabled = settings.hapticFeedback,
-                        soundEnabled = settings.soundFeedback,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
-                }
-            }
-        }
-    } else {
-        Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("迷你触控板", style = LumaType.label.copy(fontSize = 11.sp), color = LumaColors.Secondary)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${String.format(java.util.Locale.US, "%.1f", settings.touchpadSensitivity)}×",
-                    style = DuoMonoStyle.copy(fontSize = 10.sp),
-                    color = LumaColors.Tertiary,
-                )
-            }
-            TouchpadSurface(
-                ui = ui,
-                settings = settings,
-                session = session,
-                compact = false,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
-        }
     }
 }
 
@@ -634,17 +687,17 @@ private fun TouchpadSurface(
     ui: StreamingUiState,
     settings: DuoSettings,
     session: SessionController,
-    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val dotColor = LumaColors.Secondary.copy(alpha = 0.16f)
     Box(
         modifier
-            .clip(RoundedCornerShape(if (compact) 8.dp else 8.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(LumaColors.Surface2)
             .drawBehind {
                 val step = 12.dp.toPx()
                 val radius = 0.5.dp.toPx()
-                val dot = LumaColors.Secondary.copy(alpha = 0.16f)
+                val dot = dotColor
                 var y = 6.dp.toPx()
                 while (y < size.height) {
                     var x = 6.dp.toPx()
@@ -704,44 +757,13 @@ private fun TouchpadSurface(
                 .padding(6.dp)
                 .drawCursor(ui.cursorX, ui.cursorY, LumaColors.Accent),
         )
-        if (compact) {
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 10.dp, top = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    "触控板",
-                    style = LumaType.micro.copy(fontSize = 9.sp),
-                    color = LumaColors.Tertiary,
-                    maxLines = 1,
-                )
-                Text(
-                    "· ${String.format(java.util.Locale.US, "%.1f", settings.touchpadSensitivity)}×",
-                    style = DuoMonoStyle.copy(fontSize = 8.5.sp),
-                    color = LumaColors.Accent,
-                    maxLines = 1,
-                )
-                Text(
-                    "· 剩余区域全宽使用",
-                    style = LumaType.micro.copy(fontSize = 8.5.sp),
-                    color = LumaColors.Tertiary,
-                    maxLines = 1,
-                )
-            }
-        }
         Text(
-            text = if (compact) "单指移动 · 点按左键 · 双指滚动" else "移动 · 点按左键 · 双指滚动",
+            text = "移动 · 点按左键 · 双指滚动",
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(0.90f)
-                .padding(bottom = if (compact) 5.dp else 9.dp),
-            style = LumaType.micro.copy(
-                fontSize = if (compact) 8.5.sp else 9.sp,
-                lineHeight = if (compact) 11.sp else 12.sp,
-            ),
+                .padding(bottom = 7.dp),
+            style = LumaType.micro.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
             color = LumaColors.Tertiary,
             textAlign = TextAlign.Center,
             maxLines = 1,

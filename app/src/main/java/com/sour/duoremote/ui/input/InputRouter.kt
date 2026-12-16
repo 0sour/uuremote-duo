@@ -6,9 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Matches the device's ABXY layout, not a preference: Xbox keeps the system-flipped codes,
- * Retro sends the unflipped set and is normalized here. Hints read the labels from the enum
- * so they always describe the physical buttons.
+ * Matches the device firmware's system "手柄风格" (Xbox / Retro), not the physical key
+ * labels: the Duo face buttons keep the same printed layout and positions in both modes
+ * (Y left, X top, B bottom, A right), while Retro emits swapped face keycodes that are
+ * normalized at the input entry so every screen keeps the same physical-button actions.
  */
 enum class GamepadStyle(
     val label: String,
@@ -20,7 +21,7 @@ enum class GamepadStyle(
 ) {
     XBOX(
         label = "Xbox 模式",
-        faceLayout = "左 Y · 右 A · 上 X · 下 B",
+        faceLayout = "左 Y · 上 X · 下 B · 右 A",
         confirmLabel = "B",
         backLabel = "A",
         actionLabel = "Y",
@@ -28,11 +29,11 @@ enum class GamepadStyle(
     ),
     RETRO(
         label = "Retro 模式",
-        faceLayout = "左 X · 右 B · 上 Y · 下 A",
-        confirmLabel = "A",
-        backLabel = "B",
-        actionLabel = "X",
-        secondaryLabel = "Y",
+        faceLayout = "左 Y · 上 X · 下 B · 右 A",
+        confirmLabel = "B",
+        backLabel = "A",
+        actionLabel = "Y",
+        secondaryLabel = "X",
     );
 
     /**
@@ -61,80 +62,4 @@ class InputRouter {
     var style by mutableStateOf(GamepadStyle.XBOX)
 
     fun normalizeFaceKey(keyCode: Int): Int = style.normalizeFaceKey(keyCode)
-
-    fun handleLocalKey(
-        event: KeyEvent,
-        onConfirm: () -> Unit,
-        onBack: () -> Unit,
-        onRefresh: () -> Unit,
-        onAccount: () -> Unit,
-        onSettings: () -> Unit,
-        confirmOnB: Boolean = false,
-        onDirection: (dx: Int, dy: Int) -> Unit = { _, _ -> },
-    ): Boolean {
-        if (event.action != KeyEvent.ACTION_UP) return false
-        // Key events are normalized once at the window entry point, so this handler only sees
-        // canonical Xbox keycodes. Never normalize again or Retro mode would swap twice.
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                onDirection(0, -1)
-                return true
-            }
-
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                onDirection(0, 1)
-                return true
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                onDirection(-1, 0)
-                return true
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                onDirection(1, 0)
-                return true
-            }
-        }
-        val key = event.keyCode
-        val action = if (confirmOnB) {
-            when (key) {
-                KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
-                KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
-                KeyEvent.KEYCODE_BUTTON_X -> KeyEvent.KEYCODE_BUTTON_Y
-                KeyEvent.KEYCODE_BUTTON_Y -> KeyEvent.KEYCODE_BUTTON_X
-                else -> key
-            }
-        } else {
-            key
-        }
-        return when (action) {
-            KeyEvent.KEYCODE_BUTTON_B -> {
-                onConfirm()
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_A -> {
-                onBack()
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                onRefresh()
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_X -> {
-                onAccount()
-                true
-            }
-
-            KeyEvent.KEYCODE_BUTTON_START -> {
-                onSettings()
-                true
-            }
-
-            else -> false
-        }
-    }
 }

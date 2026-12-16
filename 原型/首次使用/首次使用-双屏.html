@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoRemote · 首次使用（双屏）</title>
+<style>
+  :root {
+    --bg: #0B0D10;
+    --surface-1: #15191F;
+    --surface-2: #1C222B;
+    --surface-3: #242C37;
+    --surface-inset: #0F1318;
+    --outline: #2E3742;
+    --outline-strong: #3C4856;
+    --text-primary: #E8EDF4;
+    --text-secondary: #A7B3C2;
+    --text-tertiary: #6F7C8C;
+    --text-disabled: #4A5563;
+    --accent: #6CCBFF;
+    --accent-strong: #3FB6F5;
+    --accent-soft: rgba(108,203,255,.14);
+    --on-accent: #00243A;
+    --online: #6BE3A4;
+    --online-soft: rgba(107,227,164,.14);
+    --warning: #FFC46B;
+    --warning-soft: rgba(255,196,107,.14);
+    --error: #FF8A80;
+    --error-soft: rgba(255,138,128,.14);
+    --focus-ring: #EAF6FF;
+    --focus-gap: #0B0D10;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+    --radius-pill: 999px;
+    --font: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    --mono: "JetBrains Mono", "Roboto Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: #05070A;
+    color: var(--text-primary);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    padding: 22px 24px 48px;
+  }
+  .page-head {
+    max-width: 1520px;
+    margin: 0 auto 18px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .page-head h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: .2px; }
+  .page-head p { margin: 5px 0 0; color: var(--text-tertiary); font-size: 12px; line-height: 1.5; }
+  .page-tags { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+    border-radius: var(--radius-pill); border: 1px solid var(--outline);
+    background: var(--surface-1); color: var(--text-secondary);
+    font-size: 10px; letter-spacing: .04em; white-space: nowrap;
+  }
+  .pill.accent { color: var(--accent); border-color: rgba(108,203,255,.32); background: var(--accent-soft); }
+  .device-row {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 26px;
+    flex-wrap: wrap;
+  }
+  .screen-col { display: flex; flex-direction: column; gap: 8px; }
+  .screen-label {
+    color: var(--text-tertiary); font-size: 10px; letter-spacing: .06em;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .screen-label b { color: var(--text-secondary); font-weight: 550; }
+  .screen {
+    position: relative;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 1px solid var(--outline);
+    box-shadow: 0 24px 70px rgba(0,0,0,.55);
+    background: var(--bg);
+  }
+  .screen-top { width: 832px; height: 468px; }
+  .screen-bottom { width: 640px; height: 480px; }
+
+  /* ============ shared ============ */
+  .top-bar {
+    height: 42px; padding: 0 22px; display: flex; align-items: center; gap: 9px;
+    border-bottom: 1px solid rgba(46,55,66,.55); flex: none;
+  }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px; flex: none;
+    background: linear-gradient(145deg, #7BD6FF, #2E9EDB);
+    display: grid; place-items: center; color: #06243A;
+  }
+  .brand-name { font-size: 12px; font-weight: 650; letter-spacing: .02em; }
+  .unofficial {
+    font-size: 8px; color: var(--text-secondary); padding: 1px 7px;
+    border: 1px solid var(--outline); border-radius: var(--radius-pill);
+  }
+  .spacer { flex: 1; }
+  .top-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .readonly {
+    font-size: 8px; letter-spacing: .18em; color: rgba(108,203,255,.55);
+    font-weight: 600;
+  }
+
+  /* ============ top screen ============ */
+  .top-screen-inner {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    background:
+      radial-gradient(circle at 76% 42%, rgba(108,203,255,.12), transparent 46%),
+      radial-gradient(circle at 10% 94%, rgba(107,227,164,.05), transparent 34%),
+      var(--bg);
+  }
+  .top-main {
+    flex: 1; display: flex; gap: 26px; align-items: center;
+    padding: 14px 26px 12px;
+    min-height: 0;
+  }
+  .top-copy { flex: 1.08; min-width: 0; }
+  .eyebrow {
+    color: var(--text-tertiary); font-size: 10px; font-weight: 600;
+    letter-spacing: 1.4px; text-transform: uppercase;
+  }
+  .eyebrow.accent { color: var(--accent); }
+  .top-title {
+    margin: 7px 0 0; font-size: 32px; line-height: 1.18; font-weight: 650;
+    letter-spacing: -.01em;
+  }
+  .top-title.smaller { font-size: 28px; }
+  .top-desc {
+    margin: 8px 0 0; color: var(--text-secondary); font-size: 12.5px;
+    line-height: 1.65; max-width: 430px;
+  }
+  .step-list { display: grid; gap: 7px; margin-top: 13px; max-width: 430px; }
+  .step-item {
+    display: flex; align-items: flex-start; gap: 9px;
+    padding: 7px 10px; border-radius: 10px;
+    background: rgba(21,25,31,.72); border: 1px solid rgba(46,55,66,.55);
+  }
+  .step-num {
+    width: 18px; height: 18px; border-radius: 6px; flex: none;
+    background: var(--accent-soft); color: var(--accent);
+    font: 600 9px var(--mono); display: grid; place-items: center; margin-top: 1px;
+  }
+  .step-item .st { font-size: 11.5px; font-weight: 600; color: var(--text-primary); }
+  .step-item .sd { font-size: 10px; color: var(--text-tertiary); margin-top: 2px; line-height: 1.45; }
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .chip {
+    height: 22px; padding: 0 9px; border-radius: var(--radius-pill);
+    border: 1px solid var(--outline); background: var(--surface-1);
+    color: var(--text-secondary); font-size: 9.5px;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip.ok { color: var(--online); border-color: rgba(107,227,164,.25); background: var(--online-soft); }
+  .chip.warn { color: var(--warning); border-color: rgba(255,196,107,.24); background: var(--warning-soft); }
+  .chip.err { color: var(--error); border-color: rgba(255,138,128,.24); background: var(--error-soft); }
+  .top-card {
+    flex: 0 0 270px; align-self: center;
+    border-radius: var(--radius-xl); border: 1px solid rgba(108,203,255,.18);
+    background: linear-gradient(160deg, rgba(24,32,44,.96), rgba(10,14,20,.98));
+    box-shadow: 0 18px 55px rgba(0,0,0,.45);
+    padding: 15px;
+  }
+  .top-card .card-eyebrow {
+    display: flex; align-items: center; gap: 7px;
+    color: var(--text-tertiary); font-size: 9px; letter-spacing: .1em;
+  }
+  .top-card .card-eyebrow .sq {
+    width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .card-hero {
+    display: flex; align-items: center; gap: 10px; margin-top: 13px;
+    padding: 11px; border-radius: 12px; border: 1px solid var(--outline);
+    background: rgba(255,255,255,.025);
+  }
+  .file-glyph {
+    width: 42px; height: 42px; border-radius: 12px; flex: none;
+    display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .file-glyph.ok { background: var(--online-soft); color: var(--online); }
+  .file-glyph.err { background: var(--error-soft); color: var(--error); }
+  .file-glyph.warn { background: var(--warning-soft); color: var(--warning); }
+  .card-hero .fn {
+    font-size: 11.5px; font-weight: 600; line-height: 1.35; word-break: break-all;
+  }
+  .card-hero .fm { margin-top: 3px; font: 500 9px var(--mono); color: var(--text-tertiary); }
+  .card-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 12px; }
+  .card-kv .k { font-size: 8px; color: var(--text-tertiary); letter-spacing: .06em; }
+  .card-kv .v { margin-top: 2px; font: 500 9.5px var(--mono); color: var(--text-secondary); }
+  .card-note {
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--outline);
+    color: var(--text-tertiary); font-size: 9.5px; line-height: 1.55;
+  }
+  .card-progress { margin-top: 11px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .card-progress i {
+    display: block; height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent-strong), var(--accent));
+    transition: width .25s ease;
+  }
+  .top-footer {
+    height: 30px; padding: 0 24px; display: flex; align-items: center;
+    color: var(--text-tertiary); font-size: 9px; border-top: 1px solid rgba(46,55,66,.5);
+    flex: none;
+  }
+  .top-footer .ver { color: var(--text-disabled); font-family: var(--mono); }
+
+  /* ============ bottom screen ============ */
+  .bottom-screen-inner {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    background: var(--bg);
+  }
+  .bottom-header {
+    height: 46px; padding: 0 18px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid rgba(46,55,66,.6); flex: none;
+  }
+  .bottom-title { font-size: 13px; font-weight: 650; }
+  .step-pill {
+    height: 20px; padding: 0 8px; border-radius: var(--radius-pill);
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 9px; font-weight: 600; display: inline-flex; align-items: center;
+  }
+  .bottom-body {
+    flex: 1; min-height: 0; padding: 14px 18px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .bottom-footer {
+    height: 30px; padding: 0 18px; display: flex; align-items: center; gap: 12px;
+    border-top: 1px solid rgba(46,55,66,.6); color: var(--text-tertiary);
+    font-size: 9.5px; flex: none;
+  }
+  .bottom-footer .grow { flex: 1; }
+  .card {
+    border: 1px solid var(--outline); border-radius: var(--radius-lg);
+    background: var(--surface-1); padding: 13px 14px;
+  }
+  .card-title { font-size: 12.5px; font-weight: 650; }
+  .card-desc { margin-top: 5px; color: var(--text-secondary); font-size: 11px; line-height: 1.55; }
+  .status-line {
+    display: flex; align-items: center; gap: 7px;
+    color: var(--text-tertiary); font-size: 10px; line-height: 1.45;
+  }
+  .status-line b { color: var(--text-secondary); font-weight: 550; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); flex: none; }
+  .dot.accent { background: var(--accent); }
+  .dot.ok { background: var(--online); }
+  .dot.err { background: var(--error); }
+  .dot.warn { background: var(--warning); }
+  .btn {
+    height: 42px; padding: 0 16px; border-radius: var(--radius-md);
+    border: 1px solid var(--outline); background: var(--surface-2); color: var(--text-primary);
+    font: 600 12px var(--font); cursor: pointer; outline: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    transition: background .15s ease, border-color .15s ease, transform .1s ease;
+  }
+  .btn:hover { border-color: var(--outline-strong); background: var(--surface-3); }
+  .btn:active { transform: scale(.985); }
+  .btn.primary {
+    background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+  }
+  .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .btn.ghost { background: transparent; color: var(--text-secondary); }
+  .btn.ghost:hover { background: var(--surface-1); }
+  .btn.small { height: 30px; padding: 0 10px; font-size: 10.5px; border-radius: 9px; }
+  .btn:focus-visible { box-shadow: 0 0 0 2px var(--focus-gap), 0 0 0 4px var(--focus-ring); }
+  .btn[disabled] { opacity: .38; cursor: default; transform: none; }
+  .btn-row { display: flex; gap: 8px; flex: none; }
+  .btn-row .grow { flex: 1; }
+  .hint-line { color: var(--text-tertiary); font-size: 9.5px; }
+
+  /* permission */
+  .perm-card {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 14px; border-radius: var(--radius-lg);
+    background: var(--surface-1); border: 1px solid var(--outline);
+  }
+  .perm-ico {
+    width: 40px; height: 40px; border-radius: 12px; flex: none;
+    display: grid; place-items: center; background: var(--accent-soft); color: var(--accent);
+  }
+  .perm-title { font-size: 12.5px; font-weight: 650; }
+  .perm-desc { margin-top: 4px; color: var(--text-secondary); font-size: 10.5px; line-height: 1.55; }
+  .note-box {
+    padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(255,196,107,.22);
+    background: var(--warning-soft); color: var(--warning); font-size: 10px; line-height: 1.5;
+  }
+  .note-box.error { border-color: rgba(255,138,128,.24); background: var(--error-soft); color: var(--error); }
+  .note-box.ok { border-color: rgba(107,227,164,.24); background: var(--online-soft); color: var(--online); }
+
+  /* picker */
+  .picker-toolbar { display: flex; align-items: center; gap: 6px; flex: none; }
+  .crumb {
+    flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 9px;
+    border: 1px solid var(--outline); background: var(--surface-1);
+    display: flex; align-items: center; gap: 6px; color: var(--text-secondary);
+    font-size: 10.5px; white-space: nowrap; overflow: hidden;
+  }
+  .crumb .path { overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 10px; }
+  .vol-row { display: flex; gap: 5px; flex: none; flex-wrap: wrap; }
+  .vol-chip {
+    height: 25px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--outline);
+    background: var(--surface-1); color: var(--text-secondary); font: 500 9.5px var(--font);
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  }
+  .vol-chip.on { color: var(--accent); border-color: rgba(108,203,255,.3); background: var(--accent-soft); }
+  .file-list {
+    flex: 1; min-height: 0; overflow: auto;
+    border: 1px solid var(--outline); border-radius: var(--radius-md);
+    background: var(--surface-1);
+  }
+  .file-row {
+    width: 100%; border: 0; background: transparent; color: var(--text-secondary);
+    display: grid; grid-template-columns: 24px 1fr 64px 54px; align-items: center; gap: 8px;
+    padding: 0 11px; min-height: 40px; text-align: left; cursor: pointer;
+    font: 500 10.5px var(--font); border-bottom: 1px solid rgba(46,55,66,.38);
+  }
+  .file-row:last-child { border-bottom: 0; }
+  .file-row:hover { background: rgba(255,255,255,.03); }
+  .file-row.sel { background: var(--accent-soft); color: var(--text-primary); }
+  .file-row .fico { color: var(--text-tertiary); display: grid; place-items: center; }
+  .file-row.sel .fico { color: var(--accent); }
+  .file-row .fname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-row .fname .tag {
+    margin-left: 6px; padding: 1px 5px; border-radius: 5px; font-size: 8px;
+    background: var(--surface-3); color: var(--text-tertiary); vertical-align: 1px;
+  }
+  .file-row .fname .tag.bad { background: var(--error-soft); color: var(--error); }
+  .file-row .fsize, .file-row .fdate { font: 500 9px var(--mono); color: var(--text-tertiary); text-align: right; }
+  .file-row.head {
+    min-height: 25px; color: var(--text-tertiary); font-size: 8px; letter-spacing: .08em;
+    cursor: default; background: rgba(255,255,255,.02);
+  }
+  .file-row.head:hover { background: rgba(255,255,255,.02); }
+  .picker-meta {
+    display: flex; align-items: center; gap: 8px; flex: none;
+    font-size: 9.5px; color: var(--text-tertiary);
+  }
+  .picker-meta .grow { flex: 1; }
+  .selected-strip {
+    flex: none; min-height: 34px; padding: 0 10px; border-radius: 9px;
+    border: 1px solid var(--outline); background: var(--surface-inset);
+    display: flex; align-items: center; gap: 8px;
+    color: var(--text-tertiary); font-size: 10px;
+  }
+  .selected-strip .name {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text-secondary); font-size: 10px;
+  }
+  .selected-strip .size { font: 500 9px var(--mono); color: var(--text-tertiary); }
+  .empty-state {
+    height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; padding: 20px; color: var(--text-tertiary); font-size: 10.5px; text-align: center;
+  }
+  .empty-state .es-title { color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+
+  /* ready / login stub */
+  .ready-card {
+    display: flex; gap: 12px; align-items: center;
+    padding: 14px; border-radius: var(--radius-lg);
+    background: var(--online-soft); border: 1px solid rgba(107,227,164,.24);
+  }
+  .ready-ico {
+    width: 42px; height: 42px; border-radius: 50%; flex: none;
+    background: rgba(107,227,164,.16); color: var(--online); display: grid; place-items: center;
+  }
+  .ready-title { font-size: 13px; font-weight: 650; color: var(--online); }
+  .ready-desc { margin-top: 3px; font-size: 10.5px; color: var(--text-secondary); line-height: 1.5; }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px);
+    padding: 9px 16px; border-radius: var(--radius-pill);
+    background: var(--surface-3); border: 1px solid var(--outline-strong);
+    color: var(--text-primary); font-size: 11px; opacity: 0; pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease; z-index: 20;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .spin {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid rgba(108,203,255,.25); border-top-color: var(--accent);
+    animation: spin .7s linear infinite; flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 1500px) {
+    .device-row { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; }
+  }
+</style>
+</head>
+<body>
+<header class="page-head">
+  <div>
+    <h1>首次使用 · 导入签名材料（双屏）</h1>
+    <p>上屏只读说明与文件校验状态，下屏完成授权、应用内 APK 选择与导入。不再调用单屏系统文件选择器。</p>
+  </div>
+  <div class="page-tags">
+    <span class="pill accent">KeySetup</span>
+    <span class="pill">应用内双屏文件浏览</span>
+    <span class="pill">本机解析 · 不上传</span>
+  </div>
+</header>
+
+<main class="device-row">
+  <!-- ============ TOP SCREEN ============ -->
+  <div class="screen-col">
+    <div class="screen-label"><b>上屏</b> · 832×468dp · 只读说明 / 校验状态</div>
+    <section class="screen screen-top" aria-label="上屏只读预览">
+      <div class="top-screen-inner">
+        <div class="top-bar">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="4" width="18" height="7.5" rx="2" stroke="currentColor" stroke-width="2"/>
+              <rect x="6" y="13.5" width="12" height="6.5" rx="2" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-name">DuoRemote</span>
+          <span class="unofficial">非官方</span>
+          <span class="spacer"></span>
+          <span class="top-status-dot" id="topDot"></span>
+          <span id="topStatusText" style="font-size:10px;color:var(--text-tertiary)">首次使用</span>
+          <span class="readonly" style="margin-left:10px">READ ONLY</span>
+        </div>
+
+        <div class="top-main">
+          <div class="top-copy">
+            <div class="eyebrow accent" id="topEyebrow">首次使用 · 导入签名材料</div>
+            <h2 class="top-title" id="topTitle">先导入官方<br>UU 远程 TV 3.5.0 APK</h2>
+            <p class="top-desc" id="topDesc">
+              应用只在本机读取 APK 内的 classes*.dex，通过 SHA-256 定位 24 字节签名材料，加密保存后立即删除临时文件。
+            </p>
+
+            <div class="step-list" id="topSteps">
+              <div class="step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <div class="st">选择官方 TV 3.5.0 APK</div>
+                  <div class="sd">必须使用 TV 3.5.0 安装包；官方 Android 4.46 APK 不含所需材料。</div>
+                </div>
+              </div>
+              <div class="step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <div class="st">本机解析与指纹校验</div>
+                  <div class="sd">读取 classes*.dex，按 SHA-256 指纹匹配签名材料。</div>
+                </div>
+              </div>
+              <div class="step-item">
+                <span class="step-num">3</span>
+                <div>
+                  <div class="st">加密保存，不上传、不执行</div>
+                  <div class="sd">材料仅保存在本机安全存储；不会安装或运行所选 APK。</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="chip-row" id="topChips">
+              <span class="chip">本机处理</span>
+              <span class="chip">不上传</span>
+              <span class="chip">不执行 APK</span>
+            </div>
+          </div>
+
+          <aside class="top-card" id="topCard">
+            <div class="card-eyebrow">
+              <span class="sq" id="topCardGlyph">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                  <path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="2"/>
+                  <path d="M14 3v5h5" stroke="currentColor" stroke-width="2"/>
+                </svg>
+              </span>
+              <span id="topCardEyebrow">待导入文件</span>
+            </div>
+            <div class="card-hero">
+              <span class="file-glyph" id="topFileGlyph">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="2"/>
+                  <path d="M14 3v5h5" stroke="currentColor" stroke-width="2"/>
+                </svg>
+              </span>
+              <div style="min-width:0">
+                <div class="fn" id="topFileName">尚未选择 APK</div>
+                <div class="fm" id="topFileMeta">等待下屏操作</div>
+              </div>
+            </div>
+            <div class="card-kv">
+              <div><div class="k">目标版本</div><div class="v">TV 3.5.0 · 30500</div></div>
+              <div><div class="k">期望指纹</div><div class="v">2b0f97d4…</div></div>
+              <div><div class="k">读取范围</div><div class="v">classes*.dex</div></div>
+              <div><div class="k">保存方式</div><div class="v">本机加密 · 24 B</div></div>
+            </div>
+            <div class="card-progress" id="topProgressWrap" style="display:none"><i id="topProgress"></i></div>
+            <div class="card-note" id="topCardNote">
+              上屏只展示说明与当前文件信息；授权、浏览、选择与确认全部在下屏完成。
+            </div>
+          </aside>
+        </div>
+
+        <div class="top-footer">
+          <span>上屏只读 · 操作在下屏完成</span>
+          <span class="spacer"></span>
+          <span class="ver">v0.5.0</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ BOTTOM SCREEN ============ -->
+  <div class="screen-col">
+    <div class="screen-label"><b>下屏</b> · 640×480dp · 唯一操作面</div>
+    <section class="screen screen-bottom" aria-label="下屏交互原型">
+      <div class="bottom-screen-inner">
+        <div class="bottom-header">
+          <span class="brand-mark" aria-hidden="true" style="width:20px;height:20px;border-radius:6px">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="4" width="18" height="7.5" rx="2" stroke="currentColor" stroke-width="2"/>
+              <rect x="6" y="13.5" width="12" height="6.5" rx="2" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="bottom-title" id="bottomTitle">首次使用</span>
+          <span class="step-pill" id="bottomStepPill">步骤 1 / 3</span>
+          <span class="spacer"></span>
+          <span style="font-size:9px;color:var(--text-tertiary)" id="bottomHint">A 确认 · B 返回</span>
+        </div>
+        <div class="bottom-body" id="bottomBody"><!-- rendered by JS --></div>
+        <div class="bottom-footer">
+          <span id="bottomFooterLeft">官方 Android 4.46 APK 不可用</span>
+          <span class="grow"></span>
+          <span id="bottomFooterRight">非官方客户端</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+  const state = {
+    stage: 'permission', // permission | setup | picker | verifying | ready | error
+    granted: false,
+    path: '/sdcard/Download',
+    crumb: '本机存储 / Download',
+    selected: null,
+    error: '',
+    timer: null,
+  };
+
+  const files = {
+    '/sdcard/Download': [
+      { name: 'UURemote', kind: 'folder', size: '', date: '12-16 12:43' },
+      { name: 'UURemote-tvProduction-3.5.0-30500-2b0f97d4-TV_gwqd.apk', kind: 'apk', tag: 'TV 3.5.0', size: '32.3 MB', date: '12-16 12:43', good: true },
+      { name: 'UURemote-Android-4.46.apk', kind: 'apk', tag: 'Android', bad: true, size: '22.1 MB', date: '12-15 21:08' },
+      { name: 'com.example.demo-1.2.0.apk', kind: 'apk', size: '5.4 MB', date: '12-14 18:30' },
+    ],
+    '/sdcard/Download/UURemote': [],
+    '/storage/emulated/0': [
+      { name: 'Download', kind: 'folder', size: '', date: '12-16 12:43' },
+      { name: 'Documents', kind: 'folder', size: '', date: '12-14 09:10' },
+      { name: 'Android', kind: 'folder', size: '', date: '12-10 15:47' },
+    ],
+    '/storage/emulated/0/Download': 'alias',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const icons = {
+    folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.8"/></svg>',
+    apk: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.8"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.8"/></svg>',
+    up: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M12 5l-7 7 7 7" stroke="currentColor" stroke-width="2" transform="rotate(90 12 12)"/></svg>',
+    refresh: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" stroke="currentColor" stroke-width="2"/></svg>',
+    shield: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3 4.5 6v6c0 4.5 3 7.7 7.5 9 4.5-1.3 7.5-4.5 7.5-9V6L12 3Z" stroke="currentColor" stroke-width="1.8"/><path d="m8.8 12 2.2 2.2 4.2-4.4" stroke="currentColor" stroke-width="1.8"/></svg>',
+    check: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.4 4.4L19 7.5" stroke="currentColor" stroke-width="2.2"/></svg>',
+    storage: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="5" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="14" width="16" height="5" rx="1.5" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="7.5" r="1" fill="currentColor"/><circle cx="8" cy="16.5" r="1" fill="currentColor"/></svg>',
+    warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 4 3.5 19h17L12 4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 10v4.5M12 17v.1" stroke="currentColor" stroke-width="1.8"/></svg>',
+  };
+
+  let toastTimer = null;
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1900);
+  }
+
+  function filesAt(path) {
+    const v = files[path];
+    if (v === 'alias') return files['/sdcard/Download'];
+    return v || [];
+  }
+
+  function parentOf(path) {
+    if (path === '/sdcard/Download/UURemote') return '/sdcard/Download';
+    if (path === '/sdcard/Download') return '/storage/emulated/0';
+    return null;
+  }
+
+  function crumbFor(path) {
+    if (path === '/storage/emulated/0') return '本机存储';
+    if (path === '/storage/emulated/0/Download' || path === '/sdcard/Download') return '本机存储 / Download';
+    if (path === '/sdcard/Download/UURemote') return '本机存储 / Download / UURemote';
+    if (path === '/storage/emulated/0/Documents') return '本机存储 / Documents';
+    if (path === '/storage/emulated/0/Android') return '本机存储 / Android';
+    return '本机存储';
+  }
+
+  function updateTop() {
+    const top = {
+      permission: {
+        eyebrow: '首次使用 · 准备文件访问',
+        title: '先在双屏应用内<br>选择官方 TV APK',
+        desc: 'Android 系统文件选择器是独立单屏页面；DuoRemote 改用应用内的双屏文件浏览，上屏只读、下屏操作。',
+        status: '需要存储权限',
+        dot: 'warn',
+        chip: '<span class="chip warn">等待存储授权</span><span class="chip">不上传</span><span class="chip">不执行 APK</span>',
+        cardEyebrow: '等待授权',
+        glyphClass: '',
+        name: '尚未选择 APK',
+        meta: '授权后可浏览 Download',
+        note: '授权仅用于在本机定位官方 TV 3.5.0 APK；系统授权页无法双屏，返回后所有选择步骤都在双屏内完成。',
+      },
+      setup: {
+        eyebrow: '首次使用 · 导入签名材料',
+        title: '先导入官方<br>UU 远程 TV 3.5.0 APK',
+        desc: '应用只在本机读取 APK 内的 classes*.dex，通过 SHA-256 定位 24 字节签名材料，加密保存后立即删除临时文件。',
+        status: '等待选择文件',
+        dot: 'accent',
+        chip: '<span class="chip ok">存储已授权</span><span class="chip">本机处理</span><span class="chip">不上传</span>',
+        cardEyebrow: '待导入文件',
+        glyphClass: '',
+        name: '尚未选择 APK',
+        meta: '点击下屏“选择官方 TV APK”',
+        note: '上屏只展示说明与当前文件信息；授权、浏览、选择与确认全部在下屏完成。',
+      },
+      picker: {
+        eyebrow: '首次使用 · 选择 APK',
+        title: '在应用内浏览<br>官方 TV 3.5.0 APK',
+        desc: '仅展示文件夹与 .apk 文件。进入 Download 文件夹，选择名称含 UURemote TV 3.5.0 的安装包。',
+        status: '正在选择文件',
+        dot: 'accent',
+        chip: '<span class="chip ok">应用内双屏浏览</span><span class="chip">仅显示 APK</span>',
+        cardEyebrow: state.selected ? '当前选中' : '当前预览',
+        glyphClass: state.selected ? (state.selected.good ? 'ok' : state.selected.bad ? 'err' : '') : '',
+        name: state.selected ? state.selected.name : '尚未选择文件',
+        meta: state.selected ? `${state.selected.size} · 待校验` : '下屏点击 APK 行以选中',
+        note: state.selected && state.selected.bad
+          ? '这是 Android 4.46 安装包，不含所需签名材料；请改选 TV 3.5.0。'
+          : '官方 Android 4.46 APK 不含所需 24 字节签名材料，导入后会提示无法提取。',
+      },
+      verifying: {
+        eyebrow: '首次使用 · 校验 APK',
+        title: '正在本机读取<br>classes*.dex',
+        desc: '在 APK 的 DEX 中定位签名材料并核对指纹；此过程完全在本机进行，不上传文件内容。',
+        status: '正在校验',
+        dot: 'accent',
+        chip: '<span class="chip">本机解析</span><span class="chip">SHA-256 校验</span>',
+        cardEyebrow: '校验进行中',
+        glyphClass: 'warn',
+        name: state.selected ? state.selected.name : '官方 TV APK',
+        meta: '正在读取 DEX 并匹配指纹…',
+        note: '完成后临时文件会被立即删除。',
+        progress: true,
+      },
+      ready: {
+        eyebrow: '首次使用 · 导入完成',
+        title: '签名材料已就绪',
+        desc: '24 字节签名材料已加密保存在本机安全存储，临时 APK 已删除。现在可以进入登录页。',
+        status: '材料已保存',
+        dot: 'ok',
+        chip: '<span class="chip ok">指纹校验通过</span><span class="chip ok">已加密保存</span><span class="chip">不上传</span>',
+        cardEyebrow: '已导入文件',
+        glyphClass: 'ok',
+        name: state.selected ? state.selected.name : '官方 TV APK',
+        meta: '指纹 2b0f97d4… · 24 B · 本机加密',
+        note: '退出登录不会清除签名材料；设置 → 安全中可重新导入或清除。',
+      },
+      error: {
+        eyebrow: '首次使用 · 导入失败',
+        title: '无法提取<br>有效签名材料',
+        desc: '该 APK 不包含官方 TV 3.5.0 的签名材料，或文件已损坏。请重新选择官方 TV 3.5.0 安装包。',
+        status: '校验未通过',
+        dot: 'err',
+        chip: '<span class="chip err">校验未通过</span><span class="chip">请使用 TV 3.5.0</span>',
+        cardEyebrow: '所选文件',
+        glyphClass: 'err',
+        name: state.selected ? state.selected.name : '未知文件',
+        meta: state.error || '缺少签名材料',
+        note: '官方 Android 4.46 APK 不含该材料，必须使用 TV 3.5.0。',
+      },
+    }[state.stage];
+
+    $('topEyebrow').textContent = top.eyebrow;
+    $('topTitle').innerHTML = top.title;
+    $('topTitle').classList.toggle('smaller', state.stage === 'picker' || state.stage === 'verifying');
+    $('topDesc').textContent = top.desc;
+    $('topStatusText').textContent = top.status;
+    $('topDot').className = 'top-status-dot';
+    $('topDot').style.background = { accent: 'var(--accent)', ok: 'var(--online)', warn: 'var(--warning)', err: 'var(--error)' }[top.dot];
+    $('topChips').innerHTML = top.chip;
+    $('topCardEyebrow').textContent = top.cardEyebrow;
+    $('topFileName').textContent = top.name;
+    $('topFileMeta').textContent = top.meta;
+    $('topCardNote').textContent = top.note;
+    $('topFileGlyph').className = 'file-glyph ' + top.glyphClass;
+    $('topFileGlyph').innerHTML = state.stage === 'ready' ? icons.check : (state.stage === 'error' ? icons.warn : icons.apk);
+    const hasProgress = !!top.progress;
+    $('topProgressWrap').style.display = hasProgress ? 'block' : 'none';
+    if (hasProgress) {
+      $('topProgress').style.width = '8%';
+      requestAnimationFrame(() => { $('topProgress').style.width = '92%'; });
+    }
+  }
+
+  function renderBottom() {
+    const body = $('bottomBody');
+    const title = $('bottomTitle');
+    const pill = $('bottomStepPill');
+    const hint = $('bottomHint');
+    const left = $('bottomFooterLeft');
+    const right = $('bottomFooterRight');
+
+    if (state.stage === 'permission') {
+      title.textContent = '首次使用 · 准备';
+      pill.textContent = '步骤 1 / 3';
+      hint.textContent = 'A 确认 · B 退出';
+      left.textContent = '仅读取本机存储';
+      right.textContent = '权限只用于选择 APK';
+      body.innerHTML = `
+        <div class="perm-card">
+          <span class="perm-ico">${icons.storage}</span>
+          <div>
+            <div class="perm-title">允许访问本机文件</div>
+            <div class="perm-desc">为了在应用内双屏浏览并选择官方 TV 3.5.0 APK，需要“所有文件访问权限”。应用只读取你选中的 APK，不上传内容。</div>
+          </div>
+        </div>
+        <div class="note-box">系统授权页是 Android 系统页面，无法双屏显示；授权一次后会回到这里的双屏选择流程。</div>
+        <div class="spacer" style="flex:1"></div>
+        <div class="status-line"><span class="dot warn"></span><span>尚未授权 · 下一步将打开系统“所有文件访问权限”页</span></div>
+        <div class="btn-row">
+          <button class="btn ghost" data-act="exit">退出</button>
+          <button class="btn primary grow" data-act="grant">授予文件访问权限</button>
+        </div>
+      `;
+    } else if (state.stage === 'setup') {
+      title.textContent = '首次使用 · 导入签名材料';
+      pill.textContent = '步骤 2 / 3';
+      hint.textContent = 'A 选择 · B 退出';
+      left.textContent = '官方 Android 4.46 APK 不可用';
+      right.textContent = '非官方客户端';
+      body.innerHTML = `
+        <div class="card">
+          <div class="card-title">选择官方 UU 远程 TV 3.5.0 APK</div>
+          <div class="card-desc">应用只在本机读取 APK 内的 classes*.dex，用 SHA-256 找到 24 字节签名材料，加密保存后删除临时文件。不会安装、执行或上传 APK。</div>
+        </div>
+        <div class="file-row" style="border:1px solid var(--outline);border-radius:10px;background:var(--surface-1);cursor:default;grid-template-columns:24px 1fr">
+          <span class="fico">${icons.shield}</span>
+          <span style="color:var(--text-secondary);font-size:10.5px;line-height:1.45">仅读取你选中的 APK · 不扫描其他文件</span>
+        </div>
+        <div class="note-box">官方 Android 4.46 APK 不含该材料，必须使用 TV 3.5.0。</div>
+        <div class="spacer" style="flex:1"></div>
+        <div class="status-line"><span class="dot ok"></span><span><b>存储权限已授予</b> · 可在应用内双屏选择 APK</span></div>
+        <div class="btn-row">
+          <button class="btn ghost" data-act="exit">退出</button>
+          <button class="btn primary grow" data-act="open-picker">选择官方 TV APK</button>
+        </div>
+      `;
+    } else if (state.stage === 'picker') {
+      const list = filesAt(state.path);
+      title.textContent = '选择官方 TV APK';
+      pill.textContent = '应用内浏览';
+      hint.textContent = 'A 选择 · B 返回';
+      left.textContent = state.selected ? '已选中 1 个文件' : '仅显示文件夹与 .apk 文件';
+      right.textContent = '上屏只读预览';
+      const rows = list.length ? list.map((f, idx) => {
+        const sel = state.selected && state.selected.name === f.name;
+        const isFolder = f.kind === 'folder';
+        const tag = f.tag ? `<span class="tag ${f.bad ? 'bad' : ''}">${f.tag}</span>` : '';
+        return `<button class="file-row ${sel ? 'sel' : ''}" data-file="${idx}" type="button">
+          <span class="fico">${isFolder ? icons.folder : icons.apk}</span>
+          <span class="fname">${f.name}${tag}</span>
+          <span class="fsize">${f.size || '—'}</span>
+          <span class="fdate">${f.date || ''}</span>
+        </button>`;
+      }).join('') : `<div class="empty-state">${icons.folder}<div class="es-title">这个文件夹里没有 APK</div><div>返回上级，或进入 Download 文件夹查找官方 TV 3.5.0 安装包。</div></div>`;
+
+      body.innerHTML = `
+        <div class="picker-toolbar">
+          <button class="btn small ghost" data-act="up" ${parentOf(state.path) ? '' : 'disabled'} title="返回上级">${icons.up} 上级</button>
+          <div class="crumb"><span>${icons.folder}</span><span class="path">${state.crumb}</span></div>
+          <button class="btn small ghost" data-act="refresh" title="刷新">${icons.refresh}</button>
+        </div>
+        <div class="vol-row">
+          <button class="vol-chip on" type="button" data-vol="/storage/emulated/0">本机存储</button>
+          <button class="vol-chip" type="button" data-vol="sd">SD 卡</button>
+          <button class="vol-chip" type="button" data-vol="usb">U盘</button>
+        </div>
+        <div class="file-list">
+          <div class="file-row head"><span></span><span>名称</span><span class="fsize">大小</span><span class="fdate">修改时间</span></div>
+          ${rows}
+        </div>
+        <div class="selected-strip">
+          <span>${state.selected ? icons.apk : icons.shield}</span>
+          <span class="name">${state.selected ? state.selected.name : '尚未选择 APK'}</span>
+          <span class="size">${state.selected ? state.selected.size : ''}</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn ghost" data-act="back-setup">返回</button>
+          <button class="btn primary grow" data-act="import" ${state.selected ? '' : 'disabled'}>导入并校验</button>
+        </div>
+      `;
+    } else if (state.stage === 'verifying') {
+      title.textContent = '正在校验 APK';
+      pill.textContent = '步骤 3 / 3';
+      hint.textContent = '请稍候';
+      left.textContent = '本机读取，不上传';
+      right.textContent = '临时文件将删除';
+      body.innerHTML = `
+        <div class="card">
+          <div class="status-line" style="font-size:12px"><span class="spin"></span><b>正在读取 classes*.dex 并校验指纹…</b></div>
+          <div class="card-desc" style="margin-top:9px">${state.selected ? state.selected.name : '官方 TV APK'}<br>完成后 24 字节签名材料会加密保存，临时文件立即删除。</div>
+        </div>
+        <div class="note-box">请勿退出应用或断开连接。</div>
+      `;
+    } else if (state.stage === 'ready') {
+      title.textContent = '导入完成';
+      pill.textContent = '已完成';
+      hint.textContent = 'A 继续';
+      left.textContent = '退出登录不会清除材料';
+      right.textContent = '下一步：登录';
+      body.innerHTML = `
+        <div class="ready-card">
+          <span class="ready-ico">${icons.check}</span>
+          <div>
+            <div class="ready-title">签名材料已加密保存</div>
+            <div class="ready-desc">指纹 2b0f97d4… · 24 字节 · 仅保存在本机</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">接下来：登录 UU 远程账号</div>
+          <div class="card-desc">登录页支持手机扫码与短信验证码；二维码只在上屏展示，操作在下屏完成。</div>
+        </div>
+        <div class="spacer" style="flex:1"></div>
+        <div class="btn-row">
+          <button class="btn ghost" data-act="reimport">重新导入</button>
+          <button class="btn primary grow" data-act="continue-login">继续登录</button>
+        </div>
+      `;
+    } else if (state.stage === 'error') {
+      title.textContent = '导入失败';
+      pill.textContent = '需重新选择';
+      hint.textContent = 'A 重新选择 · B 返回';
+      left.textContent = '须使用官方 TV 3.5.0';
+      right.textContent = '本机校验未通过';
+      body.innerHTML = `
+        <div class="note-box error">
+          <div style="font-weight:650;margin-bottom:3px">${state.error || '无法从该 APK 提取有效签名材料'}</div>
+          <div>请确认选择的是官方 UU 远程 TV 3.5.0 APK，而不是 Android 4.46 或其他安装包。</div>
+        </div>
+        <div class="card">
+          <div class="card-title" style="word-break:break-all">${state.selected ? state.selected.name : '所选文件'}</div>
+          <div class="card-desc">未保存任何材料。你可以回到文件列表重新选择官方 TV 3.5.0 安装包。</div>
+        </div>
+        <div class="spacer" style="flex:1"></div>
+        <div class="btn-row">
+          <button class="btn ghost" data-act="exit">退出</button>
+          <button class="btn primary grow" data-act="back-picker">重新选择 APK</button>
+        </div>
+      `;
+    }
+  }
+
+  function render() {
+    if (state.stage === 'permission' && state.granted) state.stage = 'setup';
+    updateTop();
+    renderBottom();
+  }
+
+  function openFolder(f) {
+    if (f.kind === 'folder') {
+      if (f.name === 'UURemote') {
+        state.path = '/sdcard/Download/UURemote';
+      } else if (f.name === 'Download') {
+        state.path = '/sdcard/Download';
+      } else {
+        state.path = '/storage/emulated/0/' + f.name;
+      }
+      state.crumb = crumbFor(state.path);
+      state.selected = null;
+      render();
+    } else {
+      state.selected = f;
+      render();
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const fileBtn = e.target.closest('[data-file]');
+    if (fileBtn) {
+      const list = filesAt(state.path);
+      const f = list[Number(fileBtn.dataset.file)];
+      if (f) openFolder(f);
+      return;
+    }
+    const vol = e.target.closest('[data-vol]');
+    if (vol) {
+      const v = vol.dataset.vol;
+      if (v === 'sd' || v === 'usb') {
+        toast(v === 'sd' ? '未检测到 SD 卡（原型）' : '未检测到 U 盘（原型）');
+        return;
+      }
+      state.path = '/storage/emulated/0';
+      state.crumb = crumbFor(state.path);
+      state.selected = null;
+      render();
+      return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    const a = act.dataset.act;
+    if (a === 'exit') {
+      toast('原型：退出首次使用流程（实际会关闭应用）');
+    } else if (a === 'grant') {
+      toast('模拟系统“所有文件访问权限”页（仅此系统页为单屏）');
+      setTimeout(() => {
+        state.granted = true;
+        state.stage = 'setup';
+        render();
+      }, 550);
+    } else if (a === 'open-picker') {
+      state.path = '/sdcard/Download';
+      state.crumb = crumbFor(state.path);
+      state.selected = null;
+      state.stage = 'picker';
+      render();
+    } else if (a === 'up') {
+      const p = parentOf(state.path);
+      if (p) {
+        state.path = p === '/storage/emulated/0/Download' ? '/sdcard/Download' : p;
+        state.crumb = crumbFor(state.path);
+        state.selected = null;
+        render();
+      }
+    } else if (a === 'refresh') {
+      toast('已刷新当前文件夹（原型）');
+    } else if (a === 'back-setup') {
+      state.stage = 'setup';
+      state.selected = null;
+      render();
+    } else if (a === 'import') {
+      if (!state.selected) return;
+      state.stage = 'verifying';
+      render();
+      const chosen = state.selected;
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => {
+        if (chosen.good) {
+          state.stage = 'ready';
+        } else {
+          state.error = chosen.bad
+            ? '官方 Android 4.46 APK 不含该材料'
+            : '无法从该 APK 提取有效签名材料';
+          state.stage = 'error';
+        }
+        render();
+      }, 1100);
+    } else if (a === 'reimport') {
+      state.stage = 'setup';
+      state.selected = null;
+      render();
+    } else if (a === 'back-picker') {
+      state.stage = 'picker';
+      state.selected = null;
+      render();
+    } else if (a === 'continue-login') {
+      toast('原型：进入登录页（上屏二维码 / 下屏扫码与短信）');
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

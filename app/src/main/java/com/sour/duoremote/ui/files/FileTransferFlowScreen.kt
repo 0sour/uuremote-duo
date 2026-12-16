@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +74,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -100,6 +103,7 @@ import com.sour.duoremote.session.TransferHistoryItem
 import com.sour.duoremote.session.TransferHistoryStatus
 import com.sour.duoremote.session.TransferItemType
 import com.sour.duoremote.session.TransferTask
+import com.sour.duoremote.ui.components.duoFocusRing
 import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
@@ -110,13 +114,13 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-internal val FlowAccentLine = LumaColors.Accent.copy(alpha = 0.38f)
-internal val FlowAccentSoft = LumaColors.Accent.copy(alpha = 0.12f)
-internal val FlowSuccessSoft = LumaColors.Success.copy(alpha = 0.12f)
-internal val FlowSuccessLine = LumaColors.Success.copy(alpha = 0.28f)
-internal val FlowDangerSoft = LumaColors.Error.copy(alpha = 0.08f)
-internal val FlowDangerLine = LumaColors.Error.copy(alpha = 0.32f)
-internal val FlowRowSelected = LumaColors.Accent.copy(alpha = 0.09f)
+internal val FlowAccentLine: Color @Composable get() = LumaColors.Accent.copy(alpha = 0.38f)
+internal val FlowAccentSoft: Color @Composable get() = LumaColors.Accent.copy(alpha = 0.12f)
+internal val FlowSuccessSoft: Color @Composable get() = LumaColors.Success.copy(alpha = 0.12f)
+internal val FlowSuccessLine: Color @Composable get() = LumaColors.Success.copy(alpha = 0.28f)
+internal val FlowDangerSoft: Color @Composable get() = LumaColors.Error.copy(alpha = 0.08f)
+internal val FlowDangerLine: Color @Composable get() = LumaColors.Error.copy(alpha = 0.32f)
+internal val FlowRowSelected: Color @Composable get() = LumaColors.Accent.copy(alpha = 0.09f)
 
 internal fun formatTransferSize(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
@@ -226,7 +230,27 @@ fun FileTransferFlowScreen(
     onClearMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
+    fun handleBrowserBack() {
+        when (filesUi.screen) {
+            FilesScreenPage.DOWNLOAD_REMOTE,
+            FilesScreenPage.UPLOAD_REMOTE,
+            -> if (remoteState.parentPath() != null) onRemoteUp() else onBack()
+
+            FilesScreenPage.DOWNLOAD_LOCAL,
+            FilesScreenPage.UPLOAD_LOCAL,
+            -> if (localFilesUi.stack.size > 1 && !localFilesUi.permissionPrompt) {
+                onLocalUp()
+            } else {
+                onBack()
+            }
+
+            FilesScreenPage.HOME, FilesScreenPage.QUEUE -> onBack()
+        }
+    }
+    BackHandler(
+        enabled = !filesUi.pathEditorOpen && !filesUi.clearHistoryConfirm,
+        onBack = ::handleBrowserBack,
+    )
     val message = filesUi.error ?: filesUi.notice
     var toastText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(message) {
@@ -258,9 +282,11 @@ fun FileTransferFlowScreen(
             .fillMaxSize()
             .background(LumaColors.Bg)
             .onPreviewKeyEvent { event ->
+                // Dialogs own their own Back/B handling and focus trap.
+                if (filesUi.pathEditorOpen || filesUi.clearHistoryConfirm) return@onPreviewKeyEvent false
                 if (event.key == Key.ButtonB || event.key == Key.Back || event.key == Key.Escape) {
                     if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                        onBack()
+                        handleBrowserBack()
                     }
                     true
                 } else {
@@ -389,7 +415,11 @@ fun FileTransferFlowScreen(
             }
         }
 
-        if (filesUi.pathEditorOpen) {
+        AnimatedVisibility(
+            visible = filesUi.pathEditorOpen,
+            enter = fadeIn(tween(LumaMotion.ValueIn)),
+            exit = fadeOut(tween(LumaMotion.ValueOut)),
+        ) {
             FlowPathDialog(
                 filesUi = filesUi,
                 focusRequester = pathFocus,
@@ -398,7 +428,11 @@ fun FileTransferFlowScreen(
             )
         }
 
-        if (filesUi.clearHistoryConfirm) {
+        AnimatedVisibility(
+            visible = filesUi.clearHistoryConfirm,
+            enter = fadeIn(tween(LumaMotion.ValueIn)),
+            exit = fadeOut(tween(LumaMotion.ValueOut)),
+        ) {
             FlowConfirmDialog(
                 title = "清空历史记录？",
                 body = "将删除最近传输记录，不会删除已下载的文件。",
@@ -443,6 +477,7 @@ internal fun FlowTopBar(
     onBack: (() -> Unit)?,
     trailing: @Composable () -> Unit = {},
 ) {
+    val outlineColor = LumaColors.Outline
     Row(
         Modifier
             .fillMaxWidth()
@@ -450,7 +485,7 @@ internal fun FlowTopBar(
             .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    color = LumaColors.Outline,
+                    color = outlineColor,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx(),
@@ -754,7 +789,7 @@ private fun QueueLaunchCard(
                 .clip(RoundedCornerShape(8.dp))
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF181E27), LumaColors.Surface1),
+                        colors = listOf(LumaColors.Surface2, LumaColors.Surface1),
                         start = Offset(0f, 0f),
                         end = Offset(900f, 600f),
                     ),
@@ -954,7 +989,7 @@ private fun HalfLaunchCard(
                 .clip(RoundedCornerShape(8.dp))
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF181E27), LumaColors.Surface1),
+                        colors = listOf(LumaColors.Surface2, LumaColors.Surface1),
                         start = Offset(0f, 0f),
                         end = Offset(800f, 700f),
                     ),
@@ -1088,6 +1123,11 @@ internal fun FlowBadge(
 
 @Composable
 internal fun FlowProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp) {
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(LumaMotion.Select),
+        label = "flow-progress",
+    )
     Box(
         modifier
             .fillMaxWidth()
@@ -1097,7 +1137,7 @@ internal fun FlowProgressBar(progress: Float, modifier: Modifier = Modifier, hei
     ) {
         Box(
             Modifier
-                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxWidth(animated)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(height / 2))
                 .background(LumaColors.Accent),
@@ -1120,25 +1160,37 @@ internal fun FlowButton(
     cornerRadius: Dp = 5.5.dp,
     focusRequester: FocusRequester? = null,
 ) {
-    val bg = when {
-        !enabled -> LumaColors.Surface2
-        primary -> LumaColors.Accent
-        danger -> FlowDangerSoft
-        ghost -> Color.Transparent
-        else -> LumaColors.Surface2
-    }
-    val border = when {
-        !enabled -> LumaColors.Outline
-        primary -> LumaColors.Accent
-        danger -> FlowDangerLine
-        else -> LumaColors.Outline
-    }
-    val fg = when {
-        !enabled -> LumaColors.Tertiary.copy(alpha = 0.5f)
-        primary -> LumaColors.OnAccent
-        danger -> LumaColors.Error
-        else -> LumaColors.Text
-    }
+    val bg by animateColorAsState(
+        targetValue = when {
+            !enabled -> LumaColors.Surface2
+            primary -> LumaColors.Accent
+            danger -> FlowDangerSoft
+            ghost -> Color.Transparent
+            else -> LumaColors.Surface2
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "flow-btn-bg",
+    )
+    val border by animateColorAsState(
+        targetValue = when {
+            !enabled -> LumaColors.Outline
+            primary -> LumaColors.Accent
+            danger -> FlowDangerLine
+            else -> LumaColors.Outline
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "flow-btn-border",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            !enabled -> LumaColors.Tertiary.copy(alpha = 0.5f)
+            primary -> LumaColors.OnAccent
+            danger -> LumaColors.Error
+            else -> LumaColors.Text
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "flow-btn-fg",
+    )
     LumaFocusable(
         onClick = onClick,
         modifier = modifier.height(height),
@@ -1349,7 +1401,21 @@ private fun QueueTabButton(
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
 ) {
-    val bg = if (active) FlowAccentSoft else Color.Transparent
+    val bg by animateColorAsState(
+        targetValue = if (active) FlowAccentSoft else Color.Transparent,
+        animationSpec = tween(LumaMotion.Select),
+        label = "queue-tab-bg",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (active) LumaColors.Accent else LumaColors.Secondary,
+        animationSpec = tween(LumaMotion.Select),
+        label = "queue-tab-label",
+    )
+    val countColor by animateColorAsState(
+        targetValue = if (active) LumaColors.Accent else LumaColors.Tertiary,
+        animationSpec = tween(LumaMotion.Select),
+        label = "queue-tab-count",
+    )
     LumaFocusable(
         onClick = onClick,
         modifier = Modifier.height(23.dp),
@@ -1368,14 +1434,14 @@ private fun QueueTabButton(
                 label,
                 fontSize = 9.5.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (active) LumaColors.Accent else LumaColors.Secondary,
+                color = labelColor,
             )
             Spacer(Modifier.width(4.dp))
             Text(
                 "$count",
                 fontSize = 7.5.sp,
                 fontFamily = FontFamily.Monospace,
-                color = if (active) LumaColors.Accent else LumaColors.Tertiary,
+                color = countColor,
             )
         }
     }
@@ -1487,7 +1553,7 @@ private fun QueueTaskCard(
     val border = if (running) FlowAccentLine else LumaColors.Outline
     val bg = if (running) {
         Brush.linearGradient(
-            listOf(Color(0xFF18212B), LumaColors.Surface1),
+            listOf(LumaColors.Surface2, LumaColors.Surface1),
             start = Offset(0f, 0f),
             end = Offset(1000f, 500f),
         )
@@ -1851,25 +1917,48 @@ private fun FlowPathDialog(
     onDismiss: () -> Unit,
 ) {
     val keys = rememberFlowKeysHint()
+    val cancelFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
+    var focusIndex by remember { mutableStateOf(0) }
+    var pathFocused by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    LaunchedEffect(Unit) {
+        shown = true
+        delay(45)
+        runCatching { focusRequester.requestFocus() }
+    }
+    BackHandler(onBack = onDismiss)
     val appear by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(LumaMotion.OverlayIn),
         label = "path-dialog-appear",
     )
+    fun moveFocusTo(index: Int) {
+        focusIndex = (index + 3) % 3
+        val target = when (focusIndex) {
+            1 -> cancelFocus
+            2 -> confirmFocus
+            else -> focusRequester
+        }
+        runCatching { target.requestFocus() }
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .imePadding()
-            .background(Color.Black.copy(alpha = 0.62f * appear))
-            .clickable(onClick = {}),
+            .imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.62f * appear))
+                .clickable(onClick = onDismiss),
+        )
         Column(
             Modifier
                 .padding(top = 8.dp)
-                .width(500.dp)
+                .widthIn(max = 500.dp)
+                .fillMaxWidth(0.94f)
                 .graphicsLayer {
                     alpha = appear
                     scaleX = 0.97f + 0.03f * appear
@@ -1879,6 +1968,44 @@ private fun FlowPathDialog(
                 .clip(RoundedCornerShape(10.dp))
                 .background(LumaColors.Surface2)
                 .border(1.dp, LumaColors.OutlineStrong, RoundedCornerShape(10.dp))
+                .onPreviewKeyEvent { event ->
+                    when (event.key) {
+                        Key.ButtonB, Key.Back, Key.Escape -> {
+                            if (event.type == KeyEventType.KeyDown &&
+                                event.nativeKeyEvent.repeatCount == 0
+                            ) {
+                                onDismiss()
+                            }
+                            true
+                        }
+
+                        Key.Tab -> {
+                            if (event.type == KeyEventType.KeyDown) {
+                                moveFocusTo(if (event.nativeKeyEvent.isShiftPressed) focusIndex - 1 else focusIndex + 1)
+                            }
+                            true
+                        }
+
+                        Key.DirectionDown -> {
+                            if (event.type == KeyEventType.KeyDown) moveFocusTo(focusIndex + 1)
+                            true
+                        }
+
+                        Key.DirectionUp -> {
+                            if (event.type == KeyEventType.KeyDown) moveFocusTo(focusIndex - 1)
+                            true
+                        }
+
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            if (focusIndex != 0 && event.type == KeyEventType.KeyDown) {
+                                moveFocusTo(focusIndex + if (event.key == Key.DirectionRight) 1 else -1)
+                            }
+                            focusIndex != 0
+                        }
+
+                        else -> false
+                    }
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1889,6 +2016,9 @@ private fun FlowPathDialog(
                 fontSize = 8.sp,
                 color = LumaColors.Tertiary,
             )
+            Box(
+                Modifier.fillMaxWidth().duoFocusRing(pathFocused, 7.dp, outer = true),
+            ) {
             OutlinedTextField(
                 value = filesUi.pathDraft,
                 onValueChange = { filesUi.pathDraft = it },
@@ -1909,8 +2039,26 @@ private fun FlowPathDialog(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { onConfirm() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged {
+                        pathFocused = it.isFocused
+                        if (it.isFocused) focusIndex = 0
+                    }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                            filesUi.pathDraft.text.isNotBlank()
+                        ) {
+                            onConfirm()
+                            true
+                        } else {
+                            false
+                        }
+                    },
             )
+            }
             if (filesUi.error != null) {
                 Text(filesUi.error.orEmpty(), fontSize = 8.sp, color = LumaColors.Error)
             }
@@ -1919,7 +2067,15 @@ private fun FlowPathDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FlowButton(label = "取消", onClick = onDismiss, ghost = true, height = 25.dp, fontSize = 9f)
+                FlowButton(
+                    label = "取消",
+                    onClick = onDismiss,
+                    ghost = true,
+                    height = 25.dp,
+                    fontSize = 9f,
+                    focusRequester = cancelFocus,
+                    modifier = Modifier.onFocusChanged { if (it.isFocused) focusIndex = 1 },
+                )
                 FlowButton(
                     label = "前往",
                     onClick = onConfirm,
@@ -1927,6 +2083,8 @@ private fun FlowPathDialog(
                     enabled = filesUi.pathDraft.text.isNotBlank(),
                     height = 25.dp,
                     fontSize = 9f,
+                    focusRequester = confirmFocus,
+                    modifier = Modifier.onFocusChanged { if (it.isFocused) focusIndex = 2 },
                 )
             }
             Text(keys, fontSize = 7.sp, color = LumaColors.Tertiary)
@@ -1951,6 +2109,7 @@ internal fun FlowConfirmDialog(
         delay(45)
         runCatching { cancelFocus.requestFocus() }
     }
+    BackHandler(onBack = onDismiss)
     val appear by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(LumaMotion.OverlayIn),
@@ -1995,7 +2154,8 @@ internal fun FlowConfirmDialog(
     ) {
         Column(
             Modifier
-                .width(280.dp)
+                .widthIn(max = 280.dp)
+                .fillMaxWidth(0.88f)
                 .graphicsLayer {
                     alpha = appear
                     scaleX = 0.97f + 0.03f * appear

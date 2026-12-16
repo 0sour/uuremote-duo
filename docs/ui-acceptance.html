@@ -391,7 +391,7 @@
         { id: 'upd-site', pri: 'P0', title: '下载站打开正常：HTTPS、图标、标题、0.5.0 历史版本卡片', hint: 'https://duo-remote.sourden.xyz/ 页面无错位/乱码；HTTP 自动跳 HTTPS。' },
         { id: 'upd-tutorial', pri: 'P0', title: '「首次使用教程」完整显示（含官方 TV 3.5.0 APK 导入步骤）', hint: '6 步流程与「Android 4.46 APK 不可用、须用 TV 3.5.0」警告清晰可见。' },
         { id: 'upd-mobile', pri: 'P1', title: '下载站在手机/窄屏宽度排版正常', hint: '按钮换行、教程卡片与历史版本不重叠，无横向滚动。' },
-        { id: 'upd-auto', pri: 'P0', title: '启动自动检查到新版本：设置/上屏出现“发现新版本 vX.Y.Z”', hint: 'staging 用 /test/ 测试包；正式发布后用正式源。失败应静默不打扰。' },
+        { id: 'upd-auto', pri: 'P0', title: '启动自动检查到新版本：主页左侧栏底部出现可选中「新版本」胶囊，不再占用上屏', hint: 'staging 用 /test/ 测试包；正式发布后用正式源。失败应静默不打扰。' },
         { id: 'upd-toggle-off', pri: 'P1', title: '关闭「打开应用时自动检查更新」后重启不再自动检查/提示' },
         { id: 'upd-toggle-on', pri: 'P1', title: '重新开启自动检查后，下次启动会检查；同一进程不重复检查' },
         { id: 'upd-manual', pri: 'P0', title: '设置 → 关于 → 检查更新：打开内嵌更新层，版本/大小/日期/说明/SHA 短值正确', hint: 'overlay 非系统弹窗；B 关闭、焦点恢复；加载/已是最新/失败状态都有文案。' },
@@ -407,9 +407,9 @@
       ]
     },
     {
-      id: 'keyboard', title: '2. 自制键盘 v3', desc: 'Esc/Tab/Caps/Del/Win、Fn 层、按下反馈、虚拟小红点',
+      id: 'keyboard', title: '2. 自制键盘 v3', desc: 'Esc/Tab/Caps/Del/Win、Fn 层、按下反馈、右下角小触摸板',
       items: [
-        { id: 'kb-layout', pri: 'P0', title: '5 行布局：Esc/Tab/Caps/Del/Win/双 Ctrl/Alt/Fn/中英，无方向键', hint: '右下角为 2.5 格宽 × 2 行高的「鼠标 小红点」区。' },
+        { id: 'kb-layout', pri: 'P0', title: '5 行布局：Esc/Tab/Caps/Del/Win/双 Ctrl/Alt/Fn/中英，无方向键', hint: '右下角为 2.5 格宽 × 2 行高的「触控板」区（左键/右键按钮）。' },
         { id: 'kb-press-anim', pri: 'P0', title: '按下动画：键帽下沉/缩放、高亮描边、松手回弹流畅', hint: '按下瞬间触发而不是松手才动；连续快速按键不卡住。' },
         { id: 'kb-haptic', pri: 'P0', title: '按下有明确短震（12ms）；长按连发也有反馈', hint: '关闭全局「触感反馈」后不再震动；开启后恢复。' },
         { id: 'kb-sound', pri: 'P2', title: '按键音：开启后有系统按键声（默认关）', hint: '设置 → 声音 → 按键音；与触感互不干扰。' },
@@ -423,9 +423,9 @@
         { id: 'kb-fn', pri: 'P0', title: 'Fn 层：数字行变 F1–F12、Esc 变 `~、Fn LED 亮；再按恢复', hint: '检查 F1/F5/F12 等发送到远端正确；切换时标签与角标正确。' },
         { id: 'kb-lang', pri: 'P1', title: '中/英：发送 Ctrl+Space 并释放一次性修饰键', hint: '同时清掉已点亮的 Shift/Ctrl/Alt/Win，Caps/Fn 保持。' },
         { id: 'kb-symbols', pri: 'P1', title: '符号键 [ ] \\ ; \' , . / - = 输出正确' },
-        { id: 'kb-nub-move', pri: 'P0', title: '小红点 nub：拖动控制远端鼠标，偏移越大越快，方向准确，松手停止并回弹', hint: '轻推慢移、重推加速；光标在 1080p 远程桌面上可精确定位。' },
-        { id: 'kb-nub-click', pri: 'P0', title: 'nub 轻点 = 左键；左键/右键按钮生效；双指在 nub 上拖动 = 滚轮', hint: '左键按钮与右键按钮独立可用；双指滚动方向正确。' },
-        { id: 'kb-nub-feel', pri: 'P1', title: '小红点尺寸/位置/速度/死区/按键大小手感合适', hint: '如不顺手请直接记问题：希望更大、更快/更慢、换位置或加中键。' },
+        { id: 'kb-nub-move', pri: 'P0', title: '小触摸板：单指拖动控制远端鼠标，方向准确、速度合适，松手停止', hint: '相对移动：向右拖光标向右，轻拖精确、快拖覆盖大范围；光标在 1080p 远程桌面上可定位。' },
+        { id: 'kb-nub-click', pri: 'P0', title: '小触摸板轻点 = 左键；左键/右键按钮生效；双指拖动 = 滚轮', hint: '左键按钮与右键按钮独立可用；双指滚动方向正确。' },
+        { id: 'kb-nub-feel', pri: 'P1', title: '小触摸板尺寸/位置/速度/按键大小手感合适', hint: '如不顺手请直接记问题：希望更大、更快/更慢、换位置或加中键。' },
         { id: 'kb-style', pri: 'P2', title: '键帽风格 A（Luma）观感确认；是否需要 B 高对比扁平', hint: '可备注是否要应用内风格切换。' },
       ]
     },
@@ -433,13 +433,14 @@
       id: 'ime', title: '3. 系统输入法展开态', desc: 'Gboard/搜狗展开时紧凑输入条 + 全宽触控板',
       items: [
         { id: 'ime-open', pri: 'P0', title: '切到「系统输入法」后输入框自动聚焦并弹出系统键盘', hint: 'Gboard/搜狗候选和按键由系统绘制。' },
-        { id: 'ime-compact', pri: 'P0', title: '展开后自动紧凑：单行输入条 + 全宽触控板 + 右侧左/右/中键，不被键盘遮挡', hint: '输入条含「系统输入法」标签、输入框、发送按钮。' },
+        { id: 'ime-compact', pri: 'P0', title: '展开后自动紧凑：单行输入条 + 全宽触控板 + 右侧左/右/中键，不被键盘遮挡', hint: '输入条含可点的「自制键盘」切换按钮、输入框、发送按钮。' },
         { id: 'ime-focus', pri: 'P0', title: '布局切换时输入焦点保持，键盘不闪退、不自动收起', hint: '展开/收起/输入/点按钮过程中焦点稳定。' },
         { id: 'ime-typing', pri: 'P0', title: '输入英文/中文候选上屏后文字到达远端光标；组合文本只在本机', hint: '拼音未上屏时不发送；退格/替换镜像到远端。' },
         { id: 'ime-touch', pri: 'P0', title: '紧凑触控板：单指移动、点按左键、双指滚动正常' },
         { id: 'ime-buttons', pri: 'P1', title: '左/右键/中键按钮好按且生效；左键主按钮明显' },
         { id: 'ime-send', pri: 'P1', title: '发送按钮 / 键盘 Enter 都能发送 Enter' },
         { id: 'ime-collapse', pri: 'P1', title: '收起系统键盘后恢复原左右布局（输入框 + 迷你触控板）' },
+        { id: 'ime-switch', pri: 'P0', title: '系统键盘展开时，左上角「自制键盘」按钮可点，切回自制键盘并收起系统键盘', hint: '按钮应在 Gboard 上方的紧凑条内，不被输入法遮挡。' },
       ]
     },
     {
@@ -459,6 +460,10 @@
         { id: 'st-details', pri: 'P1', pc: true, title: '详情页只读展示 FPS/码率/RTT+解码/丢包/编码/首帧/丢帧', hint: '不出现按钮；延迟显示为网络+解码之和。' },
         { id: 'st-reconnect', pri: 'P2', pc: true, title: '断网/电脑端异常自动重连 2/4/8s 提示与恢复（可选）' },
         { id: 'st-single', pri: 'P2', pc: true, title: '单屏模式：串流抽屉/设置/触摸板冒烟正常' },
+        { id: 'st-bottom-capsule', pri: 'P0', pc: true, title: '下屏右上角状态胶囊显示实时分辨率与帧率（1920×1080 · 60 FPS），随画面动态变化', hint: '不是设置里的静态档位；画面变化/掉帧时数值应跟随 stats 更新。' },
+        { id: 'st-local-lit', pri: 'P1', title: '状态胶囊右侧「本机点亮」胶囊可点，切换本机常亮并持久化', hint: '点亮时高亮、关闭后允许自动息屏；与串流设置「串流时保持常亮」同步。' },
+        { id: 'st-top-osd', pri: 'P0', pc: true, title: '上屏状态胶囊显示串流信息（分辨率 · FPS · RTT+解码），不再只显示设备名' },
+        { id: 'st-osd-config', pri: 'P1', title: '串流设置 → 显示 / 全局设置 → 画面可改上屏状态胶囊位置（左上/右上/左下/右下）与透明度（100/80/60/40%），即时生效并持久化', hint: '位置贴合对应角落并留边距；透明度影响整个胶囊。' },
         { id: 'st-top', pri: 'P0', pc: true, title: '上屏全程只读：无焦点环、无本地按钮响应' },
       ]
     },
@@ -539,7 +544,7 @@
       id: 'settings', title: '10. 设置 / 壳层 / 生命周期', desc: '设置完整性、持久化、手柄、单双屏与动画',
       items: [
         { id: 'set-global', pri: 'P0', title: '全局设置 8 类：画面/屏幕/超级屏/外设/安全/网络/外观/关于 切换正常' },
-        { id: 'set-stream', pri: 'P0', title: '串流设置 7 类：画面/显示/手柄/触摸板与键盘/声音/安全/主机 切换正常' },
+        { id: 'set-stream', pri: 'P0', title: '串流设置 8 类：画面/显示/手柄/触摸板与键盘/声音/网络/安全/主机 切换正常' },
         { id: 'set-confirm', pri: 'P0', title: '「应用并重连」「恢复默认」二次确认层正常；取消不修改设置' },
         { id: 'set-persist', pri: 'P0', title: '设置持久化：重启 App 后 codec/真彩/HDR/缩放/输入模式/触感/按键音/更新开关保持' },
         { id: 'set-gamepad', pri: 'P0', pc: true, title: '串流时实体手柄直通远端、不操作本地 UI；本地页面手柄焦点/导航正常' },
@@ -560,8 +565,29 @@
         { id: 'bd-silent', pri: 'P2', title: '静默安装/自动下载安装：不做，始终由系统安装器确认', hint: '无需测试。' },
         { id: 'bd-other', pri: 'P2', title: '多语言、麦克风、触屏虚拟按键/宏/轮盘：不做', hint: '无需测试。' },
       ]
-    }
-  ];
+    },
+    {
+      id: 'audit', title: '12. 本次审查修复专项', desc: '主题/诊断/手柄模式/设置一致性/焦点与动画等新增修复复测',
+      items: [
+        { id: 'aud-theme-entry', pri: 'P0', title: '设置 → 外观 → 主题：深色 / 浅色 / 跟随系统可切换并持久化', hint: '切换后 Shell、账号、文件、更新、弹窗、串流下屏工具条与面板都随主题变化；重启后保留。' },
+        { id: 'aud-light', pri: 'P0', title: '浅色主题全页面可读性检查', hint: '设备/账号/设置/文件/更新/登录/首次使用/串流面板逐页检查文字/边框/选中态/焦点环；视频画布、自制键盘键帽、视频 OSD 仍保持深色对比。' },
+        { id: 'aud-theme-system', pri: 'P1', title: '跟随系统主题随系统深色/浅色切换', hint: '切换系统外观后应用配色与状态栏图标即时更新。' },
+        { id: 'aud-diag', pri: 'P0', title: '诊断统计开关：关闭隐藏详情数字/事件，开启恢复', hint: '设置 → 网络或串流设置 → 网络切换；关闭时详情页显示“诊断统计已关闭”提示；上屏 OSD 与下屏状态胶囊仍始终显示 FPS/分辨率。' },
+        { id: 'aud-input-persist', pri: 'P0', title: '上屏输入（关闭/触屏/触摸板）在全局与串流设置共用并跨会话保留', hint: '双屏和单屏都生效；旧版本开启“直接触摸视频”的用户升级后应自动变为触屏。' },
+        { id: 'aud-fileonly', pri: 'P0', title: '设备管理 → 文件传输：自动连接后停在文件页且不请求桌面采集/手柄', hint: '设备离线时该入口禁用并提示；连接成功后直接进入文件页，返回键/返回按钮断开文件专用会话并回到设备页。' },
+        { id: 'aud-gamepad-mode', pri: 'P0', title: '手柄模式：直连电脑（默认）/ 桌面 / FPS / 模拟器，全局/串流设置同步', hint: '直连电脑走远端原生手柄；其余模式只发键鼠 RPC；打开本地菜单/系统输入法/仅观看时释放输入，关闭后恢复。' },
+        { id: 'aud-settings-sync', pri: 'P1', title: '全局与串流设置高频项双入口一致', hint: '画质含原画、灵敏度 0.6×–2.5×；常亮、三指键盘、自动重连、Y 轴反向、触感反馈、显示方向、诊断开关两边同步。' },
+        { id: 'aud-reset-defaults', pri: 'P1', title: '串流内恢复默认同时重置 OSD 位置/透明度/重连/触感/Y 轴反向', hint: '重置后重新打开串流设置逐项核对；全局恢复默认仍不清除登录态、签名材料和设备列表。' },
+        { id: 'aud-focus-press', pri: 'P1', title: '焦点环与按压反馈统一', hint: '外环 2dp 间隙 + 2dp 环、圆角跟随控件；Shell/文件/更新/登录/APK 选择/本地菜单触摸按下有 90ms 缩放反馈；焦点环位置即时不延迟。' },
+        { id: 'aud-anim', pri: 'P1', title: '补齐的基础动画抽查', hint: '详情数值/事件、OSD 位置透明度、单屏工具箱滑入、上屏页面切换、文件上屏概览、更新页状态/进度/源按钮、设备详情、设置开关/分段、弹窗入场；退出动画正常无闪烁。' },
+        { id: 'aud-file-dialog', pri: 'P0', title: '文件传输路径弹窗/清空确认弹窗：返回键只关闭弹窗、焦点不逃逸、点遮罩关闭', hint: '路径弹窗内 B/Back/Esc 关闭弹窗而不是退出文件页；清空历史确认同样；底部按钮可达；列表返回父目录定位选中原文件夹。' },
+        { id: 'aud-gating', pri: 'P1', title: '仅观看与会员门控：超级屏分辨率/缩放、虚拟屏、切屏、隐私、真彩/HDR', hint: '仅观看下超级屏分辨率/缩放禁用并提示；免费版超级屏/虚拟屏/切屏/真彩/HDR 被拒绝并提示 VIP/SVIP；未知会员状态保持宽容。' },
+        { id: 'aud-notices', pri: 'P1', title: '主机协议提示：采集异常/锁屏安全桌面/画面权限/分辨率变化显示在详情事件与本地菜单', hint: '无需敏感信息；警告类提示会在串流内 toast 并写入最近事件。' },
+        { id: 'aud-expired', pri: 'P0', title: '登录过期提示覆盖串流/单屏/Shell 全部页面，点击「去登录」释放会话回登录页', hint: '任意接口返回登录失效时都应弹出；确认后断开连接并进入登录页。' },
+        { id: 'aud-multitrack', pri: 'P1', title: '>1 条视频轨道时在「屏幕」面板出现视频轨道选择并显示 RPC 错误', hint: '单轨时不显示；SendVideoTrackRequest 错误码会提示。' },
+        { id: 'aud-details-real', pri: 'P2', title: '详情页不再显示硬编码“自适应/局域网/P2P 直连”', hint: '显示实时码率/延迟提示、基于 RTT 的链路标签和实际协商编码（H.264/H.265）。' },
+      ]
+    }];
 
   // Flat lookups
   const MODULE_BY_ID = {};

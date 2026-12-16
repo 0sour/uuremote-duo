@@ -41,6 +41,7 @@ import com.sour.duoremote.R
 import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.ui.home.DemoDevice
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaPageTransition
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
 
@@ -61,18 +62,20 @@ fun DuoTopScreen(
     settingsTop: DuoSettingsTop?,
     sessionStatus: String?,
     version: String,
-    updateVersion: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LumaColors.Accent
+    val signalColor = LumaColors.Signal
+    val stageColor = LumaColors.Bg
     Box(
         modifier
             .fillMaxSize()
-            .background(LumaColors.StageBg),
+            .background(stageColor),
     ) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(LumaColors.Accent.copy(alpha = 0.12f), Color.Transparent),
+                    colors = listOf(accentColor.copy(alpha = 0.12f), Color.Transparent),
                     center = Offset(size.width * 0.76f, size.height * 0.46f),
                     radius = size.minDimension * 0.55f,
                 ),
@@ -80,7 +83,7 @@ fun DuoTopScreen(
                 center = Offset(size.width * 0.76f, size.height * 0.46f),
             )
             drawCircle(
-                color = LumaColors.Signal.copy(alpha = 0.05f),
+                color = signalColor.copy(alpha = 0.05f),
                 radius = size.minDimension * 0.34f,
                 center = Offset(size.width * 0.12f, size.height * 0.9f),
             )
@@ -92,31 +95,36 @@ fun DuoTopScreen(
         ) {
             TopBrandLine(destination)
             Spacer(Modifier.weight(1f))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TopCopy(
-                    destination = destination,
-                    device = device,
-                    deviceCount = deviceCount,
-                    onlineCount = onlineCount,
-                    accountName = accountName,
-                    member = member,
-                    preferenceSummary = preferenceSummary,
-                    settingsTop = settingsTop,
-                    sessionStatus = sessionStatus,
-                    version = version,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(28.dp))
-                TopVisual(
-                    destination = destination,
-                    device = device,
-                    accountName = accountName,
-                    member = member,
-                    modifier = Modifier.width(300.dp).height(230.dp),
-                )
+            LumaPageTransition(
+                target = destination,
+                modifier = Modifier.fillMaxWidth(),
+            ) { dest ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TopCopy(
+                        destination = dest,
+                        device = device,
+                        deviceCount = deviceCount,
+                        onlineCount = onlineCount,
+                        accountName = accountName,
+                        member = member,
+                        preferenceSummary = preferenceSummary,
+                        settingsTop = settingsTop,
+                        sessionStatus = sessionStatus,
+                        version = version,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(28.dp))
+                    TopVisual(
+                        destination = dest,
+                        device = device,
+                        accountName = accountName,
+                        member = member,
+                        modifier = Modifier.width(300.dp).height(230.dp),
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             Row(
@@ -129,14 +137,6 @@ fun DuoTopScreen(
                     color = LumaColors.Tertiary,
                 )
                 Spacer(Modifier.weight(1f))
-                if (!updateVersion.isNullOrBlank()) {
-                    Text(
-                        text = "发现新版本 v$updateVersion",
-                        style = LumaType.micro,
-                        color = LumaColors.Accent,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                }
                 Text(
                     text = version,
                     style = LumaType.micro,
@@ -221,10 +221,6 @@ private fun TopCopy(
                     if (device.os.isNotBlank() && device.os != "—") {
                         append(" · ")
                         append(device.os)
-                    }
-                    if (device.lastSeen.isNotBlank() && device.lastSeen != "—") {
-                        append(" · ")
-                        append(device.lastSeen)
                     }
                 }
             } else {

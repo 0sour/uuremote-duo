@@ -17,9 +17,6 @@ data class LocalVolume(
     val detail: String = "",
 )
 
-/** Local picker focus zones; every action is reachable with the D-pad and confirm. */
-enum class LocalPickerRegion { RAIL, PATH, LIST, ACTIONS }
-
 /** One entry in the in-app local browser. */
 data class LocalEntry(
     val name: String,
@@ -39,17 +36,10 @@ data class LocalLocation(
     val path: String,
 )
 
-data class PendingDownload(
-    val name: String,
-    val remotePath: String,
-    val size: Long,
-    val isFolder: Boolean = false,
-)
-
 /**
  * Activity-scoped state for the app-built local file browser. It deliberately contains no
- * Android IO: [com.sour.duoremote.MainActivity] loads listings and creates streams, so this state
- * can be unit-tested and shared by the Activity and bottom Presentation.
+ * Android IO: [com.sour.duoremote.MainActivity] and the key-setup controller load listings, so
+ * this state can be unit-tested and shared by the Activity and bottom Presentation.
  */
 class LocalFilesUiState {
     var visible by mutableStateOf(false)
@@ -62,27 +52,12 @@ class LocalFilesUiState {
         private set
     var entries by mutableStateOf<List<LocalEntry>>(emptyList())
         private set
-    /** Files marked for a multi-file upload; keyed by their stable local path. */
-    var marked by mutableStateOf<Map<String, LocalEntry>>(emptyMap())
-        private set
     var index by mutableStateOf(0)
         private set
-    var region by mutableStateOf(LocalPickerRegion.LIST)
-    var railIndex by mutableStateOf(0)
-    /** Index into the right-hand action list while [region] is ACTIONS. */
-    var actionIndex by mutableStateOf(0)
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var notice by mutableStateOf<String?>(null)
-        private set
-    var remoteDir by mutableStateOf("")
-        private set
-    var pendingDownloads by mutableStateOf<List<PendingDownload>>(emptyList())
-        private set
-    val pendingDownload: PendingDownload?
-        get() = pendingDownloads.firstOrNull()
     var permissionPrompt by mutableStateOf(false)
         private set
     private var pendingBackParent by mutableStateOf<String?>(null)
@@ -103,36 +78,15 @@ class LocalFilesUiState {
     val selected: LocalEntry?
         get() = entries.getOrNull(index.coerceIn(0, maxOf(0, entries.size - 1)))
 
-    val markedEntries: List<LocalEntry>
-        get() = marked.values.sortedBy { it.name.lowercase() }
-
-    fun isMarked(entry: LocalEntry): Boolean = entry.path in marked
-
-    fun toggleMarked(entry: LocalEntry) {
-        if (entry.isDirectory) return
-        marked = if (entry.path in marked) marked - entry.path else marked + (entry.path to entry)
-    }
-
-    fun clearMarked() {
-        marked = emptyMap()
-    }
-
-    fun open(mode: LocalPickerMode, remoteDir: String, pending: List<PendingDownload>) {
+    fun open(mode: LocalPickerMode) {
         this.mode = mode
-        this.remoteDir = remoteDir
-        pendingDownloads = pending
         visible = true
         stack = emptyList()
         entries = emptyList()
-        marked = emptyMap()
         index = 0
         loading = false
         error = null
-        notice = null
         permissionPrompt = false
-        region = LocalPickerRegion.LIST
-        actionIndex = 0
-        railIndex = 0
         pendingBackParent = null
         pendingBackChild = null
         restoreFocusIndex = null
@@ -141,21 +95,14 @@ class LocalFilesUiState {
 
     fun updateVolumes(volumes: List<LocalVolume>) {
         this.volumes = volumes
-        if (volumes.isEmpty()) {
-            railIndex = 0
-        } else {
-            railIndex = railIndex.coerceIn(0, volumes.lastIndex)
-        }
     }
 
     fun beginAt(location: LocalLocation) {
         stack = listOf(location)
         entries = emptyList()
         index = 0
-        railIndex = volumes.indexOfFirst { it.id == location.volumeId }.coerceAtLeast(0)
         loading = true
         error = null
-        notice = null
         permissionPrompt = false
         pendingBackParent = null
         pendingBackChild = null
@@ -169,7 +116,6 @@ class LocalFilesUiState {
         index = 0
         loading = true
         error = null
-        notice = null
         permissionPrompt = false
         pendingBackParent = null
         pendingBackChild = null
@@ -186,7 +132,6 @@ class LocalFilesUiState {
         index = 0
         loading = true
         error = null
-        notice = null
         permissionPrompt = false
         val parent = stack.lastOrNull()
         pendingBackParent = parent?.path
@@ -202,7 +147,6 @@ class LocalFilesUiState {
         index = 0
         loading = true
         error = null
-        notice = null
         pendingBackParent = null
         pendingBackChild = null
         restoreFocusIndex = null
@@ -235,8 +179,7 @@ class LocalFilesUiState {
         entries = emptyList()
         index = 0
         loading = false
-        error = null
-        notice = message
+        error = message
         permissionPrompt = true
         loadToken++
     }
@@ -262,48 +205,8 @@ class LocalFilesUiState {
         if (index >= 0) this.index = index
     }
 
-    fun moveIndex(delta: Int, count: Int) {
-        if (count <= 0) {
-            index = 0
-            return
-        }
-        index = (index + delta + count) % count
-    }
-
-    fun clamp(count: Int) {
-        index = index.coerceIn(0, maxOf(0, count - 1))
-    }
-
-    fun clampRail(count: Int) {
-        railIndex = railIndex.coerceIn(0, maxOf(0, count - 1))
-    }
-
-    fun moveRail(delta: Int, count: Int) {
-        if (count <= 0) {
-            railIndex = 0
-            return
-        }
-        railIndex = (railIndex + delta + count) % count
-    }
-
-    fun clampAction(count: Int) {
-        actionIndex = actionIndex.coerceIn(0, maxOf(0, count - 1))
-    }
-
-    fun moveAction(delta: Int, count: Int) {
-        if (count <= 0) {
-            actionIndex = 0
-            return
-        }
-        actionIndex = (actionIndex + delta + count) % count
-    }
-
     fun reportError(message: String?) {
         error = message
-    }
-
-    fun note(message: String?) {
-        notice = message
     }
 
     fun close() {
@@ -311,19 +214,13 @@ class LocalFilesUiState {
         volumes = emptyList()
         stack = emptyList()
         entries = emptyList()
-        marked = emptyMap()
         index = 0
         loading = false
         error = null
-        notice = null
         permissionPrompt = false
         pendingBackParent = null
         pendingBackChild = null
         restoreFocusIndex = null
-        region = LocalPickerRegion.LIST
-        actionIndex = 0
-        remoteDir = ""
-        pendingDownloads = emptyList()
         loadToken++
     }
 }

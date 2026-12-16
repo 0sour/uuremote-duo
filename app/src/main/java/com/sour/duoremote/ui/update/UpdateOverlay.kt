@@ -3,6 +3,13 @@
 package com.sour.duoremote.ui.update
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -45,6 +52,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -52,6 +60,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +74,7 @@ import com.sour.duoremote.ui.luma.LocalDuoFocusMemory
 import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.luma.lumaFocusRing
 import com.sour.duoremote.ui.shell.DuoTextButton
@@ -96,7 +106,14 @@ fun UpdateOverlay(
     val permissionFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
-    var firstState by remember { mutableStateOf(true) }
+    val focusManager = LocalFocusManager.current
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(LumaMotion.OverlayIn),
+        label = "update-overlay-in",
+    )
 
     val simpleMode = update == null ||
         state is UpdateUiState.Checking ||
@@ -121,33 +138,30 @@ fun UpdateOverlay(
         }
     }
 
-    LaunchedEffect(simpleMode) {
-        delay(80)
-        if (simpleMode) {
-            val target = when (state) {
-                is UpdateUiState.Error, UpdateUiState.Idle -> retryFocus
-                else -> closeFocus
-            }
-            runCatching { target.requestFocus() }
-        } else {
-            runCatching { infoFocus.requestFocus() }
-        }
+    val focusStage = when (val current = state) {
+        is UpdateUiState.Checking -> "checking"
+        is UpdateUiState.Latest -> "latest"
+        is UpdateUiState.Available -> "available"
+        is UpdateUiState.Downloading -> "downloading"
+        is UpdateUiState.Ready -> "ready"
+        is UpdateUiState.NeedsPermission -> "permission"
+        is UpdateUiState.Installing -> "installing"
+        is UpdateUiState.Error -> "error-${current.kind.name}"
+        UpdateUiState.Idle -> "idle"
     }
 
-    LaunchedEffect(state) {
-        if (firstState) {
-            firstState = false
-            return@LaunchedEffect
-        }
-        delay(70)
-        if (simpleMode) {
-            val target = when (state) {
+    LaunchedEffect(simpleMode, focusStage) {
+        // Detach focus from the underlying settings page immediately so its ring never
+        // lingers under the scrim while the overlay's first control receives focus.
+        focusManager.clearFocus(force = true)
+        delay(if (simpleMode) 60 else 80)
+        val target = if (simpleMode) {
+            when (state) {
                 is UpdateUiState.Error, UpdateUiState.Idle -> retryFocus
                 else -> closeFocus
             }
-            runCatching { target.requestFocus() }
         } else {
-            val target = when (val current = state) {
+            when (val current = state) {
                 is UpdateUiState.Downloading -> cancelFocus
                 is UpdateUiState.Ready -> installFocus
                 is UpdateUiState.NeedsPermission -> permissionFocus
@@ -155,15 +169,17 @@ fun UpdateOverlay(
                     if (current.kind == UpdateErrorKind.INSTALL) installFocus else {
                         if (update?.downloadUrl(UpdateSource.CN) != null) cnFocus else githubFocus
                     }
+
                 else -> if (update?.downloadUrl(UpdateSource.CN) != null) cnFocus else githubFocus
             }
-            runCatching { target.requestFocus() }
         }
+        runCatching { target.requestFocus() }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = overlayAlpha }
             .background(LumaColors.Scrim)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { currentClose() })
@@ -196,6 +212,11 @@ fun UpdateOverlay(
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
                     .widthIn(max = 600.dp)
+                    .graphicsLayer {
+                        alpha = overlayAlpha
+                        scaleX = 0.97f + 0.03f * overlayAlpha
+                        scaleY = 0.97f + 0.03f * overlayAlpha
+                    }
                     .heightIn(min = 340.dp, max = 392.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(LumaColors.Surface2)
@@ -302,6 +323,12 @@ private fun UpdateCheckPanel(
                     onClick = onClose,
                     focusRequester = closeFocus,
                     modifier = Modifier.fillMaxWidth(),
+                    extraFocusProperties = {
+                        left = closeFocus
+                        right = closeFocus
+                        up = closeFocus
+                        down = closeFocus
+                    },
                 )
             }
 
@@ -320,6 +347,12 @@ private fun UpdateCheckPanel(
                     accent = true,
                     focusRequester = closeFocus,
                     modifier = Modifier.fillMaxWidth(),
+                    extraFocusProperties = {
+                        left = closeFocus
+                        right = closeFocus
+                        up = closeFocus
+                        down = closeFocus
+                    },
                 )
             }
 
@@ -334,6 +367,12 @@ private fun UpdateCheckPanel(
                         onClick = onClose,
                         focusRequester = closeFocus,
                         modifier = Modifier.weight(1f),
+                        extraFocusProperties = {
+                            left = closeFocus
+                            right = retryFocus
+                            up = closeFocus
+                            down = closeFocus
+                        },
                     )
                     DuoTextButton(
                         "重试",
@@ -341,6 +380,12 @@ private fun UpdateCheckPanel(
                         accent = true,
                         focusRequester = retryFocus,
                         modifier = Modifier.weight(1f),
+                        extraFocusProperties = {
+                            left = closeFocus
+                            right = retryFocus
+                            up = retryFocus
+                            down = retryFocus
+                        },
                     )
                 }
             }
@@ -360,6 +405,12 @@ private fun UpdateCheckPanel(
                         onClick = onClose,
                         focusRequester = closeFocus,
                         modifier = Modifier.weight(1f),
+                        extraFocusProperties = {
+                            left = closeFocus
+                            right = retryFocus
+                            up = closeFocus
+                            down = closeFocus
+                        },
                     )
                     DuoTextButton(
                         "检查",
@@ -367,6 +418,12 @@ private fun UpdateCheckPanel(
                         accent = true,
                         focusRequester = retryFocus,
                         modifier = Modifier.weight(1f),
+                        extraFocusProperties = {
+                            left = closeFocus
+                            right = retryFocus
+                            up = retryFocus
+                            down = retryFocus
+                        },
                     )
                 }
             }
@@ -391,6 +448,7 @@ private fun UpdateInfoPane(
             .focusRequester(focusRequester)
             .focusProperties {
                 left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
                 up = FocusRequester.Cancel
                 down = FocusRequester.Cancel
             }
@@ -528,56 +586,83 @@ private fun UpdateActionPane(
         )
         Spacer(Modifier.height(10.dp))
 
-        when (val current = state) {
-            is UpdateUiState.Downloading -> DownloadProgressPane(
-                state = current,
-                infoFocus = infoFocus,
-                cancelFocus = cancelFocus,
-                onCancel = { viewModel.cancelDownload() },
-            )
-
-            is UpdateUiState.Ready -> ReadyPane(
-                state = current,
-                infoFocus = infoFocus,
-                installFocus = installFocus,
-                onInstall = { viewModel.install() },
-            )
-
-            is UpdateUiState.NeedsPermission -> PermissionPane(
-                infoFocus = infoFocus,
-                permissionFocus = permissionFocus,
-                retryFocus = retryFocus,
-                onOpenSettings = { viewModel.openInstallPermissionSettings() },
-                onRetry = { viewModel.install() },
-            )
-
-            is UpdateUiState.Installing -> {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = LumaColors.Accent,
-                        strokeWidth = 2.dp,
+        val actionStage = when (state) {
+            is UpdateUiState.Downloading -> "download"
+            is UpdateUiState.Ready -> "ready"
+            is UpdateUiState.NeedsPermission -> "permission"
+            is UpdateUiState.Installing -> "installing"
+            is UpdateUiState.Error -> if (state.kind == UpdateErrorKind.INSTALL) "error-install" else "source"
+            else -> "source"
+        }
+        AnimatedContent(
+            targetState = actionStage,
+            transitionSpec = {
+                fadeIn(tween(LumaMotion.ValueIn)).togetherWith(fadeOut(tween(LumaMotion.ValueOut)))
+            },
+            label = "update-action-stage",
+        ) { stage ->
+            when (stage) {
+                "download" -> (state as? UpdateUiState.Downloading)?.let { current ->
+                    DownloadProgressPane(
+                        state = current,
+                        infoFocus = infoFocus,
+                        cancelFocus = cancelFocus,
+                        onCancel = { viewModel.cancelDownload() },
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text("正在打开系统安装器…", color = LumaColors.Secondary, fontSize = 10.sp)
                 }
-            }
 
-            is UpdateUiState.Error -> {
-                Text(
-                    text = current.message,
-                    color = LumaColors.Error,
-                    fontSize = 10.sp,
-                    lineHeight = 15.sp,
+                "ready" -> (state as? UpdateUiState.Ready)?.let { current ->
+                    ReadyPane(
+                        state = current,
+                        infoFocus = infoFocus,
+                        installFocus = installFocus,
+                        onInstall = { viewModel.install() },
+                    )
+                }
+
+                "permission" -> PermissionPane(
+                    infoFocus = infoFocus,
+                    permissionFocus = permissionFocus,
+                    retryFocus = retryFocus,
+                    onOpenSettings = { viewModel.openInstallPermissionSettings() },
+                    onRetry = { viewModel.install() },
                 )
-                Spacer(Modifier.height(10.dp))
-                if (current.kind == UpdateErrorKind.INSTALL) {
+
+                "installing" -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = LumaColors.Accent,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在打开系统安装器…", color = LumaColors.Secondary, fontSize = 10.sp)
+                    }
+                }
+
+                "error-install" -> {
+                    val current = state as? UpdateUiState.Error
+                    if (current != null) {
+                        Text(
+                            text = current.message,
+                            color = LumaColors.Error,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                     DuoTextButton(
                         "重试安装",
                         onClick = { viewModel.install() },
                         accent = true,
                         focusRequester = installFocus,
                         modifier = Modifier.fillMaxWidth(),
+                        extraFocusProperties = {
+                            left = infoFocus
+                            right = installFocus
+                            up = installFocus
+                            down = cancelFocus
+                        },
                     )
                     Spacer(Modifier.height(8.dp))
                     DuoTextButton(
@@ -585,8 +670,26 @@ private fun UpdateActionPane(
                         onClick = { viewModel.dismissError() },
                         focusRequester = cancelFocus,
                         modifier = Modifier.fillMaxWidth(),
+                        extraFocusProperties = {
+                            left = infoFocus
+                            right = cancelFocus
+                            up = installFocus
+                            down = cancelFocus
+                        },
                     )
-                } else {
+                }
+
+                else -> {
+                    val error = state as? UpdateUiState.Error
+                    if (error != null) {
+                        Text(
+                            text = error.message,
+                            color = LumaColors.Error,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
                     SourceButtons(
                         cnUrl = cnUrl,
                         githubUrl = githubUrl,
@@ -597,22 +700,12 @@ private fun UpdateActionPane(
                         onGithub = { viewModel.startDownload(UpdateSource.GITHUB) },
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("国内源失败时请改用 GitHub。", color = LumaColors.Tertiary, fontSize = 9.sp)
+                    Text(
+                        if (error != null) "国内源失败时请改用 GitHub。" else "国内源优先；GitHub 作为备用。",
+                        color = LumaColors.Tertiary,
+                        fontSize = 9.sp,
+                    )
                 }
-            }
-
-            else -> {
-                SourceButtons(
-                    cnUrl = cnUrl,
-                    githubUrl = githubUrl,
-                    cnFocus = cnFocus,
-                    githubFocus = githubFocus,
-                    infoFocus = infoFocus,
-                    onCn = { viewModel.startDownload(UpdateSource.CN) },
-                    onGithub = { viewModel.startDownload(UpdateSource.GITHUB) },
-                )
-                Spacer(Modifier.height(10.dp))
-                Text("国内源优先；GitHub 作为备用。", color = LumaColors.Tertiary, fontSize = 9.sp)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -641,7 +734,7 @@ private fun SourceButtons(
         enabled = cnUrl != null,
         focusRequester = cnFocus,
         infoFocus = infoFocus,
-        otherFocus = githubFocus,
+        otherFocus = if (githubUrl != null) githubFocus else cnFocus,
         onClick = onCn,
     )
     Spacer(Modifier.height(8.dp))
@@ -652,7 +745,7 @@ private fun SourceButtons(
         enabled = githubUrl != null,
         focusRequester = githubFocus,
         infoFocus = infoFocus,
-        otherFocus = cnFocus,
+        otherFocus = if (cnUrl != null) cnFocus else githubFocus,
         onClick = onGithub,
     )
 }
@@ -678,40 +771,59 @@ private fun UpdateSourceButton(
             .focusRequester(focusRequester)
             .focusProperties {
                 left = infoFocus
+                right = focusRequester
                 up = otherFocus
                 down = otherFocus
             },
         cornerRadius = 10.dp,
         outerRing = true,
     ) { focused ->
+        val bg by animateColorAsState(
+            targetValue = when {
+                !enabled -> LumaColors.Surface1
+                primary -> LumaColors.Accent
+                focused -> LumaColors.Surface3
+                else -> LumaColors.Surface1
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "source-btn-bg",
+        )
+        val border by animateColorAsState(
+            targetValue = if (primary && enabled) Color.Transparent else LumaColors.Outline,
+            animationSpec = tween(LumaMotion.Select),
+            label = "source-btn-border",
+        )
+        val titleColor by animateColorAsState(
+            targetValue = when {
+                !enabled -> LumaColors.Disabled
+                primary -> LumaColors.OnAccent
+                else -> LumaColors.Text
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "source-btn-title",
+        )
+        val subtitleColor by animateColorAsState(
+            targetValue = when {
+                !enabled -> LumaColors.Disabled
+                primary -> LumaColors.OnAccent.copy(alpha = 0.72f)
+                else -> LumaColors.Tertiary
+            },
+            animationSpec = tween(LumaMotion.Select),
+            label = "source-btn-sub",
+        )
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(shape)
-                .background(
-                    when {
-                        !enabled -> LumaColors.Surface1
-                        primary -> LumaColors.Accent
-                        focused -> LumaColors.Surface3
-                        else -> LumaColors.Surface1
-                    },
-                )
-                .border(
-                    1.dp,
-                    if (primary && enabled) Color.Transparent else LumaColors.Outline,
-                    shape,
-                )
+                .background(bg)
+                .border(1.dp, border, shape)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = when {
-                        !enabled -> LumaColors.Disabled
-                        primary -> LumaColors.OnAccent
-                        else -> LumaColors.Text
-                    },
+                    color = titleColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -719,11 +831,7 @@ private fun UpdateSourceButton(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = when {
-                        !enabled -> LumaColors.Disabled
-                        primary -> LumaColors.OnAccent.copy(alpha = 0.72f)
-                        else -> LumaColors.Tertiary
-                    },
+                    color = subtitleColor,
                     fontSize = 8.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -747,6 +855,15 @@ private fun DownloadProgressPane(
         fontWeight = FontWeight.Medium,
     )
     Spacer(Modifier.height(10.dp))
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (state.total > 0) {
+            (state.downloaded.toFloat() / state.total).coerceIn(0f, 1f)
+        } else {
+            0f
+        },
+        animationSpec = tween(LumaMotion.Select),
+        label = "update-progress",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -756,13 +873,7 @@ private fun DownloadProgressPane(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(
-                    if (state.total > 0) {
-                        (state.downloaded.toFloat() / state.total).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    },
-                )
+                .fillMaxWidth(animatedProgress)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(50))
                 .background(LumaColors.Accent),
@@ -789,7 +900,12 @@ private fun DownloadProgressPane(
         onClick = onCancel,
         focusRequester = cancelFocus,
         modifier = Modifier.fillMaxWidth(),
-        extraFocusProperties = { left = infoFocus },
+        extraFocusProperties = {
+            left = infoFocus
+            right = cancelFocus
+            up = cancelFocus
+            down = cancelFocus
+        },
     )
 }
 
@@ -819,7 +935,12 @@ private fun ReadyPane(
         accent = true,
         focusRequester = installFocus,
         modifier = Modifier.fillMaxWidth(),
-        extraFocusProperties = { left = infoFocus },
+        extraFocusProperties = {
+            left = infoFocus
+            right = installFocus
+            up = installFocus
+            down = installFocus
+        },
     )
     Spacer(Modifier.height(8.dp))
     Text(
@@ -851,7 +972,12 @@ private fun PermissionPane(
         accent = true,
         focusRequester = permissionFocus,
         modifier = Modifier.fillMaxWidth(),
-        extraFocusProperties = { left = infoFocus },
+        extraFocusProperties = {
+            left = infoFocus
+            right = permissionFocus
+            up = permissionFocus
+            down = retryFocus
+        },
     )
     Spacer(Modifier.height(8.dp))
     DuoTextButton(
@@ -859,7 +985,12 @@ private fun PermissionPane(
         onClick = onRetry,
         focusRequester = retryFocus,
         modifier = Modifier.fillMaxWidth(),
-        extraFocusProperties = { left = infoFocus },
+        extraFocusProperties = {
+            left = infoFocus
+            right = retryFocus
+            up = permissionFocus
+            down = retryFocus
+        },
     )
 }
 

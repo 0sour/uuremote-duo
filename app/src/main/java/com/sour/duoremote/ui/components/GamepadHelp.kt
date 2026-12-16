@@ -3,6 +3,8 @@ package com.sour.duoremote.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,15 +21,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.ui.luma.LocalDuoKeys
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaType
 
@@ -39,10 +48,17 @@ import com.sour.duoremote.ui.luma.LumaType
 fun GamepadHelpOverlay(onClose: () -> Unit) {
     val keys = LocalDuoKeys.current
     BackHandler(onBack = onClose)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val appear by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(LumaMotion.OverlayIn),
+        label = "help-overlay-in",
+    )
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
+            .background(Color.Black.copy(alpha = 0.68f * appear))
             .clickable(onClick = onClose),
         contentAlignment = Alignment.Center,
     ) {
@@ -50,6 +66,11 @@ fun GamepadHelpOverlay(onClose: () -> Unit) {
             Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxWidth(0.92f)
+                .graphicsLayer {
+                    alpha = appear
+                    scaleX = 0.97f + 0.03f * appear
+                    scaleY = 0.97f + 0.03f * appear
+                }
                 .clip(LumaShapes.sheet)
                 .background(LumaColors.Surface2)
                 .border(1.dp, LumaColors.Outline, LumaShapes.sheet)

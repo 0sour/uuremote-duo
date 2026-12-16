@@ -14,9 +14,12 @@ class GamepadStyleTest {
     }
 
     @Test
-    fun retroSwapsFaceCodesAndLabels() {
-        assertEquals("A", GamepadStyle.RETRO.confirmLabel)
-        assertEquals("B", GamepadStyle.RETRO.backLabel)
+    fun retroSwapsFaceCodesButKeepsPhysicalLabels() {
+        assertEquals("B", GamepadStyle.RETRO.confirmLabel)
+        assertEquals("A", GamepadStyle.RETRO.backLabel)
+        assertEquals("Y", GamepadStyle.RETRO.actionLabel)
+        assertEquals("X", GamepadStyle.RETRO.secondaryLabel)
+        assertEquals(GamepadStyle.XBOX.faceLayout, GamepadStyle.RETRO.faceLayout)
         assertEquals(KeyEvent.KEYCODE_BUTTON_B, GamepadStyle.RETRO.normalizeFaceKey(KeyEvent.KEYCODE_BUTTON_A))
         assertEquals(KeyEvent.KEYCODE_BUTTON_A, GamepadStyle.RETRO.normalizeFaceKey(KeyEvent.KEYCODE_BUTTON_B))
         assertEquals(KeyEvent.KEYCODE_BUTTON_Y, GamepadStyle.RETRO.normalizeFaceKey(KeyEvent.KEYCODE_BUTTON_X))

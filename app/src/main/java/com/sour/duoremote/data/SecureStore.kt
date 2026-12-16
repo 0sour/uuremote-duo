@@ -59,11 +59,6 @@ class SecureStore(context: Context) {
         return runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()
     }
 
-    fun clearSigningKey() {
-        prefs.edit().remove(KEY_SIGNING).apply()
-        flags.edit().putString(KEY_SIGNING_PRESENT, "0").apply()
-    }
-
     fun saveToken(token: String) {
         prefs.edit().putString(KEY_TOKEN, token).apply()
         flags.edit().putString(KEY_TOKEN_PRESENT, "1").apply()

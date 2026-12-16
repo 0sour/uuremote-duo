@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.luma.LumaColors
@@ -49,6 +51,7 @@ private val ScreenRotationLabels = listOf("自动（不旋转）", "0° 原方�
 @Composable
 fun ScreenPanel(
     settings: DuoSettings,
+    member: MemberState,
     session: SessionController,
     onUpdateSettings: (DuoSettings) -> Unit,
     onClose: () -> Unit,
@@ -62,8 +65,8 @@ fun ScreenPanel(
     val screens = session.remoteScreens.filterNot { it.isSuper }
     val virtualCount = screens.count { it.screenType == 1 }
     val physicalCount = screens.count { it.screenType == 0 }
-    val canCreateVirtual = !superActive && !switching && !virtualPending &&
-        virtualCount < 3 && physicalCount + virtualCount < 5
+    val canCreateVirtual = !superActive && !switching && !virtualPending && !settings.viewOnly &&
+        member.allowsVirtualScreen() && virtualCount < 3 && physicalCount + virtualCount < 5
     val currentId = session.currentRemoteScreenId
     val orientationIndex = ScreenRotationValues
         .indexOf(settings.screenOrientation)
@@ -72,7 +75,8 @@ fun ScreenPanel(
 
     Column(
         Modifier
-            .width(240.dp)
+            .widthIn(max = 240.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .shadow(18.dp, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
             .clip(RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
@@ -177,6 +181,8 @@ fun ScreenPanel(
                                 onClick = feedbackAction {
                                     if (settings.viewOnly) {
                                         say("仅观看模式下不能切换屏幕")
+                                    } else if (!member.allowsScreenSwitch()) {
+                                        say("多屏切换属于 VIP/SVIP 权益")
                                     } else if (session.superScreenActive) {
                                         say("请先退出超级屏再切换屏幕")
                                     } else if (
@@ -289,6 +295,8 @@ fun ScreenPanel(
                         onClick = feedbackAction {
                             if (settings.viewOnly) {
                                 say("仅观看模式下不能创建虚拟屏")
+                            } else if (!member.allowsVirtualScreen()) {
+                                say("虚拟屏属于 VIP/SVIP 权益")
                             } else if (session.createVirtualDisplay(width = 1920, height = 1080)) {
                                 say("正在创建虚拟屏…")
                             } else {
@@ -321,6 +329,8 @@ fun ScreenPanel(
                     )
                     Text(
                         when {
+                            settings.viewOnly -> "仅观看模式下不可用"
+                            !member.allowsVirtualScreen() -> "虚拟屏属于 VIP/SVIP 权益"
                             superActive -> "请先退出超级屏"
                             virtualCount >= 3 -> "虚拟屏已达上限 3 / 3"
                             physicalCount + virtualCount >= 5 -> "屏幕总数已达上限 5"
@@ -362,6 +372,68 @@ fun ScreenPanel(
                     color = LumaColors.Error,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
+            }
+
+            if (session.videoTrackCount > 1) {
+                ScreenSectionLabel("视频轨道")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(session.videoTrackCount) { index ->
+                        val currentTrack = index == session.activeVideoTrackIndex
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (currentTrack) LumaColors.Accent.copy(alpha = 0.12f)
+                                    else LumaColors.Surface2,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (currentTrack) LumaColors.Accent.copy(alpha = 0.38f)
+                                    else LumaColors.Outline,
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .clickable(
+                                    enabled = !switching && !virtualPending,
+                                    onClick = feedbackAction {
+                                        if (session.selectVideoTrack(index)) {
+                                            say("正在切换到视频轨道 ${index + 1}…")
+                                        } else {
+                                            say(session.videoTrackError ?: "切换视频轨道失败")
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "视频轨道 ${index + 1}",
+                                style = LumaType.bodyM.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = if (currentTrack) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (currentTrack) LumaColors.Accent else LumaColors.Text,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (currentTrack) {
+                                Text(
+                                    "当前",
+                                    style = LumaType.micro.copy(fontSize = 9.sp),
+                                    color = LumaColors.Accent,
+                                )
+                            }
+                        }
+                    }
+                    if (session.videoTrackError != null) {
+                        Text(
+                            session.videoTrackError.orEmpty(),
+                            style = LumaType.micro.copy(fontSize = 10.sp),
+                            color = LumaColors.Error,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                    }
+                }
             }
 
             ScreenSectionLabel("显示方向（本地旋转）")

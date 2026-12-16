@@ -1,6 +1,7 @@
 package com.sour.duoremote.ui.input
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,5 +87,19 @@ class GamepadEmulationTest {
         assertTrue(emulation.onButton(GamepadControl.A, true).isEmpty())
         assertTrue(emulation.onSticks(1f, 1f, 1f, 1f).isEmpty())
         assertTrue(emulation.onTriggers(1f, 1f).isEmpty())
+    }
+
+    @Test
+    fun gamepadModeMapsDirectAndEmulationTemplates() {
+        assertEquals(GamepadMode.DIRECT, GamepadMode.fromSettings(true, "off"))
+        // Legacy local-operation (passthrough=false, emulation=off) normalizes back to direct.
+        assertEquals(GamepadMode.DIRECT, GamepadMode.fromSettings(false, "off"))
+        assertEquals(GamepadMode.DESKTOP, GamepadMode.fromSettings(false, "desktop"))
+        assertEquals(GamepadMode.FPS, GamepadMode.fromSettings(false, "fps"))
+        assertEquals(GamepadMode.EMULATOR, GamepadMode.fromSettings(false, "emulator"))
+        assertTrue(GamepadMode.DIRECT.passthrough)
+        assertEquals("off", GamepadMode.DIRECT.emulation)
+        assertFalse(GamepadMode.FPS.passthrough)
+        assertEquals("fps", GamepadMode.FPS.emulation)
     }
 }

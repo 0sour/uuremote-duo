@@ -107,6 +107,7 @@ private fun categoryDescription(category: SettingsCategory): String = when (cate
  */
 @Composable
 fun DuoSettingsPage(
+    initialCategory: SettingsCategory? = null,
     settings: DuoSettings,
     member: MemberState,
     onSettingsChange: (DuoSettings) -> Unit,
@@ -118,7 +119,12 @@ fun DuoSettingsPage(
     entryFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
-    var categoryIndex by rememberSaveable { mutableIntStateOf(0) }
+    var categoryIndex by rememberSaveable { mutableIntStateOf(initialCategory?.ordinal ?: 0) }
+    LaunchedEffect(initialCategory) {
+        if (initialCategory != null) {
+            categoryIndex = initialCategory.ordinal
+        }
+    }
     val category = SettingsCategory.entries[categoryIndex.coerceIn(0, SettingsCategory.entries.lastIndex)]
     var confirmReset by remember { mutableStateOf(false) }
     var lockedFeature by remember { mutableStateOf<String?>(null) }
@@ -630,10 +636,16 @@ private fun SettingRowView(
     val hasVipChoice = row.choices?.any { it.vip } == true
     val selectedVip = row.choices?.any { it.selected && it.vip } == true
     val lockedNow = selectedVip && member.known && !member.isVip
+    val isBoolRow = row.choices?.size == 2 &&
+        row.choices.map { it.label }.toSet() == setOf("开", "关")
+    val switchOn = isBoolRow && row.value == "开"
     val lockLabel = when {
         !member.known || member.isVip -> null
         row.title == "帧率" -> "免费 30"
         row.title == "画质" -> "免费高清"
+        row.title == "真彩 4:4:4" || row.title == "HDR" -> "VIP 专属"
+        row.title == "分辨率" && row.description.contains("超级屏") -> "VIP 专属"
+        row.title == "缩放" -> "VIP 专属"
         else -> null
     }
 
@@ -647,7 +659,9 @@ private fun SettingRowView(
         paid = hasVipChoice,
         danger = row.danger,
         tag = row.tag,
-        isSubpage = row.choices != null,
+        isSwitch = isBoolRow,
+        switchOn = switchOn,
+        isSubpage = row.choices != null && !isBoolRow,
         outerRing = true,
         focusRequester = focusRequester,
         extraFocusProperties = {
@@ -655,7 +669,13 @@ private fun SettingRowView(
             if (leftFocus != null) left = leftFocus
         },
         onActivate = {
-            if (row.choices != null) onPick(row) else row.action()
+            if (isBoolRow && !hasVipChoice) {
+                row.choices?.firstOrNull { !it.selected }?.apply?.invoke()
+            } else if (row.choices != null) {
+                onPick(row)
+            } else {
+                row.action()
+            }
         },
     )
 }

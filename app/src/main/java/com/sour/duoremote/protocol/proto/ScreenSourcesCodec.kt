@@ -35,7 +35,9 @@ object ScreenSourcesCodec {
     fun parseMain(bytes: ByteArray): ScreenSources? {
         val body = ProtoLite.findMessage(bytes, MAIN_SCREEN_SOURCES) ?: return null
         val screens = ArrayList<RemoteScreen>()
-        var current = -1
+        // proto3 omits default values: current_screen_id == 0 (the primary display)
+        // arrives as an absent field and must not be treated as -1.
+        var current = 0
         for (field in ProtoLite.fields(body) ?: return null) {
             when {
                 field.number == 1 && field.wire == 2 -> {

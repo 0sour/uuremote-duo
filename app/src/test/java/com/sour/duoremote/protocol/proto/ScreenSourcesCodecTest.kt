@@ -88,7 +88,20 @@ class ScreenSourcesCodecTest {
     }
 
     @Test
-    fun missingScreenFieldsUseDefaults() {
+    fun missingScreenFieldsUseDefaultsAndCurrentPrimaryIsZero() {
+        val primary = ProtoWriter().apply { integer(1, 0L) }.toByteArray()
+        val screens = ProtoWriter().apply { message(1, primary) }.toByteArray()
+        val main = ProtoWriter().apply { message(7, screens) }.toByteArray()
+
+        val parsed = ScreenSourcesCodec.parseMain(main)!!
+
+        assertEquals(listOf(RemoteScreen(id = 0)), parsed.screens)
+        // proto3 omits zero: absent current_screen_id means screen id 0, not -1.
+        assertEquals(0, parsed.current)
+    }
+
+    @Test
+    fun missingScreenFieldsOtherThanCurrentStillUseDefaults() {
         val screen = ProtoWriter().apply { integer(1, 7L) }.toByteArray()
         val screens = ProtoWriter().apply { message(1, screen) }.toByteArray()
         val main = ProtoWriter().apply { message(7, screens) }.toByteArray()
@@ -96,7 +109,7 @@ class ScreenSourcesCodecTest {
         val parsed = ScreenSourcesCodec.parseMain(main)!!
 
         assertEquals(listOf(RemoteScreen(id = 7)), parsed.screens)
-        assertEquals(-1, parsed.current)
+        assertEquals(0, parsed.current)
     }
 
     @Test

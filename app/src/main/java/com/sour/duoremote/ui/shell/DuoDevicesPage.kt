@@ -65,6 +65,7 @@ import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaShapes
 import com.sour.duoremote.ui.luma.LumaTabTransition
 import com.sour.duoremote.ui.luma.LumaType
+import com.sour.duoremote.ui.luma.lumaPageEnter
 
 private enum class DeviceFilter(val label: String) {
     ALL("全部"),
@@ -364,10 +365,6 @@ private fun DeviceRow(
                             append(" · ")
                             append(device.os)
                         }
-                        if (device.lastSeen.isNotBlank() && device.lastSeen != "—") {
-                            append(" · ")
-                            append(device.lastSeen)
-                        }
                     },
                     style = LumaType.micro,
                     color = LumaColors.Secondary,
@@ -412,6 +409,7 @@ private fun DeviceDetail(
 ) {
     Column(
         modifier
+            .lumaPageEnter(device?.id)
             .clip(LumaShapes.card)
             .background(LumaColors.Surface1)
             .padding(12.dp),
@@ -464,8 +462,9 @@ private fun DeviceDetail(
         }
         Spacer(Modifier.height(10.dp))
         DetailLine("系统", device.os.ifBlank { "—" })
-        DetailLine("最近在线", device.lastSeen.ifBlank { "—" })
-        DetailLine("上次画面", device.resolution.ifBlank { "—" })
+        if (device.version.isNotBlank()) {
+            DetailLine("客户端", device.version)
+        }
         DetailLine("连接方式", "UU 云远控")
         DetailLine("连接偏好", preferenceSummary)
         if (sessionStatus != null) {

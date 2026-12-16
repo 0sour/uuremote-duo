@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,10 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.session.SessionController
+import com.sour.duoremote.ui.luma.DarkLumaPalette
+import com.sour.duoremote.ui.luma.LocalLumaColors
 import com.sour.duoremote.ui.luma.LumaColors
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -100,18 +106,93 @@ private data class KeySpec(
     val backspaceIcon: Boolean = false,
 )
 
-/** Luma keycap / utility palette, matching 原型/串流页/自制键盘-v3.html (style A). */
-private object KeyColors {
-    val NormalTop = Color(0xFF232B36)
-    val NormalBottom = Color(0xFF1B222C)
-    val Border = Color(0xFF34404D)
-    val Text = Color(0xFFDCE6F0)
-    val Sub = Color(0x85A7B3C2)
-    val EscBorder = Color(0x75FFC46B)
-    val EscText = Color(0xFFFFD89B)
-    val PressedTop = Color(0xFF183C51)
-    val PressedBottom = Color(0xFF163547)
-}
+/** Keycap palette for the current theme: dark style A or a softer light-keycap variant. */
+private data class KeyColors(
+    val normalTop: Color,
+    val normalBottom: Color,
+    val border: Color,
+    val text: Color,
+    val sub: Color,
+    val escBorder: Color,
+    val escText: Color,
+    val pressedTop: Color,
+    val pressedBottom: Color,
+    val pressedBorder: Color,
+    val pressedText: Color,
+    val fnActiveTop: Color,
+    val fnActiveBottom: Color,
+    val activeTop: Color,
+    val activeBottom: Color,
+    val accentTop: Color,
+    val accentBottom: Color,
+    val langTop: Color,
+    val langBottom: Color,
+    val dockTop: Color,
+    val dockBottom: Color,
+    val dockSurfaceTop: Color,
+    val dockSurfaceBottom: Color,
+    val dockDot: Color,
+)
+
+private val DarkKeyColors = KeyColors(
+    normalTop = Color(0xFF232B36),
+    normalBottom = Color(0xFF1B222C),
+    border = Color(0xFF34404D),
+    text = Color(0xFFDCE6F0),
+    sub = Color(0x85A7B3C2),
+    escBorder = Color(0x75FFC46B),
+    escText = Color(0xFFFFD89B),
+    pressedTop = Color(0xFF183C51),
+    pressedBottom = Color(0xFF163547),
+    pressedBorder = Color(0xFFEAF6FF),
+    pressedText = Color.White,
+    fnActiveTop = Color(0xFF3B3524),
+    fnActiveBottom = Color(0xFF2E2A1E),
+    activeTop = Color(0xFF1B3A4A),
+    activeBottom = Color(0xFF142E3B),
+    accentTop = Color(0xFF203A4A),
+    accentBottom = Color(0xFF162C3A),
+    langTop = Color(0xFF1B3342),
+    langBottom = Color(0xFF142A37),
+    dockTop = Color(0xFF202832),
+    dockBottom = Color(0xFF171D25),
+    dockSurfaceTop = Color(0xFF28323E),
+    dockSurfaceBottom = Color(0xFF1A222C),
+    dockDot = Color(0x26A7B3C2),
+)
+
+private val LightKeyColors = KeyColors(
+    // Warm-neutral light keycaps with a slightly darker lip so they read as physical keys
+    // against the softened light card background without using pure white.
+    normalTop = Color(0xFFF4F5F7),
+    normalBottom = Color(0xFFE4E8ED),
+    border = Color(0xFFB9C2CE),
+    text = Color(0xFF1E252D),
+    sub = Color(0xFF6C7786),
+    escBorder = Color(0xFFC48A22),
+    escText = Color(0xFF8F5B00),
+    pressedTop = Color(0xFFD6E6F1),
+    pressedBottom = Color(0xFFC2DAEA),
+    pressedBorder = Color(0xFF0A6E9C),
+    pressedText = Color(0xFF0B4F6E),
+    fnActiveTop = Color(0xFFF4E8D0),
+    fnActiveBottom = Color(0xFFE9D8B8),
+    activeTop = Color(0xFFDBECF6),
+    activeBottom = Color(0xFFC7DFEE),
+    accentTop = Color(0xFFE0EDF5),
+    accentBottom = Color(0xFFCEE2EF),
+    langTop = Color(0xFFE3EDF4),
+    langBottom = Color(0xFFD2E3EF),
+    dockTop = Color(0xFFE1E5EC),
+    dockBottom = Color(0xFFD6DCE5),
+    dockSurfaceTop = Color(0xFFF0F2F5),
+    dockSurfaceBottom = Color(0xFFE4E8EE),
+    dockDot = Color(0x336B7685),
+)
+
+@Composable
+private fun rememberKeyColors(): KeyColors =
+    if (LocalLumaColors.current == DarkLumaPalette) DarkKeyColors else LightKeyColors
 
 @Composable
 fun CustomKeyboard(
@@ -161,7 +242,7 @@ fun CustomKeyboard(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
-            NubDock(
+            TouchpadDock(
                 ui = ui,
                 session = session,
                 settings = settings,
@@ -220,6 +301,7 @@ private fun KeyboardKey(
         )
     }
 
+    val keyColors = rememberKeyColors()
     val active = when (val action = spec.action) {
         is KeyAction.Modifier -> action.vk in ui.modifiers
         KeyAction.Caps -> ui.capsLock
@@ -231,50 +313,50 @@ private fun KeyboardKey(
 
     val bgTop by animateColorAsState(
         targetValue = when {
-            pressed -> KeyColors.PressedTop
-            fnActive -> Color(0xFF3B3524)
-            active -> Color(0xFF1B3A4A)
-            spec.tone == KeyTone.ACCENT -> Color(0xFF203A4A)
-            spec.tone == KeyTone.LANG -> Color(0xFF1B3342)
-            else -> KeyColors.NormalTop
+            pressed -> keyColors.pressedTop
+            fnActive -> keyColors.fnActiveTop
+            active -> keyColors.activeTop
+            spec.tone == KeyTone.ACCENT -> keyColors.accentTop
+            spec.tone == KeyTone.LANG -> keyColors.langTop
+            else -> keyColors.normalTop
         },
         animationSpec = tween(70),
         label = "ck-top",
     )
     val bgBottom by animateColorAsState(
         targetValue = when {
-            pressed -> KeyColors.PressedBottom
-            fnActive -> Color(0xFF2E2A1E)
-            active -> Color(0xFF142E3B)
-            spec.tone == KeyTone.ACCENT -> Color(0xFF162C3A)
-            spec.tone == KeyTone.LANG -> Color(0xFF142A37)
-            else -> KeyColors.NormalBottom
+            pressed -> keyColors.pressedBottom
+            fnActive -> keyColors.fnActiveBottom
+            active -> keyColors.activeBottom
+            spec.tone == KeyTone.ACCENT -> keyColors.accentBottom
+            spec.tone == KeyTone.LANG -> keyColors.langBottom
+            else -> keyColors.normalBottom
         },
         animationSpec = tween(70),
         label = "ck-bottom",
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            pressed -> LumaColors.FocusRing
+            pressed -> keyColors.pressedBorder
             fnActive -> LumaColors.Warning
             active -> LumaColors.Accent
-            spec.tone == KeyTone.ESC -> KeyColors.EscBorder
+            spec.tone == KeyTone.ESC -> keyColors.escBorder
             spec.tone == KeyTone.ACCENT -> LumaColors.Accent.copy(alpha = 0.55f)
             spec.tone == KeyTone.LANG -> LumaColors.Accent.copy(alpha = 0.42f)
-            else -> KeyColors.Border
+            else -> keyColors.border
         },
         animationSpec = tween(70),
         label = "ck-border",
     )
     val contentColor by animateColorAsState(
         targetValue = when {
-            pressed -> Color.White
+            pressed -> keyColors.pressedText
             fnActive -> LumaColors.Warning
             active -> LumaColors.Accent
-            spec.tone == KeyTone.ESC -> KeyColors.EscText
+            spec.tone == KeyTone.ESC -> keyColors.escText
             spec.tone == KeyTone.ACCENT || spec.tone == KeyTone.LANG -> LumaColors.Accent
             spec.tone == KeyTone.MOD || spec.tone == KeyTone.SPACE -> LumaColors.Secondary
-            else -> KeyColors.Text
+            else -> keyColors.text
         },
         animationSpec = tween(70),
         label = "ck-text",
@@ -372,7 +454,7 @@ private fun KeyboardKey(
         if (subLabel != null) {
             Text(
                 text = subLabel,
-                color = if (pressed) Color.White.copy(alpha = 0.82f) else KeyColors.Sub,
+                color = if (pressed) keyColors.pressedText.copy(alpha = 0.78f) else keyColors.sub,
                 fontSize = 7.5.sp,
                 lineHeight = 9.sp,
                 maxLines = 1,
@@ -417,54 +499,30 @@ private fun performKey(spec: KeySpec, ui: StreamingUiState, session: SessionCont
 }
 
 @Composable
-private fun NubDock(
+private fun TouchpadDock(
     ui: StreamingUiState,
     session: SessionController,
     settings: DuoSettings,
     feedback: KeyboardFeedback,
     modifier: Modifier = Modifier,
 ) {
-    var nubActive by remember { mutableStateOf(false) }
-    var nubVector by remember { mutableStateOf(Offset.Zero) }
-    var capOffset by remember { mutableStateOf(Offset.Zero) }
-    val capAnimated by animateOffsetAsState(
-        targetValue = capOffset,
-        animationSpec = if (nubActive) {
-            tween(30)
-        } else {
-            spring(dampingRatio = 0.5f, stiffness = 520f)
-        },
-        label = "nub-cap",
-    )
+    var active by remember { mutableStateOf(false) }
     val hapticEnabled = settings.hapticFeedback
     val soundEnabled = settings.soundFeedback
     val sensitivity = settings.touchpadSensitivity
     val shape = RoundedCornerShape(6.dp)
-
-    LaunchedEffect(nubActive) {
-        if (!nubActive) return@LaunchedEffect
-        var lastFrame = 0L
-        while (isActive) {
-            withFrameNanos { now ->
-                if (lastFrame != 0L) {
-                    val dt = ((now - lastFrame) / 1_000_000_000f).coerceAtMost(0.05f)
-                    val v = nubVector
-                    if (v != Offset.Zero) {
-                        ui.cursorX = (ui.cursorX + v.x * dt).coerceIn(0f, 1f)
-                        ui.cursorY = (ui.cursorY + v.y * dt).coerceIn(0f, 1f)
-                        session.mouseAbsolute(ui.cursorX, ui.cursorY)
-                    }
-                }
-                lastFrame = now
-            }
-        }
-    }
+    val keyColors = rememberKeyColors()
+    val activeBorder by animateColorAsState(
+        targetValue = if (active) LumaColors.Accent else keyColors.border,
+        animationSpec = tween(110),
+        label = "dock-touchpad-border",
+    )
 
     Column(
         modifier
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF202832), Color(0xFF171D25))))
-            .border(2.dp, KeyColors.Border, shape)
+            .background(Brush.verticalGradient(listOf(keyColors.dockTop, keyColors.dockBottom)))
+            .border(2.dp, keyColors.border, shape)
             .padding(horizontal = 3.5.dp, vertical = 3.5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -477,10 +535,10 @@ private fun NubDock(
                 Modifier
                     .size(3.dp)
                     .clip(CircleShape)
-                    .background(if (nubActive) LumaColors.Accent else LumaColors.Tertiary),
+                    .background(if (active) LumaColors.Accent else LumaColors.Tertiary),
             )
             Text(
-                text = "鼠标 小红点",
+                text = "触控板",
                 color = LumaColors.Tertiary,
                 fontSize = 8.5.sp,
                 lineHeight = 10.sp,
@@ -492,94 +550,63 @@ private fun NubDock(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(5.dp))
+                .background(Brush.verticalGradient(listOf(keyColors.dockSurfaceTop, keyColors.dockSurfaceBottom)))
+                .border(1.dp, activeBorder, RoundedCornerShape(5.dp))
+                .drawBehind {
+                    val step = 8.dp.toPx()
+                    val radius = 0.5.dp.toPx()
+                    val dot = keyColors.dockDot
+                    var y = 4.dp.toPx()
+                    while (y < size.height) {
+                        var x = 4.dp.toPx()
+                        while (x < size.width) {
+                            drawCircle(dot, radius, Offset(x, y))
+                            x += step
+                        }
+                        y += step
+                    }
+                }
                 .pointerInput(sensitivity) {
-                    val deadZone = 4.dp.toPx()
-                    val maxRadius = 28.dp.toPx()
-                    val maxCap = 10.dp.toPx()
-                    val maxNormPerSec = 0.85f * sensitivity
+                    val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
-                        val first = awaitFirstDown(requireUnconsumed = false)
-                        first.consume()
-                        val primary = first.id
-                        val origin = first.position
-                        val downAt = SystemClock.uptimeMillis()
-                        val positions = mutableMapOf<PointerId, Offset>(primary to first.position)
-                        var moved = 0f
-                        var everScrolled = false
-                        var scrollMode = false
-                        var completed = false
-                        nubActive = true
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var last = down.position
+                        var travel = 0f
+                        var twoFinger = false
+                        active = true
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
-                                event.changes.forEach { change ->
-                                    if (change.pressed && !change.previousPressed) {
-                                        positions[change.id] = change.position
-                                        change.consume()
-                                        if (positions.size >= 2 && !scrollMode) {
-                                            scrollMode = true
-                                            everScrolled = true
-                                            nubVector = Offset.Zero
-                                            capOffset = Offset.Zero
-                                        }
+                                val pressedChanges = event.changes.filter { it.pressed }
+                                if (pressedChanges.isEmpty()) break
+                                if (pressedChanges.size >= 2) {
+                                    twoFinger = true
+                                    val delta = pressedChanges
+                                        .map { it.positionChange() }
+                                        .reduce { a, b -> a + b } / pressedChanges.size.toFloat()
+                                    if (delta.y != 0f) {
+                                        session.scroll(0, (delta.y * 1.8f).roundToInt())
                                     }
-                                }
-                                var scrollDy = 0f
-                                event.changes.forEach { change ->
-                                    val previous = positions[change.id] ?: return@forEach
-                                    if (change.pressed) {
-                                        val delta = change.position - previous
-                                        positions[change.id] = change.position
-                                        if (scrollMode) {
-                                            scrollDy += delta.y
-                                        } else if (change.id == primary) {
-                                            val offset = change.position - origin
-                                            val distance = offset.getDistance()
-                                            moved = maxOf(moved, distance)
-                                            if (distance > deadZone) {
-                                                val direction = offset / distance
-                                                val factor = (
-                                                    (distance - deadZone) /
-                                                        (maxRadius - deadZone).coerceAtLeast(1f)
-                                                    ).coerceIn(0f, 1f)
-                                                nubVector = direction * (maxNormPerSec * factor.pow(1.35f))
-                                                val visual = (distance.coerceAtMost(maxRadius) / maxRadius) * maxCap
-                                                capOffset = direction * visual
-                                            } else {
-                                                nubVector = Offset.Zero
-                                                capOffset = offset * (maxCap / maxRadius)
-                                            }
-                                        }
+                                    event.changes.forEach { it.consume() }
+                                } else if (!twoFinger) {
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    val delta = change.position - last
+                                    last = change.position
+                                    travel += delta.getDistance()
+                                    if (travel > touchSlop) {
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        ui.cursorX = (ui.cursorX + delta.x / w * sensitivity).coerceIn(0f, 1f)
+                                        ui.cursorY = (ui.cursorY + delta.y / h * sensitivity).coerceIn(0f, 1f)
+                                        session.mouseAbsolute(ui.cursorX, ui.cursorY)
                                         change.consume()
                                     }
-                                }
-                                if (scrollMode && scrollDy != 0f) {
-                                    val avgDy = scrollDy / positions.size.coerceAtLeast(1)
-                                    session.scroll(0, (avgDy * 2f).roundToInt())
-                                }
-                                event.changes.forEach { change ->
-                                    if (!change.pressed) positions.remove(change.id)
-                                }
-                                val primaryChange = event.changes.firstOrNull { it.id == primary }
-                                if (primaryChange == null || !primaryChange.pressed) {
-                                    completed = true
-                                    break
-                                }
-                                if (scrollMode && positions.size < 2) {
-                                    scrollMode = false
-                                    nubVector = Offset.Zero
-                                    capOffset = Offset.Zero
                                 }
                             }
                         } finally {
-                            val duration = SystemClock.uptimeMillis() - downAt
-                            nubActive = false
-                            nubVector = Offset.Zero
-                            capOffset = Offset.Zero
-                            if (
-                                completed && !everScrolled &&
-                                moved <= viewConfiguration.touchSlop && duration < 320L
-                            ) {
+                            active = false
+                            if (!twoFinger && travel <= touchSlop) {
                                 session.mouseAbsolute(ui.cursorX, ui.cursorY, force = true)
                                 session.mouseClick(1)
                                 feedback.tap(hapticEnabled, soundEnabled)
@@ -591,40 +618,10 @@ private fun NubDock(
         ) {
             Box(
                 Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFF33404E), Color(0xFF1A212A), Color(0xFF10151B)),
-                            center = Offset(22f, 16f),
-                            radius = 50f,
-                        ),
-                    )
-                    .border(2.dp, Color(0xFF3C4B5C), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(22.dp)
-                        .graphicsLayer {
-                            translationX = capAnimated.x
-                            translationY = capAnimated.y
-                        }
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color(0xFF8FE2FF), Color(0xFF4CB8E8), Color(0xFF1E79A6)),
-                                center = Offset(7f, 5f),
-                                radius = 18f,
-                            ),
-                        )
-                        .border(
-                            1.5.dp,
-                            if (nubActive) LumaColors.FocusRing else Color(0xFFC9F0FF),
-                            CircleShape,
-                        ),
-                )
-            }
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .drawMiniCursor(ui.cursorX, ui.cursorY, LumaColors.Accent),
+            )
         }
         Row(
             Modifier.fillMaxWidth().height(26.dp),
@@ -654,6 +651,14 @@ private fun NubDock(
     }
 }
 
+private fun Modifier.drawMiniCursor(x: Float, y: Float, color: Color): Modifier =
+    drawBehind {
+        val center = Offset(size.width * x, size.height * y)
+        drawCircle(color.copy(alpha = 0.10f), 5.dp.toPx(), center)
+        drawCircle(color, 3.5.dp.toPx(), center, style = Stroke(1.2.dp.toPx()))
+        drawCircle(color, 1.dp.toPx(), center)
+    }
+
 @Composable
 private fun NubButton(
     label: String,
@@ -674,6 +679,7 @@ private fun NubButton(
         )
     }
     val shape = RoundedCornerShape(4.dp)
+    val keyColors = rememberKeyColors()
     Box(
         modifier
             .graphicsLayer {
@@ -686,7 +692,7 @@ private fun NubButton(
             .background(
                 if (pressed) LumaColors.Accent.copy(alpha = 0.20f) else LumaColors.Surface2,
             )
-            .border(1.dp, if (pressed) LumaColors.FocusRing else LumaColors.Outline, shape)
+            .border(1.dp, if (pressed) keyColors.pressedBorder else LumaColors.Outline, shape)
             .pointerInput(button) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -706,7 +712,7 @@ private fun NubButton(
     ) {
         Text(
             text = label,
-            color = if (pressed) Color.White else LumaColors.Secondary,
+            color = if (pressed) keyColors.pressedText else LumaColors.Secondary,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

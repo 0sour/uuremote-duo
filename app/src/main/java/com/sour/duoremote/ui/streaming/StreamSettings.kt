@@ -8,6 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +68,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,8 +79,10 @@ import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.protocol.proto.HostGeneralMetrics
+import com.sour.duoremote.ui.settings.SettingOptions
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.ui.components.feedbackAction
+import com.sour.duoremote.ui.input.GamepadMode
 import com.sour.duoremote.ui.input.GamepadStyle
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaMotion
@@ -84,7 +90,7 @@ import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoMonoStyle
 import kotlin.math.roundToInt
 
-enum class StreamSettingType { SEG, SWITCH, VALUE, RANGE, FIXED, STATIC }
+enum class StreamSettingType { SEG, SWITCH, VALUE, FIXED }
 
 enum class StreamSettingTag { VIP, RECONNECT, FIXED }
 
@@ -101,6 +107,8 @@ enum class StreamSettingAction {
     KEYBOARD,
     MUTE,
     SCALE,
+    ORIENTATION,
+    GAMEPAD_MODE,
     GAMEPAD_STYLE,
     DEADZONE,
     SENSITIVITY,
@@ -110,7 +118,15 @@ enum class StreamSettingAction {
     SOUND,
     DRAG_LOCK,
     KEEP_SCREEN_ON,
+    OSD_ENABLED,
+    OSD_POSITION,
+    OSD_OPACITY,
     THREE_FINGER,
+    AUTO_RECONNECT,
+    DIAGNOSTICS,
+    INVERT_LEFT_Y,
+    INVERT_RIGHT_Y,
+    HAPTIC_FEEDBACK,
     PRIVACY,
     AUTO_LOCK,
     HOST_ACTION,
@@ -128,6 +144,8 @@ data class StreamSettingRow(
     val value: String = "",
     val range: Int = 0,
     val tag: StreamSettingTag? = null,
+    /** Shows a VIP badge and blocks free accounts; unknown membership stays permissive. */
+    val vip: Boolean = false,
     val action: StreamSettingAction = StreamSettingAction.NONE,
     val danger: Boolean = false,
     /** SimpleAction action number for HOST_ACTION rows. */
@@ -182,36 +200,66 @@ class StreamSettingsState(private val version: String = "") {
         setSeg(
             "picture",
             "画质",
-            when (effective.quality) {
-                "smooth" -> 2
-                "standard" -> 1
-                else -> 0
-            },
+            SettingOptions.qualities.indexOf(effective.quality).let { if (it < 0) 1 else it },
         )
-        val bitrate = if (effective.bitrateMbps <= 0) "自动" else "${effective.bitrateMbps} Mbps"
-        updateByTitle("picture", "码率") {
-            it.copy(value = bitrate, desc = "当前 $bitrate · 自适应")
+        val bitrate = SettingOptions.bitrateLabel(effective.bitrateMbps)
+        updateByTitle("picture", "码率上限") {
+            it.copy(value = bitrate, desc = "当前 $bitrate")
         }
-        setSeg("picture", "帧率", listOf(30, 60, 90, 144).indexOf(effective.fps).coerceAtLeast(0))
-        setSeg("picture", "编码", if (effective.codec == "h265") 1 else 0)
-        setSwitch("picture", "真彩 4:4:4", settings.trueColor)
-        setSwitch("picture", "HDR", settings.hdr)
-        setSeg("display", "画面缩放", listOf("fit", "fill", "original").indexOf(settings.videoScale).coerceAtLeast(0))
+        setSeg(
+            "picture",
+            "帧率",
+            SettingOptions.fps.indexOf(effective.fps).coerceAtLeast(0),
+        )
+        setSeg("picture", "视频编码", if (effective.codec == "h265") 1 else 0)
+        setSwitch("picture", "真彩 4:4:4", effective.trueColor)
+        setSwitch("picture", "HDR", effective.hdr)
+        setSeg(
+            "display",
+            "画面缩放",
+            SettingOptions.scales.indexOf(settings.videoScale).coerceAtLeast(0),
+        )
         setSwitch("display", "串流时保持常亮", settings.keepScreenOn)
-        setSeg("gamepad", "ABXY 布局", if (settings.gamepadStyle == GamepadStyle.RETRO) 1 else 0)
+        setSwitch("display", "上屏状态胶囊", settings.osdEnabled)
+        setSeg(
+            "display",
+            "上屏状态胶囊位置",
+            SettingOptions.osdPositions.indexOf(settings.osdPosition).coerceAtLeast(0),
+        )
+        setSeg(
+            "display",
+            "上屏状态胶囊透明度",
+            SettingOptions.osdOpacities.indexOf(settings.osdOpacity).coerceAtLeast(0),
+        )
+        setSeg(
+            "display",
+            "显示方向（本地旋转）",
+            SettingOptions.screenOrientations.indexOf(settings.screenOrientation).coerceAtLeast(0),
+        )
+        setSeg(
+            "gamepad",
+            "手柄模式",
+            GamepadMode.fromSettings(settings.gamepadPassthrough, settings.gamepadEmulation).ordinal,
+        )
+        setSeg("gamepad", "手柄风格", if (settings.gamepadStyle == GamepadStyle.RETRO) 1 else 0)
         setSeg(
             "gamepad",
             "摇杆死区",
-            listOf(0.08f, 0.16f, 0.25f).minByOrNull { kotlin.math.abs(it - settings.gamepadDeadzone) }
-                ?.let { listOf(0.08f, 0.16f, 0.25f).indexOf(it) } ?: 1,
+            SettingOptions.deadzones.minByOrNull { kotlin.math.abs(it - settings.gamepadDeadzone) }
+                ?.let { SettingOptions.deadzones.indexOf(it) } ?: 1,
         )
-        setSwitch("gamepad", "震动", settings.vibration)
-        setSeg("touchpad", "上屏输入", ui.screenInput.ordinal)
+        setSwitch("gamepad", "左摇杆 Y 反向", settings.invertLeftY)
+        setSwitch("gamepad", "右摇杆 Y 反向", settings.invertRightY)
+        setSwitch("gamepad", "振动", settings.vibration)
         setSeg(
             "touchpad",
-            "灵敏度",
-            listOf(0.8f, 1.0f, 1.2f).minByOrNull { kotlin.math.abs(it - settings.touchpadSensitivity) }
-                ?.let { listOf(0.8f, 1.0f, 1.2f).indexOf(it) } ?: 1,
+            "上屏输入",
+            ScreenInputMode.fromStorage(settings.screenInput).ordinal,
+        )
+        setSeg(
+            "touchpad",
+            "触摸板灵敏度",
+            SettingOptions.nearestSensitivityIndex(settings.touchpadSensitivity),
         )
         setSwitch("touchpad", "拖拽锁", ui.dragLock)
         setSwitch("touchpad", "三指点按开键盘", settings.threeFingerKeyboard)
@@ -221,6 +269,9 @@ class StreamSettingsState(private val version: String = "") {
             it.copy(selected = if (muted) 1 else 0, desc = if (muted) "当前已静音" else "使用设备扬声器")
         }
         setSwitch("sound", "按键音", settings.soundFeedback)
+        setSwitch("sound", "触感反馈", settings.hapticFeedback)
+        setSwitch("network", "自动重连", settings.autoReconnect)
+        setSwitch("network", "诊断统计", settings.diagnostics)
         setSwitch("security", "仅观看", settings.viewOnly)
         setSwitch("security", "剪贴板同步", settings.clipboardSync)
         setSwitch("security", "断开后锁屏", settings.lockOnDisconnect)
@@ -296,34 +347,73 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
         Icons.Outlined.BarChart,
         listOf(
             StreamSettingRow("分辨率", "当前 1920×1080 · 16:9", StreamSettingType.VALUE, value = "1920×1080", tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.RESOLUTION),
-            StreamSettingRow("画质", "越高越清晰，占用更多带宽", StreamSettingType.SEG, options = listOf("高清", "清晰", "流畅"), selected = 0, tag = StreamSettingTag.VIP, action = StreamSettingAction.QUALITY),
-            StreamSettingRow("码率", "当前 自动 · 自适应", StreamSettingType.VALUE, value = "自动", tag = StreamSettingTag.VIP, action = StreamSettingAction.BITRATE),
+            StreamSettingRow("画质", "越高越清晰，占用更多带宽", StreamSettingType.SEG, options = SettingOptions.qualities.map { SettingOptions.qualityLabel(it) }, selected = 1, tag = StreamSettingTag.VIP, action = StreamSettingAction.QUALITY),
+            StreamSettingRow("码率上限", "当前 自动 · 自适应", StreamSettingType.VALUE, value = "自动", tag = StreamSettingTag.VIP, action = StreamSettingAction.BITRATE),
             StreamSettingRow("帧率", "高帧率需要更多带宽", StreamSettingType.SEG, options = listOf("30", "60", "90", "144"), selected = 1, tag = StreamSettingTag.VIP, action = StreamSettingAction.FPS),
-            StreamSettingRow("编码", "H.265 更省带宽；需主机支持，重连后生效", StreamSettingType.SEG, options = listOf("H.264", "H.265"), selected = 0, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.CODEC),
-            StreamSettingRow("真彩 4:4:4", "4:4:4 色度；需电脑与设备支持，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.TRUE_COLOR),
-            StreamSettingRow("HDR", "10-bit HDR 采集；需电脑与 HDR 支持，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.HDR),
+            StreamSettingRow("视频编码", "H.265 更省带宽；需主机支持，重连后生效", StreamSettingType.SEG, options = listOf("H.264", "H.265"), selected = 0, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.CODEC),
+            StreamSettingRow("真彩 4:4:4", "4:4:4 色度；需电脑与设备支持，VIP/SVIP 权益，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, vip = true, action = StreamSettingAction.TRUE_COLOR),
+            StreamSettingRow("HDR", "10-bit HDR 采集；需电脑与 HDR 支持，VIP/SVIP 权益，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, vip = true, action = StreamSettingAction.HDR),
             StreamSettingRow("解码", "本机硬件解码（MediaCodec）", StreamSettingType.FIXED, value = "硬件"),
         ),
     ),
     StreamSettingCategory(
-        "display", "显示", "缩放 · 屏幕 · 常亮",
-        "画面缩放、方向与常亮策略。",
+        "display", "显示", "缩放 · 胶囊 · 常亮",
+        "画面缩放、上屏状态胶囊与常亮策略。",
         Icons.Outlined.DesktopWindows,
         listOf(
             StreamSettingRow("画面缩放", "适应会保留黑边，填充会裁切", StreamSettingType.SEG, options = listOf("适应", "填充", "原始"), selected = 0, action = StreamSettingAction.SCALE),
             StreamSettingRow("串流时保持常亮", "防止上下屏息屏", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.KEEP_SCREEN_ON),
-            StreamSettingRow("上屏方向", "横屏 / 竖屏", StreamSettingType.FIXED, value = "横屏"),
+            StreamSettingRow(
+                "上屏状态胶囊",
+                "关闭后隐藏上屏只读 OSD",
+                StreamSettingType.SWITCH,
+                on = true,
+                action = StreamSettingAction.OSD_ENABLED,
+            ),
+            StreamSettingRow(
+                "上屏状态胶囊位置",
+                "上屏只读 OSD 的显示角落",
+                StreamSettingType.SEG,
+                options = listOf("左上", "右上", "左下", "右下"),
+                selected = 0,
+                action = StreamSettingAction.OSD_POSITION,
+            ),
+            StreamSettingRow(
+                "上屏状态胶囊透明度",
+                "上屏只读 OSD 的整体不透明度",
+                StreamSettingType.SEG,
+                options = listOf("100%", "80%", "60%", "40%"),
+                selected = 0,
+                action = StreamSettingAction.OSD_OPACITY,
+            ),
+            StreamSettingRow(
+                "显示方向（本地旋转）",
+                "副屏倒置时本地旋转画面；切换时缩放自动设为适应",
+                StreamSettingType.SEG,
+                options = listOf("自动", "0°", "90°", "180°", "270°"),
+                selected = 0,
+                action = StreamSettingAction.ORIENTATION,
+            ),
         ),
     ),
     StreamSettingCategory(
-        "gamepad", "手柄", "直连 · 手感 · 按键",
-        "手柄输入始终直连远端；本地手柄导航暂停，避免与远程游戏冲突。",
+        "gamepad", "手柄", "模式 · 手感 · 按键",
+        "直连电脑走 gpd_*；桌面 / FPS / 模拟器在本机把按键与摇杆转成键鼠 RPC。",
         Icons.Outlined.SportsEsports,
         listOf(
-            StreamSettingRow("手柄模式", "本地手柄导航暂停；输入始终直达远端", StreamSettingType.FIXED, value = "始终直连远程", tag = StreamSettingTag.FIXED),
-            StreamSettingRow("ABXY 布局", "需与设备丝印一致", StreamSettingType.SEG, options = listOf("Xbox", "Retro"), selected = 0, action = StreamSettingAction.GAMEPAD_STYLE),
+            StreamSettingRow(
+                "手柄模式",
+                "直连电脑 / 桌面 / FPS / 模拟器",
+                StreamSettingType.SEG,
+                options = GamepadMode.entries.map { it.label },
+                selected = 0,
+                action = StreamSettingAction.GAMEPAD_MODE,
+            ),
+            StreamSettingRow("手柄风格", "需与系统「手柄风格」保持一致", StreamSettingType.SEG, options = listOf("Xbox 模式", "Retro 模式"), selected = 0, action = StreamSettingAction.GAMEPAD_STYLE),
             StreamSettingRow("摇杆死区", "越小越灵敏", StreamSettingType.SEG, options = listOf("8%", "16%", "25%"), selected = 1, action = StreamSettingAction.DEADZONE),
-            StreamSettingRow("震动", "使用远端手柄震动", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.VIBRATION),
+            StreamSettingRow("左摇杆 Y 反向", "仅影响远端直连", StreamSettingType.SWITCH, action = StreamSettingAction.INVERT_LEFT_Y),
+            StreamSettingRow("右摇杆 Y 反向", "仅影响远端直连", StreamSettingType.SWITCH, action = StreamSettingAction.INVERT_RIGHT_Y),
+            StreamSettingRow("振动", "使用远端手柄振动", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.VIBRATION),
             StreamSettingRow("手柄说明", "直连规则与下屏触摸操作", StreamSettingType.VALUE, value = "打开", action = StreamSettingAction.HELP),
         ),
     ),
@@ -332,13 +422,12 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
         "上下屏输入模式、触摸板手感和键盘形态。",
         Icons.Outlined.Mouse,
         listOf(
-            StreamSettingRow("上屏输入", "双屏默认关闭防误触", StreamSettingType.SEG, options = listOf("关闭", "触屏", "触摸板"), selected = 0, action = StreamSettingAction.INPUT),
+            StreamSettingRow("上屏输入", "串流画布接收的输入；双屏默认关闭防误触，单屏同样生效", StreamSettingType.SEG, options = listOf("关闭", "触屏", "触摸板"), selected = 0, action = StreamSettingAction.INPUT),
             StreamSettingRow("下屏输入", "固定为触摸板 + 键盘", StreamSettingType.FIXED, value = "触摸板"),
-            StreamSettingRow("灵敏度", "触摸板相对光标速度", StreamSettingType.SEG, options = listOf("0.8×", "1.0×", "1.2×"), selected = 1, action = StreamSettingAction.SENSITIVITY),
+            StreamSettingRow("触摸板灵敏度", "0.6×–2.5×，触摸板相对光标速度", StreamSettingType.SEG, options = SettingOptions.sensitivities.map { SettingOptions.sensitivityLabel(it) }, selected = 2, action = StreamSettingAction.SENSITIVITY),
             StreamSettingRow("拖拽锁", "保持左键按下", StreamSettingType.SWITCH, action = StreamSettingAction.DRAG_LOCK),
             StreamSettingRow("三指点按开键盘", "可与系统手势冲突", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.THREE_FINGER),
             StreamSettingRow("键盘模式", "自制键盘发按键，候选在上屏", StreamSettingType.SEG, options = listOf("自制键盘", "系统输入法"), selected = 0, action = StreamSettingAction.KEYBOARD),
-            StreamSettingRow("键盘高度", "全键盘 / 标准", StreamSettingType.FIXED, value = "标准"),
         ),
     ),
     StreamSettingCategory(
@@ -348,6 +437,16 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
         listOf(
             StreamSettingRow("音频输出", "使用设备扬声器", StreamSettingType.SEG, options = listOf("设备扬声器", "静音"), selected = 0, action = StreamSettingAction.MUTE),
             StreamSettingRow("按键音", "自制键盘按键反馈", StreamSettingType.SWITCH, action = StreamSettingAction.SOUND),
+            StreamSettingRow("触感反馈", "按键与操作触感", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.HAPTIC_FEEDBACK),
+        ),
+    ),
+    StreamSettingCategory(
+        "network", "网络", "重连 · 诊断",
+        "自动重连与详情页诊断统计。",
+        Icons.Outlined.Wifi,
+        listOf(
+            StreamSettingRow("自动重连", "网络中断后自动尝试恢复", StreamSettingType.SWITCH, on = true, action = StreamSettingAction.AUTO_RECONNECT),
+            StreamSettingRow("诊断统计", "详情页显示 FPS/码率/RTT 与事件流；状态胶囊始终显示", StreamSettingType.SWITCH, action = StreamSettingAction.DIAGNOSTICS),
         ),
     ),
     StreamSettingCategory(
@@ -414,8 +513,9 @@ fun StreamSettingsDrawer(
     onShowPicker: (PickerRequest) -> Unit,
     say: (String) -> Unit,
 ) {
+    val outlineColor = LumaColors.Outline
     fun selectSeg(cat: StreamSettingCategory, index: Int, row: StreamSettingRow) {
-        val qualityKeys = listOf("hd", "standard", "smooth")
+        val qualityKeys = SettingOptions.qualities
         val allowed = when (row.action) {
             StreamSettingAction.FPS -> {
                 val fps = row.options.getOrNull(index)?.toIntOrNull()
@@ -440,7 +540,7 @@ fun StreamSettingsDrawer(
             }
 
             StreamSettingAction.QUALITY -> onUpdateSettings(
-                settings.copy(quality = qualityKeys[index.coerceIn(0, 2)]),
+                settings.copy(quality = qualityKeys[index.coerceIn(0, qualityKeys.lastIndex)]),
             )
 
             StreamSettingAction.CODEC -> onUpdateSettings(
@@ -450,6 +550,7 @@ fun StreamSettingsDrawer(
             StreamSettingAction.INPUT -> {
                 val mode = ScreenInputMode.entries.getOrNull(index) ?: ScreenInputMode.OFF
                 ui.selectScreenInput(mode)
+                onUpdateSettings(settings.copy(screenInput = mode.storage))
                 ui.logEvent("上屏输入：${mode.label}")
             }
 
@@ -470,19 +571,56 @@ fun StreamSettingsDrawer(
             }
 
             StreamSettingAction.SCALE -> onUpdateSettings(
-                settings.copy(videoScale = listOf("fit", "fill", "original")[index.coerceIn(0, 2)]),
+                settings.copy(videoScale = SettingOptions.scales[index.coerceIn(0, SettingOptions.scales.lastIndex)]),
             )
+
+            StreamSettingAction.ORIENTATION -> onUpdateSettings(
+                settings.copy(
+                    screenOrientation = SettingOptions.screenOrientations[
+                        index.coerceIn(0, SettingOptions.screenOrientations.lastIndex)
+                    ],
+                    videoScale = "fit",
+                ),
+            )
+
+            StreamSettingAction.OSD_POSITION -> onUpdateSettings(
+                settings.copy(
+                    osdPosition = SettingOptions.osdPositions.getOrElse(index) { "top_start" },
+                ),
+            )
+
+            StreamSettingAction.OSD_OPACITY -> onUpdateSettings(
+                settings.copy(osdOpacity = SettingOptions.osdOpacities.getOrElse(index) { 100 }),
+            )
+
+            StreamSettingAction.GAMEPAD_MODE -> {
+                val mode = GamepadMode.entries.getOrNull(index) ?: GamepadMode.DIRECT
+                onUpdateSettings(
+                    settings.copy(
+                        gamepadPassthrough = mode.passthrough,
+                        gamepadEmulation = mode.emulation,
+                    ),
+                )
+            }
 
             StreamSettingAction.GAMEPAD_STYLE -> onUpdateSettings(
                 settings.copy(gamepadStyle = if (index == 0) GamepadStyle.XBOX else GamepadStyle.RETRO),
             )
 
             StreamSettingAction.DEADZONE -> onUpdateSettings(
-                settings.copy(gamepadDeadzone = listOf(0.08f, 0.16f, 0.25f)[index.coerceIn(0, 2)]),
+                settings.copy(
+                    gamepadDeadzone = SettingOptions.deadzones[
+                        index.coerceIn(0, SettingOptions.deadzones.lastIndex)
+                    ],
+                ),
             )
 
             StreamSettingAction.SENSITIVITY -> onUpdateSettings(
-                settings.copy(touchpadSensitivity = listOf(0.8f, 1.0f, 1.2f)[index.coerceIn(0, 2)]),
+                settings.copy(
+                    touchpadSensitivity = SettingOptions.sensitivities[
+                        index.coerceIn(0, SettingOptions.sensitivities.lastIndex)
+                    ],
+                ),
             )
 
             StreamSettingAction.PRIVACY -> {
@@ -523,15 +661,34 @@ fun StreamSettingsDrawer(
         val next = !row.on
         state.updateRow(cat.id, index) { it.copy(on = next) }
         when (row.action) {
-            StreamSettingAction.TRUE_COLOR -> onUpdateSettings(settings.copy(trueColor = next))
-            StreamSettingAction.HDR -> onUpdateSettings(settings.copy(hdr = next))
+            StreamSettingAction.TRUE_COLOR -> {
+                if (!member.allowsTrueColor()) {
+                    say("真彩 4:4:4 属于 VIP/SVIP 权益")
+                    return
+                }
+                onUpdateSettings(settings.copy(trueColor = next))
+            }
+
+            StreamSettingAction.HDR -> {
+                if (!member.allowsHdr()) {
+                    say("HDR 属于 VIP/SVIP 权益")
+                    return
+                }
+                onUpdateSettings(settings.copy(hdr = next))
+            }
             StreamSettingAction.VIBRATION -> onUpdateSettings(settings.copy(vibration = next))
             StreamSettingAction.VIEW_ONLY -> onUpdateSettings(settings.copy(viewOnly = next))
             StreamSettingAction.CLIPBOARD -> onUpdateSettings(settings.copy(clipboardSync = next))
             StreamSettingAction.SOUND -> onUpdateSettings(settings.copy(soundFeedback = next))
             StreamSettingAction.KEEP_SCREEN_ON -> onUpdateSettings(settings.copy(keepScreenOn = next))
+            StreamSettingAction.OSD_ENABLED -> onUpdateSettings(settings.copy(osdEnabled = next))
             StreamSettingAction.THREE_FINGER -> onUpdateSettings(settings.copy(threeFingerKeyboard = next))
             StreamSettingAction.AUTO_LOCK -> onUpdateSettings(settings.copy(lockOnDisconnect = next))
+            StreamSettingAction.AUTO_RECONNECT -> onUpdateSettings(settings.copy(autoReconnect = next))
+            StreamSettingAction.DIAGNOSTICS -> onUpdateSettings(settings.copy(diagnostics = next))
+            StreamSettingAction.INVERT_LEFT_Y -> onUpdateSettings(settings.copy(invertLeftY = next))
+            StreamSettingAction.INVERT_RIGHT_Y -> onUpdateSettings(settings.copy(invertRightY = next))
+            StreamSettingAction.HAPTIC_FEEDBACK -> onUpdateSettings(settings.copy(hapticFeedback = next))
             StreamSettingAction.DRAG_LOCK -> {
                 ui.dragLock = next
                 session.mouseButton(1, next)
@@ -566,16 +723,16 @@ fun StreamSettingsDrawer(
             }
 
             StreamSettingAction.BITRATE -> {
-                val options = listOf("自动", "20 Mbps", "50 Mbps", "100 Mbps", "200 Mbps", "500 Mbps")
-                val values = listOf(0, 20, 50, 100, 200, 500)
+                val values = SettingOptions.bitrates
+                val options = values.map { SettingOptions.bitrateLabel(it) }
                 val selected = values.indexOf(settings.bitrateMbps).let { if (it < 0) 0 else it }
                 onShowPicker(
-                    PickerRequest("码率", options, selected) pick@{ index ->
+                    PickerRequest("码率上限", options, selected) pick@{ index ->
                         if (member.known && !member.allowsBitrate(values[index])) {
                             say("当前会员档位不支持该码率")
                             return@pick
                         }
-                        updateValue(options[index], "当前 ${options[index]} · 自适应")
+                        updateValue(options[index], "当前 ${options[index]}")
                         onUpdateSettings(settings.copy(bitrateMbps = values[index]))
                         say("码率：${options[index]}")
                     },
@@ -624,7 +781,7 @@ fun StreamSettingsDrawer(
                 }
             }
             StreamSettingAction.NONE -> Unit
-            else -> say("${row.title}：打开选择器（示意）")
+            else -> Unit
         }
     }
 
@@ -650,7 +807,8 @@ fun StreamSettingsDrawer(
 
     Column(
         Modifier
-            .width(240.dp)
+            .widthIn(max = 240.dp)
+            .fillMaxWidth()
                 .fillMaxHeight()
                 .shadow(18.dp, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
                 .clip(RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
@@ -752,7 +910,7 @@ fun StreamSettingsDrawer(
                     .fillMaxWidth()
                     .drawBehind {
                         drawLine(
-                            LumaColors.Outline,
+                            outlineColor,
                             Offset(0f, 0f),
                             Offset(size.width, 0f),
                             1.dp.toPx(),
@@ -939,13 +1097,7 @@ private fun SettingRow(
             StreamSettingType.SEG -> SegControl(row.options, row.selected, onSeg)
             StreamSettingType.SWITCH -> Unit
             StreamSettingType.VALUE -> ValueControl(row.value, row.danger, onValue)
-            StreamSettingType.RANGE -> RangeControl(row.range, onRange)
             StreamSettingType.FIXED -> FixedControl(row.value)
-            StreamSettingType.STATIC -> Text(
-                row.value,
-                style = DuoMonoStyle.copy(fontSize = 11.sp),
-                color = LumaColors.Tertiary,
-            )
         }
     }
 }
@@ -966,13 +1118,15 @@ private fun SettingTitle(row: StreamSettingRow) {
             modifier = Modifier.weight(1f, fill = false),
         )
         row.tag?.let { SettingTag(it) }
+        if (row.vip) SettingTag(StreamSettingTag.VIP)
     }
 }
 
-private fun Modifier.drawBottomLine(): Modifier = this.then(
+@Composable
+private fun Modifier.drawBottomLine(outlineColor: Color): Modifier = this.then(
     Modifier.drawBehind {
         drawLine(
-            LumaColors.Outline,
+            outlineColor,
             Offset(0f, size.height),
             Offset(size.width, size.height),
             1.dp.toPx(),
@@ -1060,12 +1214,22 @@ private fun SegControl(options: List<String>, selected: Int, onSelect: (Int) -> 
     ) {
         options.forEachIndexed { index, option ->
             val active = index == selected
+            val segBg by animateColorAsState(
+                targetValue = if (active) LumaColors.AccentSoft else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "stream-seg-bg",
+            )
+            val segText by animateColorAsState(
+                targetValue = if (active) LumaColors.Accent else LumaColors.Secondary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "stream-seg-text",
+            )
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(4.dp))
-                    .background(if (active) LumaColors.AccentSoft else Color.Transparent)
+                    .background(segBg)
                     .clickable(onClick = feedbackAction { onSelect(index) }),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1075,7 +1239,7 @@ private fun SegControl(options: List<String>, selected: Int, onSelect: (Int) -> 
                         fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (active) LumaColors.Accent else LumaColors.Secondary,
+                    color = segText,
                     maxLines = 1,
                 )
             }
@@ -1091,24 +1255,30 @@ private fun DesignSwitch(on: Boolean, onToggle: () -> Unit) {
         tween(150),
         label = "switch-bg",
     )
+    val borderColor by animateColorAsState(
+        if (on) LumaColors.Accent else LumaColors.OutlineStrong,
+        tween(LumaMotion.Select),
+        label = "switch-border",
+    )
+    val thumbColor by animateColorAsState(
+        if (on) LumaColors.OnAccent else LumaColors.Secondary,
+        tween(LumaMotion.Select),
+        label = "switch-thumb-color",
+    )
     Box(
         Modifier
             .width(42.dp)
             .height(26.dp)
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .border(
-                1.dp,
-                if (on) LumaColors.Accent else LumaColors.OutlineStrong,
-                RoundedCornerShape(50),
-            )
+            .border(1.dp, borderColor, RoundedCornerShape(50))
             .clickable(onClick = feedbackAction(onToggle)),
     ) {
         Box(
             Modifier
                 .offset(x = thumb, y = 4.dp)
                 .size(18.dp)
-                .background(if (on) LumaColors.OnAccent else LumaColors.Secondary, CircleShape),
+                .background(thumbColor, CircleShape),
         )
     }
 }
@@ -1167,62 +1337,6 @@ private fun FixedControl(value: String) {
 }
 
 @Composable
-private fun RangeControl(value: Int, onChange: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .height(22.dp)
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        onChange((offset.x / size.width * 100f).roundToInt().coerceIn(0, 100))
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures { change, _ ->
-                        onChange((change.position.x / size.width * 100f).roundToInt().coerceIn(0, 100))
-                        change.consume()
-                    }
-                },
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val centerY = size.height / 2f
-                val stroke = 2.dp.toPx()
-                drawLine(
-                    LumaColors.Surface3,
-                    Offset(0f, centerY),
-                    Offset(size.width, centerY),
-                    stroke,
-                    cap = StrokeCap.Round,
-                )
-                val x = size.width * (value / 100f)
-                drawLine(
-                    LumaColors.Accent,
-                    Offset(0f, centerY),
-                    Offset(x, centerY),
-                    stroke,
-                    cap = StrokeCap.Round,
-                )
-                drawCircle(LumaColors.Accent, 5.dp.toPx(), Offset(x, centerY))
-                drawCircle(LumaColors.Bg, 3.dp.toPx(), Offset(x, centerY))
-            }
-        }
-        Text(
-            value.toString(),
-            style = LumaType.bodyM.copy(fontSize = 12.sp),
-            color = LumaColors.Text,
-            modifier = Modifier.width(30.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-        )
-    }
-}
-
-/** Slides a left-hand drawer panel in/out while keeping its content composed during the exit. */
-@Composable
 fun LeftDrawerPanel(
     visible: Boolean,
     onBack: () -> Unit,
@@ -1253,21 +1367,40 @@ data class PickerRequest(
 )
 
 @Composable
+private fun rememberDialogAppear(): Float {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val appear by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(LumaMotion.OverlayIn),
+        label = "dialog-appear",
+    )
+    return appear
+}
+
+@Composable
 fun ValuePickerDialog(
     request: PickerRequest,
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
+    val appear = rememberDialogAppear()
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.62f * appear))
             .clickable(onClick = feedbackAction(onDismiss)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .width(300.dp)
+                .widthIn(max = 300.dp)
+                .fillMaxWidth(0.88f)
+                .graphicsLayer {
+                    alpha = appear
+                    scaleX = 0.97f + 0.03f * appear
+                    scaleY = 0.97f + 0.03f * appear
+                }
                 .clip(RoundedCornerShape(10.dp))
                 .background(LumaColors.Surface1)
                 .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
@@ -1358,16 +1491,23 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
 ) {
     BackHandler(onBack = onCancel)
+    val appear = rememberDialogAppear()
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.62f * appear))
             .clickable(onClick = feedbackAction(onCancel)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .width(300.dp)
+                .widthIn(max = 300.dp)
+                .fillMaxWidth(0.88f)
+                .graphicsLayer {
+                    alpha = appear
+                    scaleX = 0.97f + 0.03f * appear
+                    scaleY = 0.97f + 0.03f * appear
+                }
                 .clip(RoundedCornerShape(10.dp))
                 .background(LumaColors.Surface1)
                 .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
@@ -1435,16 +1575,23 @@ fun ConfirmDialog(
 @Composable
 fun HelpDialog(onClose: () -> Unit) {
     BackHandler(onBack = onClose)
+    val appear = rememberDialogAppear()
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.62f * appear))
             .clickable(onClick = feedbackAction(onClose)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .width(300.dp)
+                .widthIn(max = 300.dp)
+                .fillMaxWidth(0.88f)
+                .graphicsLayer {
+                    alpha = appear
+                    scaleX = 0.97f + 0.03f * appear
+                    scaleY = 0.97f + 0.03f * appear
+                }
                 .clip(RoundedCornerShape(10.dp))
                 .background(LumaColors.Surface1)
                 .border(1.dp, LumaColors.Outline, RoundedCornerShape(10.dp))
@@ -1493,7 +1640,7 @@ private fun HelpRow(label: String, value: String, last: Boolean = false) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .then(if (last) Modifier else Modifier.drawBottomLine()),
+            .then(if (last) Modifier else Modifier.drawBottomLine(LumaColors.Outline)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = LumaType.bodyM.copy(fontSize = 11.sp), color = LumaColors.Secondary)

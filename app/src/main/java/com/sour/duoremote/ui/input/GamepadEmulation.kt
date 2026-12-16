@@ -22,6 +22,32 @@ enum class GamepadEmulationMode(val storage: String, val label: String) {
     }
 }
 
+/**
+ * User-facing gamepad mode. Direct keeps the physical pad passthrough; the other templates
+ * convert the pad into ordinary keyboard/mouse RPC actions on the client.
+ */
+enum class GamepadMode(val storage: String, val label: String) {
+    DIRECT("direct", "直连电脑"),
+    DESKTOP("desktop", "桌面"),
+    FPS("fps", "FPS"),
+    EMULATOR("emulator", "模拟器");
+
+    val passthrough: Boolean get() = this == DIRECT
+    val emulation: String get() = if (this == DIRECT) "off" else storage
+
+    companion object {
+        fun fromSettings(passthrough: Boolean, emulation: String): GamepadMode {
+            if (passthrough) return DIRECT
+            return when (GamepadEmulationMode.fromStorage(emulation)) {
+                GamepadEmulationMode.DESKTOP -> DESKTOP
+                GamepadEmulationMode.FPS -> FPS
+                GamepadEmulationMode.EMULATOR -> EMULATOR
+                GamepadEmulationMode.OFF -> DIRECT
+            }
+        }
+    }
+}
+
 sealed interface EmulatedAction {
     data class Key(val vk: Int, val down: Boolean) : EmulatedAction
     data class MouseButton(val button: Int, val down: Boolean) : EmulatedAction

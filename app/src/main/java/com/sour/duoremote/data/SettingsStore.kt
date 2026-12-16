@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sour.duoremote.ui.host.ScreenMode
 import com.sour.duoremote.ui.host.SingleHost
+import com.sour.duoremote.ui.input.GamepadMode
 import com.sour.duoremote.ui.input.GamepadStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -37,6 +38,11 @@ data class DuoSettings(
     val audio: Boolean = true,
     val autoReconnect: Boolean = true,
     val gamepadStyle: GamepadStyle = GamepadStyle.XBOX,
+    /**
+     * The first-use style chooser has been answered. Defaults to true so resetting settings
+     * does not replay onboarding; a missing DataStore key reads as false once.
+     */
+    val gamepadStyleChosen: Boolean = true,
     val gamepadPassthrough: Boolean = true,
     /** off / desktop / fps / emulator; see GamepadEmulationMode. */
     val gamepadEmulation: String = "off",
@@ -55,10 +61,11 @@ data class DuoSettings(
     /** Three-finger tap on the touchpad opens the on-screen keyboard. */
     val threeFingerKeyboard: Boolean = true,
     val touchpadSensitivity: Float = 1.0f,
-    val directTouch: Boolean = false,
+    /** Top-screen input while streaming: off / touch / touchpad (legacy direct_touch migrates). */
+    val screenInput: String = "off",
     val theme: String = "dark",
     val focusRingStyle: String = "white",
-    val diagnostics: Boolean = false,
+    val diagnostics: Boolean = true,
     /** Enter Android picture-in-picture when a single-screen stream is backgrounded. */
     val pipOnBackground: Boolean = true,
     /** Home/device-manager ordering: online / name / recent. */
@@ -70,6 +77,12 @@ data class DuoSettings(
     val superScreenScale: Int = 100,
     /** Remote screen display orientation: auto / landscape / portrait. */
     val screenOrientation: String = "auto",
+    /** Top-screen status capsule corner: top_start / top_end / bottom_start / bottom_end. */
+    /** Show the top-screen status capsule (OSD) while streaming. */
+    val osdEnabled: Boolean = true,
+    val osdPosition: String = "top_start",
+    /** Top-screen status capsule opacity percent: 100 / 80 / 60 / 40. */
+    val osdOpacity: Int = 100,
 )
 
 /** Local video rotation in degrees; "auto"/"0" = 0, legacy "portrait" = 90. */
@@ -104,10 +117,15 @@ class SettingsStore(private val context: Context) {
                 audio = prefs[KEY_AUDIO] ?: true,
                 autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
                 gamepadStyle = prefs[KEY_GAMEPAD_STYLE].toGamepadStyle(),
-                // Streaming always uses direct gamepad passthrough; old local-operation
-                // and emulation values are ignored so a stale preference cannot dead-lock input.
-                gamepadPassthrough = true,
-                gamepadEmulation = "off",
+                gamepadStyleChosen = prefs[KEY_GAMEPAD_STYLE_CHOSEN] ?: false,
+                gamepadPassthrough = GamepadMode.fromSettings(
+                    prefs[KEY_GAMEPAD_PASSTHROUGH] ?: true,
+                    prefs[KEY_GAMEPAD_EMULATION] ?: "off",
+                ).passthrough,
+                gamepadEmulation = GamepadMode.fromSettings(
+                    prefs[KEY_GAMEPAD_PASSTHROUGH] ?: true,
+                    prefs[KEY_GAMEPAD_EMULATION] ?: "off",
+                ).emulation,
                 vibration = prefs[KEY_VIBRATION] ?: true,
                 gamepadDeadzone = prefs[KEY_GAMEPAD_DEADZONE] ?: 0.16f,
                 invertLeftY = prefs[KEY_INVERT_LEFT_Y] ?: false,
@@ -120,16 +138,26 @@ class SettingsStore(private val context: Context) {
                 keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: true,
                 threeFingerKeyboard = prefs[KEY_THREE_FINGER] ?: true,
                 touchpadSensitivity = prefs[KEY_TOUCHPAD_SENSITIVITY] ?: 1.0f,
-                directTouch = prefs[KEY_DIRECT_TOUCH] ?: false,
+                screenInput = prefs[KEY_SCREEN_INPUT]
+                    ?: if (prefs[KEY_DIRECT_TOUCH] == true) "touch" else "off",
                 theme = prefs[KEY_THEME] ?: "dark",
                 focusRingStyle = prefs[KEY_FOCUS_RING] ?: "white",
-                diagnostics = prefs[KEY_DIAGNOSTICS] ?: false,
+                diagnostics = if (prefs[KEY_DIAGNOSTICS_EXPLICIT] == true) {
+                    prefs[KEY_DIAGNOSTICS] ?: true
+                } else {
+                    // Older builds always stored diagnostics=false whenever any setting
+                    // changed; treat missing explicit marker as the new default-on value.
+                    true
+                },
                 pipOnBackground = prefs[KEY_PIP_ON_BACKGROUND] ?: true,
                 deviceSort = prefs[KEY_DEVICE_SORT] ?: "online",
                 recentDeviceIds = prefs[KEY_RECENT_DEVICE_IDS].orEmpty(),
                 superScreenResolution = prefs[KEY_SUPER_RESOLUTION] ?: "follow",
                 superScreenScale = prefs[KEY_SUPER_SCALE] ?: 100,
                 screenOrientation = prefs[KEY_SCREEN_ORIENTATION] ?: "auto",
+                osdEnabled = prefs[KEY_OSD_ENABLED] ?: true,
+                osdPosition = prefs[KEY_OSD_POSITION] ?: "top_start",
+                osdOpacity = (prefs[KEY_OSD_OPACITY] ?: 100).coerceIn(20, 100),
             )
         }
 
@@ -149,8 +177,13 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_AUDIO] = settings.audio
             prefs[KEY_AUTO_RECONNECT] = settings.autoReconnect
             prefs[KEY_GAMEPAD_STYLE] = settings.gamepadStyle.name
-            prefs[KEY_GAMEPAD_PASSTHROUGH] = true
-            prefs[KEY_GAMEPAD_EMULATION] = "off"
+            prefs[KEY_GAMEPAD_STYLE_CHOSEN] = settings.gamepadStyleChosen
+            val gamepadMode = GamepadMode.fromSettings(
+                settings.gamepadPassthrough,
+                settings.gamepadEmulation,
+            )
+            prefs[KEY_GAMEPAD_PASSTHROUGH] = gamepadMode.passthrough
+            prefs[KEY_GAMEPAD_EMULATION] = gamepadMode.emulation
             prefs[KEY_VIBRATION] = settings.vibration
             prefs[KEY_GAMEPAD_DEADZONE] = settings.gamepadDeadzone.coerceIn(0f, 0.9f)
             prefs[KEY_INVERT_LEFT_Y] = settings.invertLeftY
@@ -163,52 +196,24 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOn
             prefs[KEY_THREE_FINGER] = settings.threeFingerKeyboard
             prefs[KEY_TOUCHPAD_SENSITIVITY] = settings.touchpadSensitivity.coerceIn(0.4f, 2.5f)
-            prefs[KEY_DIRECT_TOUCH] = settings.directTouch
+            prefs[KEY_SCREEN_INPUT] = when (settings.screenInput) {
+                "touch", "touchpad" -> settings.screenInput
+                else -> "off"
+            }
             prefs[KEY_THEME] = settings.theme
             prefs[KEY_FOCUS_RING] = settings.focusRingStyle
             prefs[KEY_DIAGNOSTICS] = settings.diagnostics
+            prefs[KEY_DIAGNOSTICS_EXPLICIT] = true
             prefs[KEY_PIP_ON_BACKGROUND] = settings.pipOnBackground
             prefs[KEY_DEVICE_SORT] = settings.deviceSort
             prefs[KEY_RECENT_DEVICE_IDS] = settings.recentDeviceIds
             prefs[KEY_SUPER_RESOLUTION] = settings.superScreenResolution
             prefs[KEY_SUPER_SCALE] = settings.superScreenScale
             prefs[KEY_SCREEN_ORIENTATION] = settings.screenOrientation
+            prefs[KEY_OSD_ENABLED] = settings.osdEnabled
+            prefs[KEY_OSD_POSITION] = settings.osdPosition
+            prefs[KEY_OSD_OPACITY] = settings.osdOpacity.coerceIn(20, 100)
         }
-    }
-
-    suspend fun setScreenMode(mode: ScreenMode) {
-        context.settingsDataStore.edit { it[KEY_SCREEN_MODE] = mode.name }
-    }
-
-    suspend fun setSingleHost(host: SingleHost) {
-        context.settingsDataStore.edit { it[KEY_SINGLE_HOST] = host.name }
-    }
-
-    suspend fun setPlayback(resolution: String, fps: Int, quality: String) {
-        context.settingsDataStore.edit {
-            it[KEY_RESOLUTION] = resolution
-            it[KEY_FPS] = fps
-            it[KEY_QUALITY] = quality
-        }
-    }
-
-    suspend fun setAudio(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_AUDIO] = enabled }
-    }
-
-    suspend fun setAutoReconnect(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_AUTO_RECONNECT] = enabled }
-    }
-
-    suspend fun setGamepad(style: GamepadStyle, passthrough: Boolean) {
-        context.settingsDataStore.edit {
-            it[KEY_GAMEPAD_STYLE] = style.name
-            it[KEY_GAMEPAD_PASSTHROUGH] = passthrough
-        }
-    }
-
-    suspend fun setTouchpadSensitivity(value: Float) {
-        context.settingsDataStore.edit { it[KEY_TOUCHPAD_SENSITIVITY] = value.coerceIn(0.4f, 2.5f) }
     }
 
     private fun String?.toScreenMode(): ScreenMode =
@@ -237,6 +242,7 @@ class SettingsStore(private val context: Context) {
         val KEY_AUDIO = booleanPreferencesKey("audio")
         val KEY_AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val KEY_GAMEPAD_STYLE = stringPreferencesKey("gamepad_style")
+        val KEY_GAMEPAD_STYLE_CHOSEN = booleanPreferencesKey("gamepad_style_chosen")
         val KEY_GAMEPAD_PASSTHROUGH = booleanPreferencesKey("gamepad_passthrough")
         val KEY_GAMEPAD_EMULATION = stringPreferencesKey("gamepad_emulation")
         val KEY_VIBRATION = booleanPreferencesKey("vibration")
@@ -252,14 +258,19 @@ class SettingsStore(private val context: Context) {
         val KEY_THREE_FINGER = booleanPreferencesKey("three_finger_keyboard")
         val KEY_TOUCHPAD_SENSITIVITY = floatPreferencesKey("touchpad_sensitivity")
         val KEY_DIRECT_TOUCH = booleanPreferencesKey("direct_touch")
+        val KEY_SCREEN_INPUT = stringPreferencesKey("screen_input")
         val KEY_THEME = stringPreferencesKey("theme")
         val KEY_FOCUS_RING = stringPreferencesKey("focus_ring")
         val KEY_DIAGNOSTICS = booleanPreferencesKey("diagnostics")
+        val KEY_DIAGNOSTICS_EXPLICIT = booleanPreferencesKey("diagnostics_explicit")
         val KEY_PIP_ON_BACKGROUND = booleanPreferencesKey("pip_on_background")
         val KEY_DEVICE_SORT = stringPreferencesKey("device_sort")
         val KEY_RECENT_DEVICE_IDS = stringPreferencesKey("recent_device_ids")
         val KEY_SUPER_RESOLUTION = stringPreferencesKey("super_screen_resolution")
         val KEY_SUPER_SCALE = intPreferencesKey("super_screen_scale")
         val KEY_SCREEN_ORIENTATION = stringPreferencesKey("screen_orientation")
+        val KEY_OSD_ENABLED = booleanPreferencesKey("osd_enabled")
+        val KEY_OSD_POSITION = stringPreferencesKey("osd_position")
+        val KEY_OSD_OPACITY = intPreferencesKey("osd_opacity")
     }
 }

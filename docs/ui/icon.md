@@ -22,9 +22,8 @@
 
 ## 应用内品牌位
 
-- `drawable/ic_brand_mark.xml`：64 视口的双色短标（白上屏、青下屏、光标/信号、十字/ABXY），不随系统主题单色化。
-- `ui/home/HomeScreen.kt` 的 `DuoBrandMark(size)` 统一使用该短标：主页上屏、设置上屏摘要、账号上屏、登录页顶部/登录品牌行。
-- 设置「关于」页顶部增加品牌卡：`ic_brand_mark` 32dp + `DuoRemote` + 版本号。
+- 旧的 `drawable/ic_brand_mark.xml` 矢量短标已删除；应用内所有品牌位统一使用 512 PNG 原图 `drawable/ic_brand_icon`（`DuoBrandMark(size)` 圆角裁切）。
+- 覆盖主页/设备/账号/设置上屏摘要、登录页顶部与品牌行、更新提示与关于页品牌卡。
 
 ## 验证
 

@@ -5,6 +5,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
@@ -60,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,11 +89,11 @@ import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.protocol.rtc.RtcRuntime
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.session.NativeTouchPoint
-import com.sour.duoremote.session.OpsTrace
 import com.sour.duoremote.session.RemoteCursorShape
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.input.VideoTouchMapper
 import com.sour.duoremote.ui.input.VideoTouchPoint
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.theme.DuoMonoStyle
 import com.sour.duoremote.ui.theme.DuoRadius
 import com.sour.duoremote.ui.theme.LocalDuoColors
@@ -173,16 +185,9 @@ fun RemoteVideo(
         }
     }
     DisposableEffect(renderer, track, session) {
-        var lastFrameNs = 0L
         val sink = object : VideoSink {
             override fun onFrame(frame: VideoFrame) {
-                val now = SystemClock.elapsedRealtimeNanos()
                 session?.onVideoFrame()
-                if (lastFrameNs != 0L) {
-                    val gapMs = (now - lastFrameNs) / 1_000_000
-                    if (gapMs >= 25) OpsTrace.record("video_gap", gapMs.toString())
-                }
-                lastFrameNs = now
                 // 180° uses mirroring on the EGL renderer (no frame metadata change).
                 // 90°/270° wrap the frame rotation metadata.
                 val extra = (((extraRotation.value % 360) + 360) % 360)
@@ -511,6 +516,20 @@ private fun latencyChip(stats: StreamStats): String =
         String.format(Locale.US, "%.0f ms", stats.rttMs)
     }
 
+private fun osdAlignment(position: String): Alignment = when (position) {
+    "top_end" -> Alignment.TopEnd
+    "bottom_start" -> Alignment.BottomStart
+    "bottom_end" -> Alignment.BottomEnd
+    else -> Alignment.TopStart
+}
+
+private fun osdPadding(position: String): PaddingValues = PaddingValues(
+    start = if (position == "top_start" || position == "bottom_start") 14.dp else 0.dp,
+    end = if (position == "top_end" || position == "bottom_end") 14.dp else 0.dp,
+    top = if (position == "top_start" || position == "top_end") 12.dp else 0.dp,
+    bottom = if (position == "bottom_start" || position == "bottom_end") 12.dp else 0.dp,
+)
+
 @Composable
 fun StreamingVideoTop(
     track: VideoTrack,
@@ -520,7 +539,9 @@ fun StreamingVideoTop(
     session: SessionController,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
-    diagnostics: Boolean = true,
+    osdEnabled: Boolean = true,
+    osdPosition: String = "top_start",
+    osdOpacity: Int = 100,
     directTouch: Boolean = false,
     touchpadMode: Boolean = false,
     cursorVisible: Boolean = false,
@@ -551,40 +572,64 @@ fun StreamingVideoTop(
             scale = videoScale,
             rotationDegrees = rotationDegrees,
         )
-        Row(
-            Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 14.dp, top = 12.dp)
-                .height(26.dp)
-                .clip(RoundedCornerShape(DuoRadius.pill))
-                .background(Color(0x9E080C11))
-                .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(DuoRadius.pill))
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .background(if (status != null) Color(0xFF6BE3A4) else Color(0xFFFFC46B), CircleShape),
-            )
-            Text(
-                if (stats.width > 0 && diagnostics) {
-                    String.format(
-                        Locale.US,
-                        "%d×%d · %.0f FPS · %s",
-                        stats.width,
-                        stats.height,
-                        stats.fps,
-                        latencyChip(stats),
+        val osdAlpha by animateFloatAsState(
+            targetValue = (osdOpacity / 100f).coerceIn(0.2f, 1f),
+            animationSpec = tween(LumaMotion.ValueIn),
+            label = "osd-alpha",
+        )
+        val osdDot by animateColorAsState(
+            targetValue = if (status != null) Color(0xFF6BE3A4) else Color(0xFFFFC46B),
+            animationSpec = tween(LumaMotion.Select),
+            label = "osd-dot",
+        )
+        if (osdEnabled) {
+        AnimatedContent(
+            targetState = osdPosition,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                fadeIn(tween(LumaMotion.ValueIn)).togetherWith(fadeOut(tween(LumaMotion.ValueOut)))
+            },
+            label = "osd-position",
+        ) { position ->
+            Box(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .align(osdAlignment(position))
+                        .graphicsLayer { alpha = osdAlpha }
+                        .padding(osdPadding(position))
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(DuoRadius.pill))
+                        .background(Color(0x9E080C11))
+                        .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(DuoRadius.pill))
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .background(osdDot, CircleShape),
                     )
-                } else {
-                    title
-                },
-                style = DuoMonoStyle.copy(fontSize = 10.sp),
-                color = Color(0xC7E8EDF4),
-                maxLines = 1,
-            )
+                    Text(
+                        if (stats.width > 0) {
+                            String.format(
+                                Locale.US,
+                                "%d×%d · %.0f FPS · %s",
+                                stats.width,
+                                stats.height,
+                                stats.fps,
+                                latencyChip(stats),
+                            )
+                        } else {
+                            title
+                        },
+                        style = DuoMonoStyle.copy(fontSize = 10.sp),
+                        color = Color(0xC7E8EDF4),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
         }
         if (viewOnly) {
             Row(
@@ -593,15 +638,15 @@ fun StreamingVideoTop(
                     .padding(start = 14.dp, top = 44.dp)
                     .height(24.dp)
                     .clip(RoundedCornerShape(DuoRadius.pill))
-                    .background(colors.warning.copy(alpha = 0.16f))
-                    .border(1.dp, colors.warning.copy(alpha = 0.42f), RoundedCornerShape(DuoRadius.pill))
+                    .background(Color(0xFFFFC46B).copy(alpha = 0.16f))
+                    .border(1.dp, Color(0xFFFFC46B).copy(alpha = 0.42f), RoundedCornerShape(DuoRadius.pill))
                     .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "仅观看 · 不发送输入",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = colors.warning,
+                    color = Color(0xFFFFC46B),
                 )
             }
         }
@@ -686,17 +731,29 @@ fun SingleStreamingScreen(
         RemoteVideo(
             track = track,
             modifier = Modifier.fillMaxSize(),
-            directTouch = settings.directTouch,
+            directTouch = ui.screenInput == ScreenInputMode.TOUCH,
+            touchpadMode = ui.screenInput == ScreenInputMode.TOUCHPAD,
+            cursorVisible = false,
+            cursorShape = session.cursorShape,
             session = session,
+            cursor = { ui.cursorX to ui.cursorY },
             onCursorMove = ui::moveCursorTo,
+            onTouchpadCursor = ui::moveCursorTo,
+            touchpadSensitivity = settings.touchpadSensitivity,
             scale = settings.videoScale,
             rotationDegrees = com.sour.duoremote.data.localVideoRotation(settings.screenOrientation),
         )
-        if (ui.drawerExpanded) {
+        AnimatedVisibility(
+            visible = ui.drawerExpanded,
+            enter = fadeIn(tween(LumaMotion.PageIn)) +
+                slideInVertically(tween(LumaMotion.PageIn)) { it / 6 },
+            exit = fadeOut(tween(LumaMotion.PageOut)) +
+                slideOutVertically(tween(LumaMotion.PageOut)) { it / 6 },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             val fraction = ui.drawerFraction.coerceIn(0.30f, 0.90f)
             Column(
                 Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(maxHeight * fraction)
                     .clip(RoundedCornerShape(topStart = DuoRadius.xl, topEnd = DuoRadius.xl))
@@ -730,7 +787,7 @@ fun SingleStreamingScreen(
                     member = member,
                     session = session,
                     streamChip = streamChip(settings, member),
-                    showScreenInput = false,
+                    showScreenInput = true,
                     onOpenFiles = onOpenFiles,
                     onUpdateSettings = onUpdateSettings,
                     onDisconnect = onDisconnect,
@@ -739,10 +796,15 @@ fun SingleStreamingScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        } else {
+        }
+        AnimatedVisibility(
+            visible = !ui.drawerExpanded,
+            enter = fadeIn(tween(LumaMotion.ValueIn)),
+            exit = fadeOut(tween(LumaMotion.ValueOut)),
+            modifier = Modifier.align(Alignment.BottomEnd),
+        ) {
             Row(
                 Modifier
-                    .align(Alignment.BottomEnd)
                     // Keep clear of the system gesture strip; taps at the very bottom edge are
                     // swallowed by the OS on the Duo's lower screen.
                     .padding(end = 14.dp, bottom = 32.dp)
@@ -761,40 +823,64 @@ fun SingleStreamingScreen(
                 Text("工具箱", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
             }
         }
-        Row(
-            Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 14.dp, top = 12.dp)
-                .height(26.dp)
-                .clip(RoundedCornerShape(DuoRadius.pill))
-                .background(Color(0x9E080C11))
-                .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(DuoRadius.pill))
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .background(if (status != null) Color(0xFF6BE3A4) else Color(0xFFFFC46B), CircleShape),
-            )
-            Text(
-                if (stats.width > 0 && settings.diagnostics) {
-                    String.format(
-                        Locale.US,
-                        "%d×%d · %.0f FPS · %s",
-                        stats.width,
-                        stats.height,
-                        stats.fps,
-                        latencyChip(stats),
+        val osdAlphaSingle by animateFloatAsState(
+            targetValue = (settings.osdOpacity / 100f).coerceIn(0.2f, 1f),
+            animationSpec = tween(LumaMotion.ValueIn),
+            label = "osd-alpha-single",
+        )
+        val osdDotSingle by animateColorAsState(
+            targetValue = if (status != null) Color(0xFF6BE3A4) else Color(0xFFFFC46B),
+            animationSpec = tween(LumaMotion.Select),
+            label = "osd-dot-single",
+        )
+        if (settings.osdEnabled) {
+        AnimatedContent(
+            targetState = settings.osdPosition,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                fadeIn(tween(LumaMotion.ValueIn)).togetherWith(fadeOut(tween(LumaMotion.ValueOut)))
+            },
+            label = "osd-position-single",
+        ) { position ->
+            Box(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .align(osdAlignment(position))
+                        .graphicsLayer { alpha = osdAlphaSingle }
+                        .padding(osdPadding(position))
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(DuoRadius.pill))
+                        .background(Color(0x9E080C11))
+                        .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(DuoRadius.pill))
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .background(osdDotSingle, CircleShape),
                     )
-                } else {
-                    title
-                },
-                style = DuoMonoStyle.copy(fontSize = 10.sp),
-                color = Color(0xC7E8EDF4),
-                maxLines = 1,
-            )
+                    Text(
+                        if (stats.width > 0) {
+                            String.format(
+                                Locale.US,
+                                "%d×%d · %.0f FPS · %s",
+                                stats.width,
+                                stats.height,
+                                stats.fps,
+                                latencyChip(stats),
+                            )
+                        } else {
+                            title
+                        },
+                        style = DuoMonoStyle.copy(fontSize = 10.sp),
+                        color = Color(0xC7E8EDF4),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
         }
         if (settings.viewOnly) {
             Row(
@@ -803,15 +889,15 @@ fun SingleStreamingScreen(
                     .padding(start = 14.dp, top = 44.dp)
                     .height(24.dp)
                     .clip(RoundedCornerShape(DuoRadius.pill))
-                    .background(colors.warning.copy(alpha = 0.16f))
-                    .border(1.dp, colors.warning.copy(alpha = 0.42f), RoundedCornerShape(DuoRadius.pill))
+                    .background(Color(0xFFFFC46B).copy(alpha = 0.16f))
+                    .border(1.dp, Color(0xFFFFC46B).copy(alpha = 0.42f), RoundedCornerShape(DuoRadius.pill))
                     .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "仅观看 · 不发送输入",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = colors.warning,
+                    color = Color(0xFFFFC46B),
                 )
             }
         }

@@ -1,5 +1,8 @@
 package com.sour.duoremote.ui.streaming
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,9 +41,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
+import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaMotion
 import com.sour.duoremote.ui.luma.LumaType
 
 private val SuperResolutionValues = listOf("follow", "1920x1080", "2560x1440", "3840x2160")
@@ -53,6 +59,7 @@ private val SuperScaleValues = listOf(100, 125, 150, 175, 200)
 @Composable
 fun SuperScreenPanel(
     settings: DuoSettings,
+    member: MemberState,
     session: SessionController,
     onUpdateSettings: (DuoSettings) -> Unit,
     onClose: () -> Unit,
@@ -67,7 +74,8 @@ fun SuperScreenPanel(
 
     Column(
         Modifier
-            .width(240.dp)
+            .widthIn(max = 240.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .shadow(18.dp, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
             .clip(RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
@@ -132,6 +140,10 @@ fun SuperScreenPanel(
                                 say("仅观看模式不能切换超级屏")
                                 return@feedbackAction
                             }
+                            if (!member.allowsSuperScreen()) {
+                                say("超级屏属于 VIP/SVIP 权益")
+                                return@feedbackAction
+                            }
                             val want = !session.superScreenActive
                             val sent = session.requestSuperScreen(
                                 enabled = want,
@@ -189,13 +201,31 @@ fun SuperScreenPanel(
             SectionLabel("分辨率")
             PickerRow(
                 value = SuperResolutionLabels[resIndex],
-                enabled = !pending,
+                enabled = !pending && !settings.viewOnly,
                 onClick = {
+                    if (settings.viewOnly) {
+                        say("仅观看模式下不能调整超级屏")
+                        return@PickerRow
+                    }
+                    if (!member.allowsSuperScreen()) {
+                        say("超级屏属于 VIP/SVIP 权益")
+                        return@PickerRow
+                    }
                     picker = PickerRequest(
                         title = "超级屏分辨率",
                         options = SuperResolutionLabels,
                         selected = resIndex,
                     ) { index ->
+                        if (settings.viewOnly) {
+                            say("仅观看模式下不能调整超级屏")
+                            picker = null
+                            return@PickerRequest
+                        }
+                        if (!member.allowsSuperScreen()) {
+                            say("超级屏属于 VIP/SVIP 权益")
+                            picker = null
+                            return@PickerRequest
+                        }
                         val value = SuperResolutionValues.getOrElse(index) { "follow" }
                         val label = SuperResolutionLabels.getOrElse(index) { "跟随当前屏" }
                         onUpdateSettings(settings.copy(superScreenResolution = value))
@@ -220,8 +250,16 @@ fun SuperScreenPanel(
             SegmentedOptions(
                 options = SuperScaleValues.map { "$it%" },
                 selected = scaleIndex,
-                enabled = !pending,
+                enabled = !pending && !settings.viewOnly,
                 onSelect = { index ->
+                    if (settings.viewOnly) {
+                        say("仅观看模式下不能调整超级屏")
+                        return@SegmentedOptions
+                    }
+                    if (!member.allowsSuperScreen()) {
+                        say("超级屏属于 VIP/SVIP 权益")
+                        return@SegmentedOptions
+                    }
                     val pct = SuperScaleValues.getOrElse(index) { 100 }
                     onUpdateSettings(settings.copy(superScreenScale = pct))
                     if (session.superScreenActive) {
@@ -330,26 +368,35 @@ private fun SegmentedOptions(
     ) {
         options.forEachIndexed { index, option ->
             val on = index == selected
+            val optionBg by animateColorAsState(
+                targetValue = if (on) LumaColors.Accent.copy(alpha = 0.12f) else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "seg-bg",
+            )
+            val optionBorder by animateColorAsState(
+                targetValue = if (on) LumaColors.Accent.copy(alpha = 0.38f) else Color.Transparent,
+                animationSpec = tween(LumaMotion.Select),
+                label = "seg-border",
+            )
+            val optionText by animateColorAsState(
+                targetValue = if (on) LumaColors.Accent else LumaColors.Secondary,
+                animationSpec = tween(LumaMotion.Select),
+                label = "seg-text",
+            )
             Box(
                 Modifier
                     .weight(1f)
                     .height(32.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (on) LumaColors.Accent.copy(alpha = 0.12f) else Color.Transparent)
-                    .then(
-                        if (on) Modifier.border(
-                            1.dp,
-                            LumaColors.Accent.copy(alpha = 0.38f),
-                            RoundedCornerShape(6.dp),
-                        ) else Modifier,
-                    )
+                    .background(optionBg)
+                    .border(1.dp, optionBorder, RoundedCornerShape(6.dp))
                     .clickable(enabled = enabled, onClick = feedbackAction { onSelect(index) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     option,
                     style = LumaType.bodyM.copy(fontSize = 11.sp),
-                    color = if (on) LumaColors.Accent else LumaColors.Secondary,
+                    color = optionText,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                 )
@@ -360,20 +407,40 @@ private fun SegmentedOptions(
 
 @Composable
 private fun SuperSwitch(on: Boolean) {
+    val track by animateColorAsState(
+        targetValue = if (on) LumaColors.Accent else LumaColors.Surface3,
+        animationSpec = tween(LumaMotion.Select),
+        label = "super-switch-track",
+    )
+    val border by animateColorAsState(
+        targetValue = if (on) LumaColors.Accent else LumaColors.OutlineStrong,
+        animationSpec = tween(LumaMotion.Select),
+        label = "super-switch-border",
+    )
+    val thumb by animateDpAsState(
+        targetValue = if (on) 20.dp else 4.dp,
+        animationSpec = tween(LumaMotion.Select),
+        label = "super-switch-thumb",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (on) LumaColors.OnAccent else LumaColors.Secondary,
+        animationSpec = tween(LumaMotion.Select),
+        label = "super-switch-color",
+    )
     Box(
         Modifier
             .size(42.dp, 26.dp)
             .clip(CircleShape)
-            .background(if (on) LumaColors.Accent else LumaColors.Surface3)
-            .border(1.dp, if (on) LumaColors.Accent else LumaColors.OutlineStrong, CircleShape),
+            .background(track)
+            .border(1.dp, border, CircleShape),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             Modifier
-                .padding(start = if (on) 20.dp else 4.dp)
+                .padding(start = thumb)
                 .size(18.dp)
                 .clip(CircleShape)
-                .background(if (on) LumaColors.OnAccent else LumaColors.Secondary),
+                .background(thumbColor),
         )
     }
 }

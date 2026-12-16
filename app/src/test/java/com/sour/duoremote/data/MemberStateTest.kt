@@ -64,4 +64,37 @@ class MemberStateTest {
         val saved = DuoSettings(fps = 144, quality = "bluray", bitrateMbps = 500)
         assertEquals(saved, state.effective(saved))
     }
+
+    @Test
+    fun freeTierBlocksVipOnlyAbilitiesButUnknownStaysPermissive() {
+        val free = parse("""{"member_type":0}""")
+        assertFalse(free.allowsTrueColor())
+        assertFalse(free.allowsHdr())
+        assertFalse(free.allowsSuperScreen())
+        assertFalse(free.allowsVirtualScreen())
+        assertFalse(free.allowsScreenSwitch())
+        val unknown = MemberState()
+        assertTrue(unknown.allowsTrueColor())
+        assertTrue(unknown.allowsHdr())
+        assertTrue(unknown.allowsSuperScreen())
+        assertTrue(unknown.allowsVirtualScreen())
+        assertTrue(unknown.allowsScreenSwitch())
+        val vip = parse("""{"member_type":1}""")
+        assertTrue(vip.allowsTrueColor())
+        assertTrue(vip.allowsHdr())
+        assertTrue(vip.allowsSuperScreen())
+        assertTrue(vip.allowsVirtualScreen())
+        assertTrue(vip.allowsScreenSwitch())
+    }
+
+    @Test
+    fun freeTierClampsTrueColorAndHdrOnConnect() {
+        val free = parse("""{"member_type":0}""")
+        val saved = DuoSettings(trueColor = true, hdr = true)
+        val effective = free.effective(saved)
+        assertFalse(effective.trueColor)
+        assertFalse(effective.hdr)
+        assertTrue(saved.trueColor)
+        assertTrue(saved.hdr)
+    }
 }

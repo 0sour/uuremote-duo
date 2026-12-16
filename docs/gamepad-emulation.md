@@ -1,27 +1,30 @@
-# 手柄映射（桌面 / FPS / 模拟器）
+# 手柄模式（直连电脑 / 桌面 / FPS / 模拟器）
 
-> 状态：本地输入层与 JVM 单测完成；远端实际输入待真机验收。
-> 目标：没有官方 PC 端键鼠模拟时，也能用实体手柄完成桌面点击、FPS 移动和模拟器按键。
+> 状态：四种手柄模式已接入全局设置与串流设置，单测覆盖模式归一化与映射；真实主机各模式效果待复测。
+> 目标：需要手柄原生输入时直连电脑；需要桌面点击、FPS 移动或模拟器按键时在本机把实体手柄转成键鼠 RPC。
 > 不做虚拟按键、宏编辑器和轮盘。
 
 ## 入口
 
-- 全局设置 → 外设 → 手柄映射。
-- 串流内控制中心 → 外设 → 手柄映射。
-- 取值：关闭 / 桌面 / FPS / 模拟器。默认关闭，关闭时保持原有 XInput 直通。
+- 全局设置 → 外设 → 手柄模式。
+- 串流设置 → 手柄 → 手柄模式。
+- 取值：**直连电脑（默认）/ 桌面 / FPS / 模拟器**。
+- 直连电脑：保持 XInput 直通（`gpd_*`），不启动键鼠模拟。
+- 其它模式：关闭 `gpd_connect`，把按键/摇杆/扳机在本机转成 `key` / `mouseButton` / `mouseRelative` / `scroll` RPC。
+- 旧版本保存的“本地操作”（`passthrough=false, emulation=off`）读取时自动归一化回直连电脑，避免输入无响应。
 
 ## 实现
 
-- `GamepadEmulation` 是无 Android 依赖的纯映射类，输入 `GamepadControl`、摇杆轴和扳机值，
-  输出 `EmulatedAction`：
-  - `Key(vk, down)` → `SessionController.key`
-  - `MouseButton(button, down)` → `mouseButton`
-  - `MouseMove(dx, dy)` → `mouseRelative`
-  - `Scroll(dx, dy)` → `scroll`
-- 这些动作就是触摸板/键盘已经在用的 RPC，因此不需要被控端额外能力。
-- 开启映射时不再启动 `gpd_connect`；关闭映射后恢复直通（若「串流默认」允许）。
-- 切换模式、开启仅观看、打开本地菜单/IME 时调用 `releaseAll`，释放映射持有的按键和鼠标键。
-- 摇杆死区固定 18%，超出死区后线性缩放；鼠标速度约 16 px/事件，滚轮 1.5 格/事件。
+- `GamepadMode`（`ui/input/GamepadEmulation.kt`）集中描述模式、存储值与 `passthrough/emulation` 映射；
+  `GamepadEmulationMode` 与 `GamepadEmulation` 保持无 Android 依赖的纯映射，便于 JVM 单测。
+- `SessionController.configure(member, gamepadPassthrough, gamepadEmulation, ...)` 统一应用模式：
+  切换模式时 `releaseAll()` 释放旧模式持有的键鼠动作；直连模式才启动 `gpd_connect`。
+- `SessionController.handleGamepadKey/Motion` 根据模式分发到 XInput 状态或 `GamepadEmulation`；
+  串流页打开本地菜单、串流设置、屏幕/超级屏面板、系统输入法、帮助或进入仅观看时释放并抑制输入，关闭后恢复。
+- 仅观看模式 `handleGamepadKey/Motion` 直接返回 false 并释放所有输入。
+- 文件传输专用会话（设备管理“文件传输”自动连接）不启动直连手柄，也不请求桌面采集。
+- 摇杆死区使用设置项 `gamepadDeadzone`（默认 16%，可选 8/16/25%）；Y 轴反向分别作用于左右摇杆直连。
+- 鼠标速度沿用模板常量（约 16 px/事件），滚轮约 1.5 格/事件。
 
 ## 桌面模板
 
@@ -59,7 +62,6 @@
 
 ## 限制
 
-- 映射是按键与相对鼠标事件，不模拟 XInput 手柄；需要手柄原生输入的游戏请保持「关闭」。
-- 没有连发、宏、按键组合录制；组合键请用触摸板快捷键或内置键盘。
+- 映射是按键与相对鼠标事件，不模拟 XInput 手柄；需要手柄原生输入的游戏请选择「直连电脑」。
+- 没有连发、宏、按键组合录制；组合键请用触摸板快捷键或自制键盘。
 - 摇杆鼠标速度没有独立设置项，后续可加入灵敏度滑杆。
-- 远端验证前，先在设置里切换模式并确认原有手柄直通已释放。

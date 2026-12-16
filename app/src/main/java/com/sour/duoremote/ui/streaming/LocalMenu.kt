@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sour.duoremote.ui.components.DuoPressable
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaType
@@ -47,6 +49,7 @@ import com.sour.duoremote.ui.luma.LumaType
 fun LocalMenuDrawer(
     deviceName: String,
     connected: Boolean,
+    hostNotice: String? = null,
     onClose: () -> Unit,
     onSettings: () -> Unit,
     onFiles: () -> Unit,
@@ -59,7 +62,8 @@ fun LocalMenuDrawer(
 ) {
     Column(
         Modifier
-                .width(240.dp)
+                .widthIn(max = 240.dp)
+                .fillMaxWidth()
                 .fillMaxHeight()
                 .shadow(18.dp, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
                 .clip(RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
@@ -107,6 +111,20 @@ fun LocalMenuDrawer(
                         modifier = Modifier.size(18.dp),
                     )
                 }
+            }
+            if (!hostNotice.isNullOrBlank()) {
+                Text(
+                    hostNotice,
+                    style = LumaType.micro.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = LumaColors.Warning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(LumaColors.Warning.copy(alpha = 0.10f))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Column(
                 Modifier.fillMaxWidth().weight(1f),
@@ -172,16 +190,20 @@ private fun MenuItem(
     onClick: () -> Unit,
     danger: Boolean = false,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = feedbackAction(onClick))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    DuoPressable(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(52.dp).padding(vertical = 1.dp),
+        radius = 8.dp,
+        pressScale = 0.985f,
     ) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         Box(
             Modifier
                 .size(30.dp)
@@ -217,5 +239,6 @@ private fun MenuItem(
             color = LumaColors.Tertiary,
             maxLines = 1,
         )
+    }
     }
 }

@@ -57,6 +57,17 @@ data class MemberState(
     fun allowsBitrate(mbps: Int): Boolean =
         isVip || mbps == 0
 
+    /** Feature gates mirror the account page copy; unknown plans stay permissive. */
+    fun allowsTrueColor(): Boolean = !known || isVip
+
+    fun allowsHdr(): Boolean = !known || isVip
+
+    fun allowsSuperScreen(): Boolean = !known || isVip
+
+    fun allowsVirtualScreen(): Boolean = !known || isVip
+
+    fun allowsScreenSwitch(): Boolean = !known || isVip
+
     /**
      * Connection-time view of the saved preferences. The saved values are never
      * overwritten, so an upgrade can restore 60/144 fps without a rewrite.
@@ -70,7 +81,13 @@ data class MemberState(
         val fps = settings.fps.coerceAtMost(maxFps)
         val quality = if (allowsQuality(settings.quality)) settings.quality else "hd"
         val bitrate = if (allowsBitrate(settings.bitrateMbps)) settings.bitrateMbps else 0
-        return settings.copy(fps = fps, quality = quality, bitrateMbps = bitrate)
+        return settings.copy(
+            fps = fps,
+            quality = quality,
+            bitrateMbps = bitrate,
+            trueColor = allowsTrueColor() && settings.trueColor,
+            hdr = allowsHdr() && settings.hdr,
+        )
     }
 
     companion object {

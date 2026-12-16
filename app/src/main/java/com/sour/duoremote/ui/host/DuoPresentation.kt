@@ -21,7 +21,6 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import com.sour.duoremote.ui.theme.DuoRemoteTheme
 
 /**
  * Compose host for the Duo bottom display.
@@ -87,9 +86,7 @@ class DuoPresentation(
             isFocusable = true
             isFocusableInTouchMode = true
             setContent {
-                DuoRemoteTheme {
-                    content()
-                }
+                content()
             }
         }
         setContentView(composeView)

@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoRemote · 登录页重做（双屏）</title>
+<style>
+  :root {
+    --bg: #0B0D10;
+    --surface-1: #15191F;
+    --surface-2: #1C222B;
+    --surface-3: #242C37;
+    --surface-inset: #0F1318;
+    --outline: #2E3742;
+    --outline-strong: #3C4856;
+    --text-primary: #E8EDF4;
+    --text-secondary: #A7B3C2;
+    --text-tertiary: #6F7C8C;
+    --text-disabled: #4A5563;
+    --accent: #6CCBFF;
+    --accent-strong: #3FB6F5;
+    --accent-soft: rgba(108,203,255,.14);
+    --on-accent: #00243A;
+    --online: #6BE3A4;
+    --online-soft: rgba(107,227,164,.14);
+    --warning: #FFC46B;
+    --warning-soft: rgba(255,196,107,.14);
+    --error: #FF8A80;
+    --error-soft: rgba(255,138,128,.14);
+    --focus-ring: #EAF6FF;
+    --focus-gap: #0B0D10;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+    --radius-pill: 999px;
+    --font: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    --mono: "JetBrains Mono", "Roboto Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: #05070A; color: var(--text-primary); font-family: var(--font);
+    -webkit-font-smoothing: antialiased; padding: 20px 24px 42px;
+  }
+  button { font-family: inherit; }
+  .page-head {
+    max-width: 1540px; margin: 0 auto 14px; display: flex; align-items: flex-end;
+    justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .page-head h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  .page-head p { margin: 5px 0 0; color: var(--text-tertiary); font-size: 12px; line-height: 1.5; }
+  .page-tags { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+    border-radius: var(--radius-pill); border: 1px solid var(--outline);
+    background: var(--surface-1); color: var(--text-secondary); font-size: 10px;
+    letter-spacing: .04em; white-space: nowrap;
+  }
+  .pill.accent { color: var(--accent); border-color: rgba(108,203,255,.32); background: var(--accent-soft); }
+  .toolbar {
+    max-width: 1540px; margin: 0 auto 16px; display: flex; align-items: center;
+    gap: 8px; flex-wrap: wrap;
+  }
+  .toolbar button {
+    height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--outline);
+    background: var(--surface-1); color: var(--text-secondary); font-size: 11px; cursor: pointer;
+  }
+  .toolbar button:hover { border-color: var(--outline-strong); color: var(--text-primary); }
+  .toolbar button.on { color: var(--accent); border-color: rgba(108,203,255,.35); background: var(--accent-soft); }
+  .toolbar .spacer { flex: 1; }
+  .toolbar .hint { color: var(--text-tertiary); font-size: 10px; }
+  .device-row { display: flex; justify-content: center; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+  .screen-col { display: flex; flex-direction: column; gap: 8px; }
+  .screen-label { color: var(--text-tertiary); font-size: 10px; letter-spacing: .06em; }
+  .screen-label b { color: var(--text-secondary); font-weight: 550; }
+  .screen {
+    position: relative; overflow: hidden; border-radius: 18px;
+    border: 1px solid var(--outline); box-shadow: 0 24px 70px rgba(0,0,0,.55);
+    background: var(--bg);
+  }
+  .screen-top { width: 832px; height: 468px; }
+  .screen-bottom { width: 640px; height: 480px; }
+
+  /* focus ring: concentric with the control's own 12/10px radius */
+  .focusable { outline: none; cursor: pointer; user-select: none; }
+  .focusable.focused {
+    box-shadow: 0 0 0 2px var(--focus-gap), 0 0 0 4px var(--focus-ring);
+  }
+
+  /* ============ shared top ============ */
+  .top-inner, .bottom-inner { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .top-inner {
+    background:
+      radial-gradient(circle at 77% 42%, rgba(108,203,255,.12), transparent 46%),
+      radial-gradient(circle at 10% 95%, rgba(107,227,164,.05), transparent 34%),
+      var(--bg);
+  }
+  .top-bar {
+    height: 40px; padding: 0 24px; display: flex; align-items: center; gap: 9px;
+    border-bottom: 1px solid rgba(46,55,66,.55); flex: none;
+  }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px; flex: none;
+    background: linear-gradient(145deg, #7BD6FF, #2E9EDB);
+    display: grid; place-items: center; color: #06243A;
+  }
+  .brand-name { font-size: 12px; font-weight: 650; }
+  .unofficial {
+    font-size: 8px; color: var(--text-secondary); padding: 1px 7px;
+    border: 1px solid var(--outline); border-radius: var(--radius-pill);
+  }
+  .spacer { flex: 1; }
+  .top-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+  .readonly { font-size: 8px; letter-spacing: .18em; color: rgba(108,203,255,.55); font-weight: 600; }
+  .top-main {
+    flex: 1; min-height: 0; display: flex; align-items: center; gap: 26px;
+    padding: 12px 24px;
+  }
+  .eyebrow {
+    color: var(--accent); font-size: 10px; font-weight: 600;
+    letter-spacing: 1.4px; text-transform: uppercase;
+  }
+  .top-title {
+    margin: 7px 0 0; font-size: 31px; line-height: 1.15; font-weight: 700;
+    letter-spacing: -.01em; white-space: pre-line;
+  }
+  .top-title.smaller { font-size: 27px; }
+  .top-desc { margin: 8px 0 0; color: var(--text-secondary); font-size: 12.5px; line-height: 1.65; max-width: 440px; }
+  .step-list { display: grid; gap: 6px; margin-top: 12px; max-width: 440px; }
+  .step-item {
+    display: flex; align-items: flex-start; gap: 9px; padding: 7px 10px;
+    border-radius: 10px; background: rgba(21,25,31,.72); border: 1px solid rgba(46,55,66,.55);
+  }
+  .step-num {
+    width: 18px; height: 18px; border-radius: 6px; flex: none; background: var(--accent-soft);
+    color: var(--accent); font: 600 9px var(--mono); display: grid; place-items: center; margin-top: 1px;
+  }
+  .step-item .st { font-size: 11.5px; font-weight: 600; color: var(--text-primary); }
+  .step-item .sd { font-size: 10px; color: var(--text-tertiary); margin-top: 2px; line-height: 1.45; }
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 11px; }
+  .chip {
+    height: 22px; padding: 0 9px; border-radius: var(--radius-pill);
+    border: 1px solid var(--outline); background: var(--surface-1);
+    color: var(--text-secondary); font-size: 9.5px; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip.accent { color: var(--accent); border-color: rgba(108,203,255,.28); background: var(--accent-soft); }
+  .chip.ok { color: var(--online); border-color: rgba(107,227,164,.25); background: var(--online-soft); }
+  .chip.warn { color: var(--warning); border-color: rgba(255,196,107,.24); background: var(--warning-soft); }
+  .chip.err { color: var(--error); border-color: rgba(255,138,128,.24); background: var(--error-soft); }
+  .top-card {
+    flex: 0 0 272px; align-self: center; border-radius: var(--radius-xl);
+    border: 1px solid rgba(108,203,255,.18);
+    background: linear-gradient(160deg, rgba(24,32,44,.96), rgba(10,14,20,.98));
+    box-shadow: 0 18px 55px rgba(0,0,0,.45); padding: 15px;
+  }
+  .card-eyebrow { display: flex; align-items: center; gap: 7px; color: var(--text-tertiary); font-size: 9px; letter-spacing: .1em; }
+  .card-eyebrow .sq {
+    width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .qr-card-top { display: flex; flex-direction: column; align-items: center; padding-top: 2px; }
+  .qr-box {
+    width: 172px; height: 172px; border-radius: 16px; background: #fff; padding: 10px;
+    display: grid; place-items: center; margin-top: 10px;
+  }
+  .qr-box svg { width: 100%; height: 100%; display: block; }
+  .qr-caption { margin-top: 9px; font-size: 10px; color: var(--text-secondary); text-align: center; }
+  .qr-timer { margin-top: 3px; font: 500 9px var(--mono); color: var(--text-tertiary); }
+  .top-card-note { margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--outline); color: var(--text-tertiary); font-size: 9.5px; line-height: 1.55; }
+  .progress-card { margin-top: 13px; display: grid; gap: 7px; }
+  .progress-row {
+    display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-radius: 10px;
+    background: rgba(255,255,255,.025); border: 1px solid var(--outline);
+  }
+  .progress-row .pdot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-disabled); flex: none; }
+  .progress-row .pdot.on { background: var(--accent); }
+  .progress-row .pdot.ok { background: var(--online); }
+  .progress-row .pk { color: var(--text-tertiary); font-size: 9px; }
+  .progress-row .pv { margin-left: auto; font: 500 9.5px var(--mono); color: var(--text-secondary); }
+  .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 12px; }
+  .meta-grid .k { font-size: 8px; color: var(--text-tertiary); letter-spacing: .06em; }
+  .meta-grid .v { margin-top: 2px; font: 500 9.5px var(--mono); color: var(--text-secondary); }
+  .top-footer {
+    height: 30px; padding: 0 24px; display: flex; align-items: center;
+    color: var(--text-tertiary); font-size: 9px; border-top: 1px solid rgba(46,55,66,.5); flex: none;
+  }
+  .top-footer .ver { color: var(--text-disabled); font-family: var(--mono); }
+
+  /* ============ shared bottom ============ */
+  .bottom-inner { background: var(--bg); }
+  .bottom-header {
+    height: 46px; padding: 0 16px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid rgba(46,55,66,.6); flex: none;
+  }
+  .bottom-title { font-size: 14px; font-weight: 650; }
+  .bottom-sub { font-size: 10px; color: var(--text-tertiary); }
+  .step-pill {
+    height: 20px; padding: 0 8px; border-radius: var(--radius-pill);
+    background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 600;
+    display: inline-flex; align-items: center;
+  }
+  .header-hint { font-size: 9px; color: var(--text-tertiary); margin-left: auto; }
+  .back-icon {
+    width: 32px; height: 32px; border-radius: 10px; border: 1px solid transparent;
+    background: transparent; color: var(--text-secondary); display: grid; place-items: center;
+    cursor: pointer; margin-left: auto;
+  }
+  .back-icon:hover { background: var(--surface-1); }
+  .bottom-body { flex: 1; min-height: 0; padding: 12px 14px; display: flex; gap: 12px; }
+  .bottom-footer {
+    height: 30px; padding: 0 16px; display: flex; align-items: center; gap: 10px;
+    border-top: 1px solid rgba(46,55,66,.6); color: var(--text-tertiary); font-size: 9.5px; flex: none;
+  }
+  .bottom-footer .spacer { flex: 1; }
+  .kbd-hint { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--text-tertiary); }
+  .kbd {
+    min-width: 16px; height: 16px; padding: 0 4px; border-radius: 5px; border: 1px solid var(--outline);
+    background: var(--surface-1); color: var(--text-secondary); font: 600 8px var(--mono);
+    display: inline-grid; place-items: center;
+  }
+
+  /* ============ QR bottom ============ */
+  .qr-left { flex: 1.08; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+  .qr-left h2 { margin: 0; font-size: 21px; font-weight: 650; }
+  .qr-left p { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--text-secondary); }
+  .qr-steps { display: grid; gap: 7px; margin-top: 2px; }
+  .qr-step { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-secondary); }
+  .qr-step .n {
+    width: 21px; height: 21px; border-radius: 50%; border: 1px solid var(--outline);
+    background: var(--surface-2); color: var(--accent); font: 600 10px var(--mono);
+    display: grid; place-items: center; flex: none;
+  }
+  .note-box {
+    padding: 8px 10px; border-radius: 11px; border: 1px solid var(--outline);
+    background: var(--surface-1); color: var(--text-tertiary); font-size: 9.5px; line-height: 1.5;
+  }
+  .qr-card {
+    flex: 0 0 280px; align-self: center; border-radius: var(--radius-xl);
+    background: var(--surface-1); border: 1px solid var(--outline); padding: 14px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .qr-status-row { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; }
+  .qr-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+  .qr-status-dot.ok { background: var(--online); }
+  .qr-status-dot.warn { background: var(--warning); }
+  .qr-status-dot.err { background: var(--error); }
+  .qr-timer-right { margin-left: auto; font: 500 10px var(--mono); color: var(--text-tertiary); }
+  .qr-hint { font-size: 10px; line-height: 1.55; color: var(--text-secondary); }
+  .btn {
+    height: 44px; border-radius: var(--radius-md); border: 1px solid var(--outline);
+    background: var(--surface-2); color: var(--text-primary); font-size: 12px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 0 12px; width: 100%;
+  }
+  .btn:active { transform: scale(.992); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:active { background: var(--accent-strong); }
+  .btn.small { height: 38px; font-size: 11px; font-weight: 500; }
+  .btn.ghost { background: transparent; color: var(--text-secondary); }
+  .btn.disabled { opacity: .45; }
+  .btn .tiny-spin {
+    width: 13px; height: 13px; border-radius: 50%; border: 2px solid rgba(0,36,58,.25);
+    border-top-color: var(--on-accent); animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ============ SMS bottom ============ */
+  .sms-left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .field-label-row { display: flex; align-items: center; gap: 6px; height: 15px; }
+  .field-label { font-size: 10px; color: var(--text-tertiary); letter-spacing: .06em; }
+  .active-badge {
+    height: 15px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--accent-soft);
+    color: var(--accent); font-size: 8px; display: inline-flex; align-items: center; gap: 3px;
+  }
+  .active-badge i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); display: block; }
+  .field {
+    height: 46px; border-radius: var(--radius-md); border: 1px solid var(--outline);
+    background: var(--surface-1); display: flex; align-items: center; overflow: hidden;
+    padding: 0 12px; gap: 0; position: relative;
+  }
+  .field.active { border-color: var(--accent); background: linear-gradient(180deg, rgba(108,203,255,.085), rgba(108,203,255,.035)); }
+  .field .country {
+    font: 600 12px var(--mono); color: var(--text-secondary); padding-right: 10px;
+    margin-right: 10px; border-right: 1px solid var(--outline); height: 24px; display: flex; align-items: center; flex: none;
+  }
+  .field .value {
+    flex: 1; min-width: 0; font: 600 15px var(--mono); letter-spacing: .04em;
+    color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .field .value.ph { color: var(--text-tertiary); font-weight: 400; font-size: 12px; letter-spacing: 0; font-family: var(--font); }
+  .caret {
+    width: 1.5px; height: 18px; background: var(--accent); margin-left: 3px; flex: none;
+    animation: blink 1.15s steps(1) infinite;
+  }
+  @keyframes blink { 0%, 48% { opacity: 1; } 49%, 100% { opacity: .15; } }
+  .row-gap-9 { height: 9px; flex: none; }
+  .code-row { display: flex; gap: 10px; align-items: center; }
+  .code-row .field { flex: 1; min-width: 0; }
+  .send-btn { flex: 0 0 112px; width: 112px; height: 46px; padding: 0 6px; font-size: 11px; }
+  .send-btn.ready { color: var(--accent); border-color: rgba(108,203,255,.3); background: var(--accent-soft); }
+  .status-line { height: 17px; margin-top: 6px; font-size: 10px; line-height: 17px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status-line.error { color: var(--error); }
+  .sms-spacer { flex: 1; min-height: 8px; }
+  .login-btn { height: 44px; }
+  .back-scan-btn { height: 38px; margin-top: 8px; }
+  .sms-note { margin-top: 7px; font-size: 9px; line-height: 13px; color: var(--text-tertiary); }
+
+  .keypad-card {
+    flex: 0 0 232px; align-self: flex-start; border-radius: var(--radius-lg);
+    background: var(--surface-1); border: 1px solid var(--outline); padding: 10px;
+    display: flex; flex-direction: column;
+  }
+  .keypad-head { height: 22px; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 0 2px; }
+  .keypad-title { font-size: 10px; font-weight: 600; color: var(--text-secondary); letter-spacing: .04em; }
+  .keypad-target {
+    margin-left: auto; height: 19px; padding: 0 7px; border-radius: var(--radius-pill);
+    background: var(--accent-soft); color: var(--accent); font-size: 8.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+  .keypad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .key {
+    height: 46px; border-radius: 10px; border: 1px solid var(--outline);
+    background: var(--surface-2); color: var(--text-primary);
+    font: 600 17px var(--mono); display: grid; place-items: center; cursor: pointer;
+    padding: 0;
+  }
+  .key:active { background: var(--surface-3); }
+  .key.fn { font: 600 11px var(--font); color: var(--text-secondary); }
+  .key.del { color: var(--accent); }
+  .keypad-note { margin-top: 8px; font-size: 8.5px; line-height: 1.45; color: var(--text-tertiary); padding: 0 2px; }
+
+  /* ============ demo gamepad ============ */
+  .demo-pad {
+    max-width: 1540px; margin: 20px auto 0; display: flex; align-items: center;
+    justify-content: center; gap: 18px; flex-wrap: wrap;
+    padding: 12px 16px; border: 1px dashed var(--outline); border-radius: 14px;
+    background: rgba(21,25,31,.5);
+  }
+  .demo-pad .label { font-size: 10px; color: var(--text-tertiary); }
+  .dpad { display: grid; grid-template-columns: repeat(3, 30px); grid-template-rows: repeat(3, 28px); gap: 3px; }
+  .dpad button {
+    border-radius: 7px; border: 1px solid var(--outline); background: var(--surface-2);
+    color: var(--text-secondary); cursor: pointer; font-size: 11px; padding: 0;
+  }
+  .dpad button:hover { border-color: var(--outline-strong); color: var(--text-primary); }
+  .dpad .up { grid-column: 2; grid-row: 1; }
+  .dpad .left { grid-column: 1; grid-row: 2; }
+  .dpad .down { grid-column: 2; grid-row: 3; }
+  .dpad .right { grid-column: 3; grid-row: 2; }
+  .face-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .face-btns button {
+    height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--outline);
+    background: var(--surface-2); color: var(--text-secondary); font-size: 10px; cursor: pointer;
+  }
+  .face-btns button:hover { border-color: var(--outline-strong); color: var(--text-primary); }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 12px);
+    padding: 9px 16px; border-radius: var(--radius-pill); background: var(--surface-3);
+    border: 1px solid var(--outline-strong); color: var(--text-primary); font-size: 11px;
+    opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 1500px) {
+    .device-row { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 8px; }
+  }
+</style>
+</head>
+<body>
+<header class="page-head">
+  <div>
+    <h1>登录页重做 · 扫码 / 短信（双屏）</h1>
+    <p>修掉三个问题：焦点环与控件同形同心；短信登录完全用应用内数字键盘，不弹系统输入法；手柄焦点覆盖右侧数字键盘的全部 12 个键。</p>
+  </div>
+  <div class="page-tags">
+    <span class="pill accent">Login v2</span>
+    <span class="pill">焦点环同心</span>
+    <span class="pill">无系统 IME</span>
+    <span class="pill">数字键盘全导航</span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <button id="btnQr" class="on" type="button">扫码登录</button>
+  <button id="btnSms" type="button">短信验证码登录</button>
+  <button id="btnReset" type="button">重置演示</button>
+  <span class="spacer"></span>
+  <span class="hint">可直接点屏幕按钮，也可用键盘方向键 + Enter 模拟手柄；下方有虚拟手柄</span>
+</div>
+
+<main class="device-row">
+  <!-- ================= TOP ================= -->
+  <div class="screen-col">
+    <div class="screen-label"><b>上屏</b> · 832×468dp · 只读展示</div>
+    <section class="screen screen-top" aria-label="上屏只读">
+      <div class="top-inner" id="topScreen"></div>
+    </section>
+  </div>
+
+  <!-- ================= BOTTOM ================= -->
+  <div class="screen-col">
+    <div class="screen-label"><b>下屏</b> · 640×480dp · 唯一操作面与焦点树</div>
+    <section class="screen screen-bottom" aria-label="下屏操作">
+      <div class="bottom-inner" id="bottomScreen"></div>
+    </section>
+  </div>
+</main>
+
+<div class="demo-pad">
+  <span class="label">虚拟手柄（模拟下屏焦点）</span>
+  <div class="dpad">
+    <button class="up" data-sim="UP" type="button" aria-label="上">↑</button>
+    <button class="left" data-sim="LEFT" type="button" aria-label="左">←</button>
+    <button class="down" data-sim="DOWN" type="button" aria-label="下">↓</button>
+    <button class="right" data-sim="RIGHT" type="button" aria-label="右">→</button>
+  </div>
+  <div class="face-btns">
+    <button data-sim="CONFIRM" type="button">B 确认</button>
+    <button data-sim="BACK" type="button">A 返回</button>
+    <button data-sim="REFRESH" type="button">Y 刷新</button>
+    <button data-sim="TOGGLE" type="button">X 切换</button>
+  </div>
+  <span class="label" id="focusReadout"></span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const KEYPAD = ['1','2','3','4','5','6','7','8','9','清空','0','⌫'];
+  const state = {
+    mode: 'QR',
+    focus: 'REFRESH',
+    activeField: 'PHONE',
+    mobile: '',
+    code: '',
+    error: '',
+    qrLoading: false,
+    qrTimer: 178,
+    qrStatus: 'waiting', // waiting | expired | loading
+    smsSending: false,
+    cooldown: 0,
+    smsLogging: false,
+    qrSeed: 7,
+  };
+  let cooldownTimer = null;
+  let toastTimer = null;
+  let qrTimeout = null;
+  let smsTimeout = null;
+
+  const $ = (id) => document.getElementById(id);
+  const icons = {
+    brand: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="7.5" rx="2" stroke="currentColor" stroke-width="2"/><rect x="6" y="13.5" width="12" height="6.5" rx="2" fill="currentColor"/></svg>',
+    back: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M14.5 6 8.5 12l6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    qr: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 21h3" stroke="currentColor" stroke-width="1.8"/></svg>',
+    phone: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="7" y="2.5" width="10" height="19" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    file: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6V3Z" stroke="currentColor" stroke-width="1.8"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.8"/></svg>',
+    backspace: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7 6-7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m12 9 5 6M17 9l-5 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  };
+
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1700);
+  }
+
+  function formatPhone(digits) {
+    if (!digits) return '';
+    const a = digits.slice(0, 3);
+    const b = digits.slice(3, 7);
+    const c = digits.slice(7, 11);
+    const rest = digits.slice(11);
+    return [a, b, c, rest].filter(Boolean).join(' ');
+  }
+
+  function fakeQrSvg(seed) {
+    // Deterministic decorative QR-like pattern for the prototype (not a real code).
+    const n = 21;
+    let cells = '';
+    function finder(ox, oy) {
+      for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+        const edge = x === 0 || y === 0 || x === 6 || y === 6;
+        const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+        if (edge || core) cells += `<rect x="${ox+x}" y="${oy+y}" width="1" height="1"/>`;
+      }
+    }
+    finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
+    let s = seed || 1;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const inFinder = (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
+      if (inFinder) continue;
+      s = (s * 1103515245 + 12345) & 0x7fffffff;
+      if ((s >> 8) % 100 < 46) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+    }
+    return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" fill="#0B0D10" aria-label="二维码示意">${cells}</svg>`;
+  }
+
+  function renderTop() {
+    const loading = state.qrLoading;
+    const expired = state.qrStatus === 'expired';
+    let statusText, dotColor, mainHtml;
+    if (state.mode === 'QR') {
+      statusText = loading ? '正在获取二维码' : expired ? '二维码已过期' : '等待扫码';
+      dotColor = expired ? 'var(--warning)' : 'var(--accent)';
+      const qrCaption = loading
+        ? '正在获取二维码…'
+        : expired
+          ? '二维码已过期，请在下屏换一张'
+          : '手机扫码后在官方 App 内确认登录';
+      mainHtml = `
+        <div style="flex:1.08;min-width:0">
+          <div class="eyebrow">登录 UU 远程账号</div>
+          <h2 class="top-title">用手机扫一下</h2>
+          <p class="top-desc">打开手机上的官方 UU 远程 App，扫描右侧二维码并确认登录。登录后会自动同步你账号下的电脑。</p>
+          <div class="step-list">
+            <div class="step-item"><span class="step-num">1</span><div><div class="st">手机打开官方 UU 远程 App</div><div class="sd">无需输入账号密码，也不会读取其他账号数据。</div></div></div>
+            <div class="step-item"><span class="step-num">2</span><div><div class="st">扫描屏幕上的二维码</div><div class="sd">上屏只展示二维码，刷新与切换登录方式都在下屏完成。</div></div></div>
+            <div class="step-item"><span class="step-num">3</span><div><div class="st">手机上点“确认登录”</div><div class="sd">确认后应用自动同步设备列表并进入主页。</div></div></div>
+          </div>
+          <div class="chip-row">
+            <span class="chip accent">仅保存在本机</span>
+            <span class="chip">不保存二维码内容</span>
+          </div>
+        </div>
+        <aside class="top-card">
+          <div class="card-eyebrow"><span class="sq">${icons.qr}</span><span>扫码登录</span></div>
+          <div class="qr-card-top">
+            <div class="qr-box" style="${expired ? 'opacity:.28' : ''}">${fakeQrSvg(state.qrSeed)}</div>
+            <div class="qr-caption" style="color:${expired ? 'var(--warning)' : 'var(--text-secondary)'}">${qrCaption}</div>
+            <div class="qr-timer">${loading || expired ? '—' : '有效期 ' + String(Math.floor(state.qrTimer / 60)).padStart(2,'0') + ':' + String(state.qrTimer % 60).padStart(2,'0')}</div>
+          </div>
+          <div class="top-card-note">二维码只在此屏展示；刷新、切换短信登录等操作全部在下屏完成。</div>
+        </aside>`;
+    } else {
+      const phoneLen = state.mobile.length;
+      const codeLen = state.code.length;
+      const sent = state.cooldown > 0 || codeLen > 0;
+      statusText = state.smsSending ? '正在发送验证码' : sent ? '短信验证码登录' : '短信验证码登录';
+      dotColor = state.smsSending ? 'var(--warning)' : 'var(--accent)';
+      const inputName = state.activeField === 'PHONE' ? '手机号' : '验证码';
+      mainHtml = `
+        <div style="flex:1.08;min-width:0">
+          <div class="eyebrow">短信验证码</div>
+          <h2 class="top-title">不用扫码，收一条短信</h2>
+          <p class="top-desc">在下屏用应用内数字键盘输入手机号，点“获取验证码”，收到 6 位数字后输入并登录。验证码只用于本次登录，不保存到应用或日志。</p>
+          <div class="step-list">
+            <div class="step-item"><span class="step-num">1</span><div><div class="st">输入手机号（+86）</div><div class="sd">下屏点击手机号框即可开始输入，不弹出系统输入法。</div></div></div>
+            <div class="step-item"><span class="step-num">2</span><div><div class="st">获取 6 位短信验证码</div><div class="sd">发送后 60 秒内可重发；输入目标自动切到验证码。</div></div></div>
+            <div class="step-item"><span class="step-num">3</span><div><div class="st">输入验证码并登录</div><div class="sd">右侧数字键盘全部按键都可用手柄方向键选择。</div></div></div>
+          </div>
+          <div class="chip-row">
+            <span class="chip accent">应用内数字键盘</span>
+            <span class="chip">不弹系统输入法</span>
+            <span class="chip">验证码不落盘</span>
+          </div>
+        </div>
+        <aside class="top-card">
+          <div class="card-eyebrow"><span class="sq">${icons.phone}</span><span>短信登录进度</span></div>
+          <div class="progress-card">
+            <div class="progress-row"><span class="pdot ${phoneLen > 0 ? 'on' : ''}"></span><span class="pk">手机号</span><span class="pv">${phoneLen > 0 ? '已输入 ' + phoneLen + ' 位' : '未填写'}</span></div>
+            <div class="progress-row"><span class="pdot ${state.cooldown > 0 ? 'ok' : codeLen > 0 ? 'on' : ''}"></span><span class="pk">验证码</span><span class="pv">${state.smsSending ? '发送中…' : state.cooldown > 0 ? '已发送 · 可重发 ' + state.cooldown + 's' : codeLen > 0 ? '已输入 ' + codeLen + ' / 6 位' : '未发送'}</span></div>
+            <div class="progress-row"><span class="pdot on"></span><span class="pk">当前输入</span><span class="pv">→ ${inputName}</span></div>
+          </div>
+          <div class="meta-grid">
+            <div><div class="k">区号</div><div class="v">+86（固定）</div></div>
+            <div><div class="k">验证码</div><div class="v">6 位数字</div></div>
+            <div><div class="k">系统输入法</div><div class="v">不会弹出</div></div>
+            <div><div class="k">保存</div><div class="v">仅本机加密</div></div>
+          </div>
+          <div class="top-card-note">上屏只读显示进度，不显示手机号或验证码内容；所有输入在下屏完成。</div>
+        </aside>`;
+    }
+    $('topScreen').innerHTML = `
+      <div class="top-bar">
+        <span class="brand-mark">${icons.brand}</span>
+        <span class="brand-name">DuoRemote</span>
+        <span class="unofficial">非官方</span>
+        <span class="spacer"></span>
+        <span class="top-status-dot" style="background:${dotColor}"></span>
+        <span style="font-size:10px;color:var(--text-tertiary)">${statusText}</span>
+        <span class="readonly" style="margin-left:10px">READ ONLY</span>
+      </div>
+      <div class="top-main">${mainHtml}</div>
+      <div class="top-footer">
+        <span>上屏只读 · 操作在下屏完成</span>
+        <span class="spacer"></span>
+        <span class="ver">v0.5.0</span>
+      </div>`;
+  }
+
+  function focusableAttrs(target, extraClass = '') {
+    const foc = state.focus === target ? ' focused' : '';
+    return `class="focusable ${extraClass}${foc}" data-focus="${target}"`;
+  }
+
+  function renderBottom() {
+    if (state.mode === 'QR') {
+      const loading = state.qrLoading;
+      const expired = state.qrStatus === 'expired';
+      const label = loading ? '正在刷新' : expired ? '已过期' : '等待扫码';
+      const dotClass = expired ? 'warn' : 'accent';
+      const hint = loading
+        ? '正在向官方接口申请新的登录二维码…'
+        : expired
+          ? '二维码已过期，按下方按钮换一张，或切换到短信验证码登录。'
+          : state.qrStatus === 'scanned'
+            ? '已扫码，请在手机上确认登录。'
+            : '扫码后手机端会显示“登录确认”，点确认即可。';
+      const timer = loading || expired ? '—' : state.qrTimer + 's';
+      $('bottomScreen').innerHTML = `
+        <div class="bottom-header">
+          <span class="brand-mark" style="width:20px;height:20px;border-radius:6px">${icons.brand}</span>
+          <div><div class="bottom-title">扫码登录</div><div class="bottom-sub">二维码在上屏展示 · 操作在下屏完成</div></div>
+          <button class="back-icon" data-action="back" type="button" aria-label="返回">${icons.back}</button>
+        </div>
+        <div class="bottom-body">
+          <div class="qr-left">
+            <h2>两步连上你的电脑</h2>
+            <p>登录只用于同步设备列表和申请远控权限，不会读取账号里的其他数据。</p>
+            <div class="qr-steps">
+              <div class="qr-step"><span class="n">1</span>手机打开官方 UU 远程 App</div>
+              <div class="qr-step"><span class="n">2</span>扫描上屏展示的二维码</div>
+              <div class="qr-step"><span class="n">3</span>手机上点“确认登录”</div>
+            </div>
+            <div class="note-box">首次使用需导入官方 UU TV 3.5.0 APK，用来提取本机请求签名材料；不会上传或写入日志。</div>
+          </div>
+          <div class="qr-card">
+            <div class="qr-status-row">
+              <span class="qr-status-dot ${dotClass}"></span><span>${label}</span>
+              <span class="qr-timer-right">${timer}</span>
+            </div>
+            <div class="qr-hint">${hint}</div>
+            <button ${focusableAttrs('REFRESH', 'btn primary')} type="button" data-act="REFRESH">${loading ? '<span class="tiny-spin"></span> 刷新中…' : (expired ? '刷新二维码' : '换一张')}</button>
+            <button ${focusableAttrs('SMS_TOGGLE', 'btn')} type="button" data-act="SMS_TOGGLE">${icons.qr} 使用短信验证码登录</button>
+          </div>
+        </div>
+        <div class="bottom-footer">
+          <span class="kbd-hint"><span class="kbd">B</span>选择</span>
+          <span class="kbd-hint"><span class="kbd">Y</span>刷新</span>
+          <span class="kbd-hint"><span class="kbd">X</span>短信登录</span>
+          <span class="spacer"></span>
+          <span>登录状态保存在本机加密存储</span>
+        </div>`;
+      return;
+    }
+
+    const phoneDisplay = state.mobile ? formatPhone(state.mobile) : '输入手机号';
+    const codeDigits = state.code.split('');
+    const codeDisplay = state.code
+      ? codeDigits.join(' ') + (state.code.length < 6 ? ' …' : '')
+      : '输入 6 位验证码';
+    const phoneActive = state.activeField === 'PHONE';
+    const codeActive = state.activeField === 'CODE';
+    const stepLabel = codeActive && (state.cooldown > 0 || state.code.length > 0) ? '输入验证码 · 2 / 2' : '输入手机号 · 1 / 2';
+    const sendLabel = state.smsSending ? '发送中…' : state.cooldown > 0 ? `重发 ${state.cooldown}s` : '获取验证码';
+    const sendReady = !state.smsSending && state.cooldown === 0;
+    const statusHtml = state.error
+      ? `<div class="status-line error">${state.error}</div>`
+      : `<div class="status-line">${state.highlight === 'SENT' ? '<span style="color:var(--online)">验证码已发送</span> · 已切到验证码输入' : '应用内数字键盘 · 不弹出系统输入法'}</div>`;
+    const keypadHtml = KEYPAD.map((k, i) => {
+      if (i === 11) return `<button ${focusableAttrs('K' + i, 'key del')} type="button" data-key="${i}" aria-label="退格">${icons.backspace}</button>`;
+      const fn = i === 9 ? ' fn' : '';
+      return `<button ${focusableAttrs('K' + i, 'key' + fn)} type="button" data-key="${i}">${k}</button>`;
+    }).join('');
+
+    $('bottomScreen').innerHTML = `
+      <div class="bottom-header">
+        <span class="brand-mark" style="width:20px;height:20px;border-radius:6px">${icons.brand}</span>
+        <span class="bottom-title">短信验证码登录</span>
+        <span class="step-pill">${stepLabel}</span>
+        <span class="header-hint">B 确认 · A 返回</span>
+      </div>
+      <div class="bottom-body">
+        <div class="sms-left">
+          <div class="field-label-row">
+            <span class="field-label">手机号</span>
+            ${phoneActive ? '<span class="active-badge"><i></i>当前输入</span>' : ''}
+          </div>
+          <div ${focusableAttrs('PHONE', 'field' + (phoneActive ? ' active' : ''))} data-field="PHONE" role="button" tabindex="0">
+            <span class="country">+86</span>
+            <span class="value ${state.mobile ? '' : 'ph'}">${phoneDisplay}</span>
+            ${phoneActive ? '<span class="caret"></span>' : ''}
+          </div>
+          <div class="row-gap-9"></div>
+          <div class="field-label-row">
+            <span class="field-label">验证码</span>
+            ${codeActive ? '<span class="active-badge"><i></i>当前输入</span>' : ''}
+          </div>
+          <div class="code-row">
+            <div ${focusableAttrs('CODE', 'field' + (codeActive ? ' active' : ''))} data-field="CODE" role="button" tabindex="0">
+              <span class="value ${state.code ? '' : 'ph'}">${codeDisplay}</span>
+              ${codeActive ? '<span class="caret"></span>' : ''}
+            </div>
+            <button ${focusableAttrs('SEND', 'btn send-btn' + (sendReady ? ' ready' : '') + (state.smsSending || state.cooldown > 0 ? ' disabled' : ''))} type="button" data-act="SEND">${sendLabel}</button>
+          </div>
+          ${statusHtml}
+          <div class="sms-spacer"></div>
+          <button ${focusableAttrs('LOGIN', 'btn primary login-btn' + (state.smsLogging ? ' disabled' : ''))} type="button" data-act="LOGIN">${state.smsLogging ? '<span class="tiny-spin"></span> 登录中…' : '登录'}</button>
+          <button ${focusableAttrs('SMS_TOGGLE', 'btn back-scan-btn')} type="button" data-act="SMS_TOGGLE">${icons.qr} 返回扫码登录</button>
+          <div class="sms-note">验证码由官方 UU 短信服务发送；只用于本次登录请求，不保存到应用或日志。</div>
+        </div>
+        <aside class="keypad-card">
+          <div class="keypad-head">
+            <span class="keypad-title">数字键盘</span>
+            <span class="keypad-target">→ ${phoneActive ? '手机号' : '验证码'}</span>
+          </div>
+          <div class="keypad-grid">${keypadHtml}</div>
+          <div class="keypad-note">方向键可移动到右侧全部按键；B 输入，A 返回。不调用系统输入法。</div>
+        </aside>
+      </div>
+      <div class="bottom-footer">
+        <span class="kbd-hint"><span class="kbd">B</span>输入/确认</span>
+        <span class="kbd-hint"><span class="kbd">X</span>切换扫码</span>
+        <span class="kbd-hint"><span class="kbd">A</span>返回</span>
+        <span class="spacer"></span>
+        <span>应用内键盘 · 不弹系统输入法</span>
+      </div>`;
+  }
+
+  function renderToolbar() {
+    $('btnQr').classList.toggle('on', state.mode === 'QR');
+    $('btnSms').classList.toggle('on', state.mode === 'SMS');
+    const f = state.focus;
+    let label = f;
+    if (f.startsWith('K')) label = '键盘 ' + KEYPAD[+f.slice(1)];
+    else label = ({
+      REFRESH: '换一张', SMS_TOGGLE: state.mode === 'QR' ? '使用短信验证码登录' : '返回扫码登录',
+      PHONE: '手机号输入框', CODE: '验证码输入框', SEND: '获取验证码', LOGIN: '登录',
+    })[f] || f;
+    $('focusReadout').textContent = '焦点：' + label;
+  }
+
+  function render() {
+    renderTop();
+    renderBottom();
+    renderToolbar();
+  }
+
+  function modeSet(mode) {
+    state.mode = mode;
+    state.error = '';
+    state.highlight = '';
+    if (mode === 'SMS') {
+      state.focus = 'PHONE';
+      state.activeField = 'PHONE';
+    } else {
+      state.focus = 'REFRESH';
+    }
+    render();
+  }
+
+  function refreshQr() {
+    if (state.qrLoading) return;
+    clearTimeout(qrTimeout);
+    state.qrLoading = true;
+    state.qrStatus = 'loading';
+    render();
+    qrTimeout = setTimeout(() => {
+      state.qrLoading = false;
+      state.qrStatus = 'waiting';
+      state.qrTimer = 178;
+      state.qrSeed = (state.qrSeed * 13 + 7) % 9973 + 1;
+      render();
+      toast('已刷新二维码（原型）');
+    }, 600);
+  }
+
+  function pressKeypad(index) {
+    state.error = '';
+    state.highlight = '';
+    if (index === 9) {
+      if (state.activeField === 'PHONE') state.mobile = '';
+      else state.code = '';
+    } else if (index === 11) {
+      if (state.activeField === 'PHONE') state.mobile = state.mobile.slice(0, -1);
+      else state.code = state.code.slice(0, -1);
+    } else {
+      const digit = index === 10 ? '0' : String(index + 1);
+      if (state.activeField === 'PHONE') {
+        if (state.mobile.length < 15) state.mobile += digit;
+      } else if (state.activeField === 'CODE') {
+        if (state.code.length < 6) state.code += digit;
+      }
+    }
+    render();
+  }
+
+  function sendCode() {
+    if (state.smsSending || state.cooldown > 0) return;
+    if (state.mobile.replace(/\D/g, '').length < 4) {
+      state.error = '请输入有效手机号';
+      render();
+      return;
+    }
+    state.error = '';
+    state.smsSending = true;
+    render();
+    clearTimeout(smsTimeout);
+    smsTimeout = setTimeout(() => {
+      state.smsSending = false;
+      state.cooldown = 60;
+      state.activeField = 'CODE';
+      state.highlight = 'SENT';
+      render();
+      clearInterval(cooldownTimer);
+      cooldownTimer = setInterval(() => {
+        if (state.cooldown > 0) {
+          state.cooldown -= 1;
+          render();
+        } else {
+          clearInterval(cooldownTimer);
+        }
+      }, 1000);
+    }, 550);
+  }
+
+  function login() {
+    if (state.smsLogging) return;
+    if (state.mobile.replace(/\D/g, '').length < 4 || state.code.length !== 6) {
+      state.error = '请输入有效手机号和 6 位验证码';
+      render();
+      return;
+    }
+    state.error = '';
+    state.highlight = '';
+    state.smsLogging = true;
+    render();
+    setTimeout(() => {
+      state.smsLogging = false;
+      render();
+      toast('原型：登录请求已提交（演示成功）');
+    }, 500);
+  }
+
+  function activate(target) {
+    if (target === 'REFRESH') { refreshQr(); return; }
+    if (target === 'SMS_TOGGLE') { modeSet(state.mode === 'QR' ? 'SMS' : 'QR'); return; }
+    if (target === 'PHONE') { state.activeField = 'PHONE'; state.error = ''; state.highlight = ''; render(); return; }
+    if (target === 'CODE') { state.activeField = 'CODE'; state.error = ''; state.highlight = ''; render(); return; }
+    if (target === 'SEND') { sendCode(); return; }
+    if (target === 'LOGIN') { login(); return; }
+    if (target.startsWith('K')) { pressKeypad(+target.slice(1)); }
+  }
+
+  function moveFocus(dir) {
+    if (state.mode === 'QR') {
+      if (dir === 'UP' || dir === 'LEFT') state.focus = 'REFRESH';
+      else if (dir === 'DOWN' || dir === 'RIGHT') state.focus = 'SMS_TOGGLE';
+      render();
+      return;
+    }
+    const f = state.focus;
+    if (!f.startsWith('K')) {
+      let next = f;
+      if (f === 'PHONE') {
+        if (dir === 'DOWN') next = 'CODE';
+        else if (dir === 'RIGHT') next = 'K0';
+      } else if (f === 'CODE') {
+        if (dir === 'UP') next = 'PHONE';
+        else if (dir === 'DOWN') next = 'LOGIN';
+        else if (dir === 'RIGHT') next = 'SEND';
+      } else if (f === 'SEND') {
+        if (dir === 'UP') next = 'PHONE';
+        else if (dir === 'DOWN') next = 'LOGIN';
+        else if (dir === 'LEFT') next = 'CODE';
+        else if (dir === 'RIGHT') next = 'K3';
+      } else if (f === 'LOGIN') {
+        if (dir === 'UP') next = 'CODE';
+        else if (dir === 'DOWN') next = 'SMS_TOGGLE';
+        else if (dir === 'RIGHT') next = 'K6';
+      } else if (f === 'SMS_TOGGLE') {
+        if (dir === 'UP') next = 'LOGIN';
+        else if (dir === 'RIGHT') next = 'K9';
+      }
+      state.focus = next;
+      render();
+      return;
+    }
+    const idx = +f.slice(1);
+    const row = Math.floor(idx / 3);
+    const col = idx % 3;
+    let next = idx;
+    if (dir === 'UP' && row > 0) next = idx - 3;
+    else if (dir === 'DOWN' && row < 3) next = idx + 3;
+    else if (dir === 'RIGHT' && col < 2) next = idx + 1;
+    else if (dir === 'LEFT') {
+      if (col > 0) next = idx - 1;
+      else {
+        state.focus = ['PHONE', 'SEND', 'LOGIN', 'SMS_TOGGLE'][row];
+        render();
+        return;
+      }
+    }
+    state.focus = 'K' + next;
+    render();
+  }
+
+  function backAction() {
+    if (state.mode === 'SMS') {
+      modeSet('QR');
+    } else {
+      toast('原型：退出登录流程（实际会关闭应用）');
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const sim = e.target.closest('[data-sim]');
+    if (sim) {
+      const a = sim.dataset.sim;
+      if (['UP','DOWN','LEFT','RIGHT'].includes(a)) moveFocus(a);
+      else if (a === 'CONFIRM') {
+        if (state.mode === 'QR') activate(state.focus);
+        else if (!state.focus.startsWith('K') && ['PHONE','CODE','SEND','LOGIN','SMS_TOGGLE'].includes(state.focus)) {
+          // On SMS, when focus is on PHONE/CODE, confirm selects that field; on buttons activates.
+          activate(state.focus);
+        } else activate(state.focus);
+      } else if (a === 'BACK') backAction();
+      else if (a === 'REFRESH') {
+        if (state.mode === 'QR') refreshQr();
+        else toast('短信登录下没有二维码刷新');
+      } else if (a === 'TOGGLE') modeSet(state.mode === 'QR' ? 'SMS' : 'QR');
+      return;
+    }
+    const back = e.target.closest('[data-action="back"]');
+    if (back) { backAction(); return; }
+    const key = e.target.closest('[data-key]');
+    if (key) {
+      const t = 'K' + key.dataset.key;
+      state.focus = t;
+      state.error = '';
+      state.highlight = '';
+      pressKeypad(+key.dataset.key);
+      return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      const t = act.dataset.act;
+      state.focus = t;
+      activate(t);
+      return;
+    }
+    const field = e.target.closest('[data-field]');
+    if (field) {
+      const t = field.dataset.field;
+      state.focus = t;
+      activate(t);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target && ['INPUT','TEXTAREA'].includes(e.target.tagName)) return;
+    const map = { ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT' };
+    if (map[e.key]) {
+      e.preventDefault();
+      moveFocus(map[e.key]);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      activate(state.focus);
+      return;
+    }
+    if (e.key === 'Escape' || e.key === 'Backspace') {
+      e.preventDefault();
+      backAction();
+    }
+  });
+
+  $('btnQr').addEventListener('click', () => modeSet('QR'));
+  $('btnSms').addEventListener('click', () => modeSet('SMS'));
+  $('btnReset').addEventListener('click', () => {
+    clearInterval(cooldownTimer);
+    clearTimeout(qrTimeout);
+    clearTimeout(smsTimeout);
+    Object.assign(state, {
+      mode: 'QR', focus: 'REFRESH', activeField: 'PHONE', mobile: '', code: '',
+      error: '', qrLoading: false, qrTimer: 178, qrStatus: 'waiting',
+      smsSending: false, cooldown: 0, smsLogging: false, highlight: '',
+    });
+    render();
+  });
+
+  setInterval(() => {
+    if (state.mode === 'QR' && !state.qrLoading && state.qrStatus === 'waiting' && state.qrTimer > 0) {
+      state.qrTimer -= 1;
+      if (state.qrTimer === 0) state.qrStatus = 'expired';
+      render();
+    }
+  }, 1000);
+
+  render();
+})();
+</script>
+</body>
+</html>

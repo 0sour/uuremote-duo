@@ -4,7 +4,6 @@ import android.content.Context
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.sour.duoremote.protocol.signaling.SignalingClient
-import com.sour.duoremote.session.OpsTrace
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -43,6 +42,9 @@ class UuRtcClient(
         fun onLocalAnswer(sdp: String)
         fun onLocalCandidate(candidate: IceCandidate)
         fun onRemoteVideoTrack(track: VideoTrack)
+
+        /** All remote video tracks seen so far on this connection, in discovery order. */
+        fun onRemoteVideoTracks(tracks: List<VideoTrack>) {}
         fun onDataChannel(label: String, channel: DataChannel)
         fun onConnectionState(state: PeerConnection.PeerConnectionState)
         fun onIceConnectionState(state: PeerConnection.IceConnectionState)
@@ -110,20 +112,6 @@ class UuRtcClient(
                         it.type == "inbound-rtp" &&
                             (it.members["kind"] == "video" || it.members["mediaType"] == "video")
                     }
-                    OpsTrace.record(
-                        "rtp_entries",
-                        entries.joinToString("|") { "${it.id}:ssrc=${it.members["ssrc"]}" },
-                    )
-                    OpsTrace.record(
-                        "rtp_keys",
-                        video?.members?.keys?.sorted()?.joinToString(",") ?: "",
-                    )
-                    OpsTrace.record(
-                        "stats_codecs",
-                        stats.values.filter { it.type == "codec" }.joinToString(",") {
-                            it.members["mimeType"].toString()
-                        },
-                    )
                 }
                 val members = video?.members.orEmpty()
                 val pair = stats.values.firstOrNull {
@@ -215,11 +203,11 @@ class UuRtcClient(
         return channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(bytes), true))
     }
 
+    /** Sends a binary payload on a named data channel (used by the SendToRom fallback). */
     fun sendControlText(text: String): Boolean {
         return sendControl(text.toByteArray(Charsets.UTF_8))
     }
 
-    /** Sends a binary payload on a named data channel (used by the SendToRom fallback). */
     fun sendBinary(label: String, bytes: ByteArray): Boolean {
         val channel = channels[label] ?: return false
         if (channel.state() != DataChannel.State.OPEN) return false
@@ -284,15 +272,6 @@ class UuRtcClient(
         val videoCodecs = factory?.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO)
             ?.codecs
             .orEmpty()
-        OpsTrace.record(
-            "rx_caps",
-            videoCodecs.joinToString(",") { codec ->
-                buildString {
-                    append(codec.mimeType).append('@').append(codec.preferredPayloadType)
-                    codec.parameters?.get("apt")?.let { append(":apt=").append(it) }
-                }
-            },
-        )
         var preferred = VideoCodecPreferences.withRtx(videoCodecs, preferredCodec)
         if (preferred.isNotEmpty()) {
             val applied = runCatching { video.setCodecPreferences(preferred) }.isSuccess
@@ -360,10 +339,6 @@ class UuRtcClient(
                 VideoAnswerSdp.validate(sdp, preferredCodec)?.let {
                     throw IllegalStateException(it)
                 }
-                OpsTrace.record(
-                    "video_codec_negotiated",
-                    "requested=$preferredCodec;negotiated=${VideoAnswerSdp.negotiatedCodec(sdp)}",
-                )
                 setRemote(SessionDescription(SessionDescription.Type.ANSWER, sdp), answer = true)
             }
 
@@ -416,7 +391,6 @@ class UuRtcClient(
                 }
             }
         }
-        OpsTrace.record("sdp_$label", "h264=$h264;h265=$h265;rtx=$rtx;nack=$nack;pli=$pli;fir=$fir")
     }
 
     private fun setRemote(description: SessionDescription, answer: Boolean) {
@@ -535,6 +509,8 @@ class UuRtcClient(
         }
     }
 
+    private val remoteVideoTracks = ArrayList<VideoTrack>()
+
     private val observer = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
@@ -561,7 +537,13 @@ class UuRtcClient(
 
         override fun onTrack(transceiver: RtpTransceiver) {
             val track = transceiver.receiver.track()
-            if (track is VideoTrack) listener.onRemoteVideoTrack(track)
+            if (track !is VideoTrack) return
+            val snapshot = synchronized(remoteVideoTracks) {
+                if (remoteVideoTracks.none { it === track }) remoteVideoTracks.add(track)
+                remoteVideoTracks.toList()
+            }
+            listener.onRemoteVideoTrack(track)
+            listener.onRemoteVideoTracks(snapshot)
         }
 
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {

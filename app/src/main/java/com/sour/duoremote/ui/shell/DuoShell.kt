@@ -5,7 +5,12 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -100,10 +105,17 @@ data class DuoAction(
 
 data class DuoKeyHint(val key: String, val label: String)
 
-enum class DuoModeTone(val color: Color) {
-    LOCAL(LumaColors.Accent),
-    PASSTHROUGH(LumaColors.Signal),
-    MENU(LumaColors.Warning),
+enum class DuoModeTone {
+    LOCAL,
+    PASSTHROUGH,
+    MENU,
+}
+
+@Composable
+private fun DuoModeTone.color(): Color = when (this) {
+    DuoModeTone.LOCAL -> LumaColors.Accent
+    DuoModeTone.PASSTHROUGH -> LumaColors.Signal
+    DuoModeTone.MENU -> LumaColors.Warning
 }
 
 /**
@@ -130,6 +142,8 @@ fun LumaDuoShell(
     ),
     overlayOpen: Boolean = false,
     pageFormOpen: Boolean = false,
+    showUpdateBadge: Boolean = false,
+    onUpdateClick: () -> Unit = {},
     contentFocus: FocusRequester? = null,
     content: @Composable () -> Unit,
 ) {
@@ -229,6 +243,8 @@ fun LumaDuoShell(
                     contentFocus = contentFocus,
                     memberLabel = memberLabel,
                     memberTone = memberTone,
+                    showUpdateBadge = showUpdateBadge,
+                    onUpdateClick = onUpdateClick,
                 )
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     DuoAppBar(
@@ -261,8 +277,12 @@ private fun DuoRail(
     contentFocus: FocusRequester?,
     memberLabel: String?,
     memberTone: Color,
+    showUpdateBadge: Boolean,
+    onUpdateClick: () -> Unit,
 ) {
+    val outlineColor = LumaColors.Outline
     val focusManager = LocalFocusManager.current
+    val updateFocus = remember { FocusRequester() }
     Column(
         Modifier
             // A focused rail item now draws its ring outside the pill, so the rail gets a
@@ -273,7 +293,7 @@ private fun DuoRail(
             .background(LumaColors.Surface2)
             .drawBehind {
                 drawLine(
-                    color = LumaColors.Outline,
+                    color = outlineColor,
                     start = Offset(size.width - 1f, 0f),
                     end = Offset(size.width - 1f, size.height),
                     strokeWidth = 1f,
@@ -317,6 +337,9 @@ private fun DuoRail(
                 // spatial search otherwise picks the app bar when the two share a row.
                 extraFocusProperties = {
                     if (contentFocus != null) right = contentFocus
+                    if (item == RailDestinations.last() && showUpdateBadge) {
+                        down = updateFocus
+                    }
                 },
             ) { focused ->
                 val background by animateColorAsState(
@@ -398,6 +421,50 @@ private fun DuoRail(
                 }
             }
         }
+        Spacer(Modifier.weight(1f))
+        AnimatedVisibility(
+            visible = showUpdateBadge,
+            enter = fadeIn(tween(LumaMotion.TabIn)) +
+                slideInVertically(tween(LumaMotion.TabIn)) { it / 4 },
+            exit = fadeOut(tween(LumaMotion.TabOut)) +
+                slideOutVertically(tween(LumaMotion.TabOut)) { it / 4 },
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(6.dp))
+                LumaFocusable(
+                    onClick = onUpdateClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(24.dp),
+                    cornerRadius = 12.dp,
+                    focusRequester = updateFocus,
+                    outerRing = true,
+                    extraFocusProperties = {
+                        up = requesters.getValue(RailDestinations.last())
+                        down = updateFocus
+                        left = updateFocus
+                        right = updateFocus
+                    },
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(50))
+                            .background(LumaColors.Accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "新版本",
+                            color = LumaColors.OnAccent,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -408,6 +475,7 @@ private fun DuoAppBar(
     actions: List<DuoAction>,
     compact: Boolean,
 ) {
+    val outlineColor = LumaColors.Outline
     Row(
         Modifier
             .fillMaxWidth()
@@ -415,7 +483,7 @@ private fun DuoAppBar(
             .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    color = LumaColors.Outline,
+                    color = outlineColor,
                     start = Offset(0f, size.height - 1f),
                     end = Offset(size.width, size.height - 1f),
                     strokeWidth = 1f,
@@ -482,6 +550,7 @@ private fun DuoModeBar(
     tone: DuoModeTone,
     keyHints: List<DuoKeyHint>,
 ) {
+    val outlineColor = LumaColors.Outline
     Row(
         Modifier
             .fillMaxWidth()
@@ -489,7 +558,7 @@ private fun DuoModeBar(
             .background(LumaColors.Surface1)
             .drawBehind {
                 drawLine(
-                    color = LumaColors.Outline,
+                    color = outlineColor,
                     start = Offset(0f, 0f),
                     end = Offset(size.width, 0f),
                     strokeWidth = 1f,
@@ -502,7 +571,7 @@ private fun DuoModeBar(
             Modifier
                 .size(6.dp)
                 .clip(RoundedCornerShape(50))
-                .background(tone.color),
+                .background(tone.color()),
         )
         Spacer(Modifier.width(6.dp))
         Text(

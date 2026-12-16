@@ -64,7 +64,7 @@ class StreamSettingsStateTest {
             ),
         )
         val picture = state.categories.first { it.id == "picture" }
-        val codec = picture.rows.first { it.title == "编码" }
+        val codec = picture.rows.first { it.title == "视频编码" }
         assertEquals(1, codec.selected)
         assertEquals(StreamSettingAction.CODEC, codec.action)
         assertTrue(picture.rows.first { it.title == "真彩 4:4:4" }.on)

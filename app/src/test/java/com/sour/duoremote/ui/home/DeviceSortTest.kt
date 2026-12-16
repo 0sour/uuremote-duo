@@ -6,7 +6,7 @@ import org.junit.Test
 class DeviceSortTest {
 
     private fun device(id: String, name: String, online: Boolean) =
-        DemoDevice(id, name, "Windows", online, "—", "—")
+        DemoDevice(id, name, "Windows", online)
 
     @Test
     fun onlineSortPutsOnlineDevicesFirstThenName() {

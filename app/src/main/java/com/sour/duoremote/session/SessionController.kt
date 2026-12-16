@@ -20,12 +20,14 @@ import androidx.compose.runtime.setValue
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.sour.duoremote.data.MemberState
 import com.sour.duoremote.protocol.api.ErrorText
 import com.sour.duoremote.protocol.api.UuApiClient
 import com.sour.duoremote.protocol.file.FileTransferCodec
 import com.sour.duoremote.protocol.file.FileInfo
 import com.sour.duoremote.protocol.proto.CaptureChange
 import com.sour.duoremote.protocol.proto.CaptureChangeCodec
+import com.sour.duoremote.protocol.proto.CaptureSettingSync
 import com.sour.duoremote.protocol.proto.CaptureSettingSyncCodec
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.proto.ClipboardCodec
@@ -35,11 +37,12 @@ import com.sour.duoremote.protocol.proto.ClipboardIncoming
 import com.sour.duoremote.protocol.proto.CursorMessage
 import com.sour.duoremote.protocol.proto.CursorShapeCodec
 import com.sour.duoremote.protocol.proto.FeatureFlags
-import com.sour.duoremote.protocol.proto.MainFieldProbe
 import com.sour.duoremote.protocol.proto.PrivacyScreenCodec
 import com.sour.duoremote.protocol.proto.ProtoWriter
 import com.sour.duoremote.protocol.proto.RemoteSettingsCodec
+import com.sour.duoremote.protocol.proto.PermissionState
 import com.sour.duoremote.protocol.proto.ReportErrorCodec
+import com.sour.duoremote.protocol.proto.SecureDesktopState
 import com.sour.duoremote.protocol.proto.RemoteScreen
 import com.sour.duoremote.protocol.proto.ScreenSourcesCodec
 import com.sour.duoremote.protocol.proto.HostGeneralMetrics
@@ -135,19 +138,6 @@ data class UploadSource(
     val remoteDir: String = "",
 )
 
-/** One download item; the local file is created lazily when the batch reaches this file. */
-data class DownloadSource(
-    val remotePath: String,
-    val name: String,
-    val size: Long,
-    val openOutput: () -> DownloadTarget?,
-)
-
-data class DownloadTarget(
-    val stream: OutputStream,
-    val abort: () -> Unit,
-)
-
 /**
  * Activity-scoped orchestration for one remote-control attempt.
  *
@@ -224,6 +214,17 @@ class SessionController(
 
     /** General host capabilities reported by Main 13 SystemMetrics. */
     var hostGeneral by mutableStateOf<HostGeneralMetrics?>(null)
+    /** Latest privacy-safe host notification shown in the stream UI. */
+    var hostNotice by mutableStateOf<HostNotice?>(null)
+        private set
+    var hostCaptureSync by mutableStateOf<CaptureSettingSync?>(null)
+        private set
+    var secureDesktop by mutableStateOf<SecureDesktopState?>(null)
+        private set
+    var permissionState by mutableStateOf<PermissionState?>(null)
+        private set
+    private var hostNoticeSeq = 0L
+    private var lastCaptureSyncKey: String? = null
         private set
 
     val superScreenActive: Boolean
@@ -290,8 +291,16 @@ class SessionController(
     private var screenSwitchTimeoutJob: Job? = null
     private val pendingVirtualRpcs = ConcurrentHashMap<Long, Boolean>()
     private val pendingPrivacyRpcs = ConcurrentHashMap<Long, Int>()
-    private val pendingVideoTrackRpcs = ConcurrentHashMap.newKeySet<Long>()
+    private val pendingVideoTrackRpcs = ConcurrentHashMap<Long, Int>()
     private var lastRequestedVideoTrackKey: String? = null
+    private var lastFileTransferOnly = false
+    private val remoteVideoTracks = ArrayList<VideoTrack>()
+    var videoTrackCount by mutableStateOf(0)
+        private set
+    var activeVideoTrackIndex by mutableStateOf(0)
+        private set
+    var videoTrackError by mutableStateOf<String?>(null)
+    private var manualVideoTrackIndex: Int? = null
     private var privacyRequestedMode: Int? = null
     private var privacyTimeoutJob: Job? = null
     private var shutdownTimerJob: Job? = null
@@ -319,7 +328,6 @@ class SessionController(
     private var stallJob: Job? = null
     private var uploadBatch: List<UploadSource>? = null
     private var uploadBatchDir: String? = null
-    private var downloadBatch: List<DownloadSource>? = null
     private var batchCursor = 0
     private val transferHistoryStore = TransferHistoryStore(appContext)
     private var nextTransferId = 1L
@@ -376,6 +384,7 @@ class SessionController(
     private var rumbleAmplitude = -1
     private var clipboardSync = false
     private var viewOnly = false
+    private var member = MemberState()
     private var audioPlayback = true
     private var clipboardListening = false
     private var ignoreClipboardChange = false
@@ -399,11 +408,12 @@ class SessionController(
         deviceId: String,
         options: ByteArray = ConnectOptions.encode(),
         streamerData: String = "",
+        fileTransferOnly: Boolean = false,
     ) {
         lastDeviceId = deviceId
         lastOptions = options
         lastStreamerData = streamerData
-        OpsTrace.start(appContext)
+        lastFileTransferOnly = fileTransferOnly
         reconnectAttempts = 0
         userClosing = false
         gamepadSuppressed = false
@@ -438,7 +448,17 @@ class SessionController(
         resetHostActions()
         pendingVideoTrackRpcs.clear()
         lastRequestedVideoTrackKey = null
+        remoteVideoTracks.clear()
+        videoTrackCount = 0
+        activeVideoTrackIndex = 0
+        manualVideoTrackIndex = null
+        videoTrackError = null
         hostGeneral = null
+        hostNotice = null
+        hostCaptureSync = null
+        secureDesktop = null
+        permissionState = null
+        lastCaptureSyncKey = null
         hostCursorCaptureApplied = null
         cursorSettingJob?.cancel()
         cursorSettingJob = null
@@ -492,8 +512,17 @@ class SessionController(
         resetHostActions()
         pendingVideoTrackRpcs.clear()
         lastRequestedVideoTrackKey = null
+        remoteVideoTracks.clear()
+        videoTrackCount = 0
+        activeVideoTrackIndex = 0
+        manualVideoTrackIndex = null
+        videoTrackError = null
         hostGeneral = null
-        OpsTrace.stop()
+        hostNotice = null
+        hostCaptureSync = null
+        secureDesktop = null
+        permissionState = null
+        lastCaptureSyncKey = null
         stopGamepad()
         stopClipboard()
         releaseAllInput()
@@ -512,7 +541,6 @@ class SessionController(
         handshakeJob?.cancel()
         handshakeJob = null
         runOnMain { abortTransferQueue("连接已断开", TransferHistoryStatus.CANCELED) }
-        clearTransferBatch()
         fileTransfer.reset()
         signaling?.close()
         signaling = null
@@ -529,6 +557,7 @@ class SessionController(
      * update plus `gpd_disconnect` before returning control to the local UI.
      */
     fun configure(
+        member: MemberState = MemberState(),
         gamepadPassthrough: Boolean,
         gamepadVibration: Boolean,
         autoReconnect: Boolean,
@@ -544,10 +573,11 @@ class SessionController(
         trueColor: Boolean = false,
         hdr: Boolean = false,
     ) {
+        this.member = member
         this.audioPlayback = audioPlayback
         this.desiredCodec = if (codec == "h265") "h265" else "h264"
-        this.desiredTrueColor = trueColor
-        this.desiredHdr = hdr
+        this.desiredTrueColor = member.allowsTrueColor() && trueColor
+        this.desiredHdr = member.allowsHdr() && hdr
         rtc?.setAudioPlayout(audioPlayback)
         val lockChanged = this.lockOnDisconnect != lockOnDisconnect
         this.lockOnDisconnect = lockOnDisconnect
@@ -630,43 +660,6 @@ class SessionController(
         fileTransfer.list(path)
     }
 
-    fun uploadFile(
-        name: String,
-        size: Long,
-        modifiedTime: Long,
-        input: InputStream,
-        remoteDir: String = fileState.path,
-    ): Boolean {
-        if (viewOnly) {
-            runCatching { input.close() }
-            return false
-        }
-        if (uploadBatch != null || downloadBatch != null) {
-            runCatching { input.close() }
-            fileState = fileState.copy(error = "请先等待当前批量传输结束")
-            return false
-        }
-        return fileTransfer.upload(name, size, modifiedTime, input, remoteDir)
-    }
-
-    fun downloadFile(
-        remotePath: String,
-        name: String,
-        size: Long,
-        output: OutputStream,
-    ): Boolean {
-        if (viewOnly) {
-            runCatching { output.close() }
-            return false
-        }
-        if (uploadBatch != null || downloadBatch != null) {
-            runCatching { output.close() }
-            fileState = fileState.copy(error = "请先等待当前批量传输结束")
-            return false
-        }
-        return fileTransfer.download(remotePath, name, size, output)
-    }
-
     /**
      * Queues multiple files into one remote directory. Files are opened one at a time so a large
      * batch does not keep dozens of descriptors alive; the next file starts after the host accepts
@@ -674,29 +667,14 @@ class SessionController(
      */
     fun uploadFiles(sources: List<UploadSource>, remoteDir: String = fileState.path): Boolean {
         if (viewOnly || sources.isEmpty()) return false
-        if (hasActiveTransfer() || uploadBatch != null || downloadBatch != null) {
+        if (hasActiveTransfer() || uploadBatch != null) {
             fileState = fileState.copy(error = "请先等待当前传输结束")
             return false
         }
         uploadBatch = sources
         uploadBatchDir = remoteDir
-        downloadBatch = null
         batchCursor = 0
         startNextUpload()
-        return true
-    }
-
-    /** Queues multiple remote files into local targets chosen by [DownloadSource.openOutput]. */
-    fun downloadFiles(sources: List<DownloadSource>): Boolean {
-        if (viewOnly || sources.isEmpty()) return false
-        if (hasActiveTransfer() || uploadBatch != null || downloadBatch != null) {
-            fileState = fileState.copy(error = "请先等待当前传输结束")
-            return false
-        }
-        downloadBatch = sources
-        uploadBatch = null
-        batchCursor = 0
-        startNextDownload()
         return true
     }
 
@@ -747,33 +725,9 @@ class SessionController(
         return true
     }
 
-    /**
-     * Downloads a remote folder. [openOutput] receives the manifest index (1-based) and the
-     * relative file info and must return a writable local file.
-     */
-    fun downloadFolder(
-        folderPath: String,
-        folderName: String,
-        openOutput: (Int, FileInfo) -> OutputStream?,
-    ): Boolean {
-        if (viewOnly) return false
-        if (hasActiveTransfer() || uploadBatch != null || downloadBatch != null) {
-            fileState = fileState.copy(error = "请先等待当前传输结束")
-            return false
-        }
-        return fileTransfer.downloadFolder(folderPath, folderName, openOutput)
-    }
-
     fun cancelFileTransfer() {
+        clearTransferBatch()
         fileTransfer.cancel()
-        clearTransferBatch()
-    }
-
-    /** Drops a completed/failed transfer from the queue view. */
-    fun clearFileTransferRecord() {
-        if (hasActiveTransfer()) return
-        clearTransferBatch()
-        fileTransfer.clearRecord()
     }
 
     /** Adds one or more tasks and starts the first waiting task when the runner is idle. */
@@ -1304,11 +1258,7 @@ class SessionController(
                 -> updateActiveTaskProgress(transfer)
 
                 TransferStatus.COMPLETED -> {
-                    if (uploadBatch != null || downloadBatch != null) {
-                        if (uploadBatch != null) startNextUpload() else startNextDownload()
-                    } else {
-                        completeActiveTask()
-                    }
+                    if (uploadBatch != null) startNextUpload() else completeActiveTask()
                 }
 
                 TransferStatus.FAILED -> {
@@ -1316,7 +1266,6 @@ class SessionController(
                     activeTaskAbort = null
                     activeTaskFolderWriter?.deleteRoot()
                     activeTaskFolderWriter = null
-                    clearTransferBatch()
                     failActiveTask(
                         transfer.message ?: next.error ?: "传输失败",
                         TransferHistoryStatus.FAILED,
@@ -1328,7 +1277,6 @@ class SessionController(
                     activeTaskAbort = null
                     activeTaskFolderWriter?.deleteRoot()
                     activeTaskFolderWriter = null
-                    clearTransferBatch()
                     failActiveTask(
                         transfer.message ?: "已取消",
                         TransferHistoryStatus.CANCELED,
@@ -1337,21 +1285,19 @@ class SessionController(
             }
             return
         }
-        // Legacy single/batch path used by old callers outside the new queue.
-        if (transfer == null) return
-        if (uploadBatch == null && downloadBatch == null) return
+        // Folder upload batches started outside the active-task runner.
+        if (transfer == null || uploadBatch == null) return
         when (transfer.status) {
-            TransferStatus.COMPLETED -> {
-                if (uploadBatch != null) startNextUpload() else startNextDownload()
-            }
-
-            TransferStatus.FAILED, TransferStatus.CANCELED -> {
-                clearTransferBatch()
-            }
-
+            TransferStatus.COMPLETED -> startNextUpload()
+            TransferStatus.FAILED, TransferStatus.CANCELED -> clearTransferBatch()
             else -> Unit
         }
     }
+
+    private fun hasActiveTransfer(): Boolean =
+        fileState.transfer?.status == TransferStatus.PREPARING ||
+            fileState.transfer?.status == TransferStatus.TRANSFERRING ||
+            fileState.transfer?.status == TransferStatus.WAITING
 
     private fun startNextUpload() {
         val batch = uploadBatch ?: return
@@ -1401,62 +1347,9 @@ class SessionController(
         }
     }
 
-    private fun startNextDownload() {
-        val batch = downloadBatch ?: return
-        val source = batch.getOrNull(batchCursor)
-        if (source == null) {
-            val count = batch.size
-            clearTransferBatch()
-            if (activeTaskId != null) {
-                completeActiveTask()
-            } else {
-                fileState = fileState.copy(notice = "批量下载完成（$count 个文件）")
-            }
-            return
-        }
-        val target = runCatching { source.openOutput() }.getOrNull()
-        if (target == null) {
-            clearTransferBatch()
-            if (activeTaskId != null) {
-                failActiveTask("无法创建 ${source.name}")
-            } else {
-                fileState = fileState.copy(error = "无法创建 ${source.name}")
-            }
-            return
-        }
-        val taskIdBefore = activeTaskId
-        batchCursor += 1
-        activeTaskEngineId = null
-        val started = fileTransfer.download(
-            remotePath = source.remotePath,
-            name = source.name,
-            sizeHint = source.size,
-            output = target.stream,
-            batchIndex = batchCursor,
-            batchTotal = batch.size,
-        )
-        if (!started) {
-            target.abort()
-            clearTransferBatch()
-            if (taskIdBefore != null && activeTaskId == taskIdBefore) {
-                failActiveTask(fileState.error ?: "无法开始下载")
-            } else if (taskIdBefore == null) {
-                fileState = fileState.copy(error = fileState.error ?: "无法开始下载")
-            }
-        } else {
-            activeTaskEngineId = fileTransfer.state.transfer?.id
-        }
-    }
-
-    private fun hasActiveTransfer(): Boolean =
-        fileState.transfer?.status == TransferStatus.PREPARING ||
-            fileState.transfer?.status == TransferStatus.TRANSFERRING ||
-            fileState.transfer?.status == TransferStatus.WAITING
-
     private fun clearTransferBatch() {
         uploadBatch = null
         uploadBatchDir = null
-        downloadBatch = null
         batchCursor = 0
     }
 
@@ -1532,8 +1425,6 @@ class SessionController(
         return true
     }
 
-    fun sendControlText(text: String): Boolean = rtc?.sendControlText(text) ?: false
-
     fun setAudioPlayout(enabled: Boolean) {
         audioPlayback = enabled
         rtc?.setAudioPlayout(enabled)
@@ -1557,7 +1448,6 @@ class SessionController(
                 mouseMoveDirty = false
             }
             sendAction("mouse_move_absolute", "abs_x" to cx, "abs_y" to cy)
-            OpsTrace.count("mouse_send")
             return
         }
         synchronized(mouseMoveLock) {
@@ -1577,7 +1467,6 @@ class SessionController(
                     py = mouseMoveY
                 }
                 sendAction("mouse_move_absolute", "abs_x" to px, "abs_y" to py)
-                OpsTrace.count("mouse_send")
                 delay(16L)
             }
         }
@@ -1729,7 +1618,8 @@ class SessionController(
     }
 
     private fun canGamepad(): Boolean =
-        gamepadPassthrough &&
+        !lastFileTransferOnly &&
+            gamepadPassthrough &&
             gamepadEmulationMode == GamepadEmulationMode.OFF &&
             !gamepadSuppressed &&
             !viewOnly &&
@@ -1892,7 +1782,6 @@ class SessionController(
                         formatIds = listOf(ClipboardImageCodec.FORMAT_DIBV5),
                     ),
                 ) == true
-                OpsTrace.record("clipboard_image_offer", "bytes=${dib.size};sent=$sent")
                 return
             }
         }
@@ -2336,10 +2225,6 @@ class SessionController(
                 taskId = taskId,
             ),
         )
-        OpsTrace.record(
-            "clipboard_files_start",
-            "task=$taskId;auto_save=${offer.autoSave};sent=$sent;dest=${root.name}",
-        )
         if (!sent) abortClipboardFileReceiver(currentRtc, sendCancel = false)
     }
 
@@ -2508,10 +2393,6 @@ class SessionController(
                 taskId = receiver.taskId,
             ),
         )
-        OpsTrace.record(
-            "clipboard_files_done",
-            "task=${receiver.taskId};saved=$savedCount/$total;auto_save=$autoSave",
-        )
         scope.launch {
             android.widget.Toast.makeText(
                 appContext,
@@ -2601,7 +2482,6 @@ class SessionController(
                 data = bytes.copyOfRange(offset, end),
             ),
         )
-        OpsTrace.record("clipboard_image_block", "block=$blockId/$offeredClipboardBlockCount;sent=$sent")
         if (sent) {
             offeredClipboardNextBlock = blockId + 1
         } else {
@@ -2630,7 +2510,6 @@ class SessionController(
                 delay(500)
                 ignoreClipboardChange = false
             }
-            OpsTrace.record("clipboard_text_pull", "chars=${text.length}")
             return
         }
         val image = ClipboardImageCodec.dibToImage(bytes) ?: return
@@ -2661,7 +2540,6 @@ class SessionController(
             delay(500)
             ignoreClipboardChange = false
         }
-        OpsTrace.record("clipboard_image_received", "size=${image.width}x${image.height}")
     }
 
     private fun offerLocalClipboardFiles(uris: List<Uri>): Boolean {
@@ -2715,7 +2593,6 @@ class SessionController(
                 hasAction = 0,
             ),
         ) == true
-        OpsTrace.record("clipboard_files_offer", "items=${entries.size};sent=$sent")
         if (!sent) clipboardFileSender = null
         return sent
     }
@@ -2931,7 +2808,9 @@ class SessionController(
 
         override fun onRemoteVideoTrack(track: VideoTrack) {
             if (run != generation) return
-            videoTrack = track
+            if (remoteVideoTracks.none { it === track }) remoteVideoTracks.add(track)
+            videoTrackCount = remoteVideoTracks.size
+            syncActiveVideoTrack()
             if (stage != SessionStage.FAILED) {
                 reconnectAttempts = 0
                 reconnectJob?.cancel()
@@ -2941,6 +2820,17 @@ class SessionController(
                 startStallWatchdog()
                 startGamepad()
             }
+        }
+
+        override fun onRemoteVideoTracks(tracks: List<VideoTrack>) {
+            if (run != generation) return
+            tracks.forEach { track ->
+                if (remoteVideoTracks.none { it === track }) remoteVideoTracks.add(track)
+            }
+            if (videoTrackCount != remoteVideoTracks.size) {
+                videoTrackCount = remoteVideoTracks.size
+            }
+            syncActiveVideoTrack()
         }
 
         override fun onDataChannel(label: String, channel: DataChannel) {
@@ -3028,21 +2918,11 @@ class SessionController(
 
         override fun onTextMessage(bytes: ByteArray) {
             if (run != generation) return
-            val probe = runCatching {
-                MainFieldProbe.interestingFields(bytes)
-            }.getOrNull().orEmpty()
-            if (probe.isNotEmpty()) {
-                OpsTrace.record("main_fields", probe.joinToString(","))
-            }
             val screens = runCatching { ScreenSourcesCodec.parseMain(bytes) }.getOrNull()
             if (screens != null) {
-                OpsTrace.record(
-                    "screens",
-                    "ids=${screens.ids.joinToString("/")};current=${screens.current};" +
-                        "types=${screens.screens.joinToString("/") { it.screenType.toString() }}",
-                )
                 scope.launch(Dispatchers.Main.immediate) {
                     remoteScreens = screens.screens
+                    syncActiveVideoTrack()
                     currentRemoteScreenId = screens.current
                     val activeScreen = screens.screens.firstOrNull { it.id == screens.current }
                     val active = activeScreen?.isSuper == true
@@ -3106,48 +2986,42 @@ class SessionController(
             }
             val reportError = runCatching { ReportErrorCodec.parseMain(bytes) }.getOrNull()
             if (reportError != null) {
-                OpsTrace.record(
-                    "report_error",
-                    "action=${reportError.action};code=${reportError.errorCode};" +
-                        "type=${reportError.typeValue};msg_len=${reportError.messageLength}",
-                )
+                publishHostNotice(HostEventFormatter.reportError(reportError), warning = true)
                 return
             }
             val settingSync = runCatching { CaptureSettingSyncCodec.parseMain(bytes) }.getOrNull()
             if (settingSync != null) {
-                OpsTrace.record(
-                    "capture_setting",
-                    "fps=${settingSync.fps};q=${settingSync.quality};" +
-                        "res_type=${settingSync.resolutionType};" +
-                        "size=${settingSync.width}x${settingSync.height}",
-                )
+                hostCaptureSync = settingSync
+                val key = "${settingSync.width}x${settingSync.height}@${settingSync.fps}" +
+                    "/${settingSync.chromaFormat}/${settingSync.bitrateMbps}/${settingSync.dpiScale}"
+                if (key != lastCaptureSyncKey) {
+                    lastCaptureSyncKey = key
+                    publishHostNotice(HostEventFormatter.captureSetting(settingSync))
+                }
                 return
             }
             val secure = runCatching { SystemStateCodec.parseSecureDesktop(bytes) }.getOrNull()
             if (secure != null) {
-                OpsTrace.record(
-                    "secure_desktop",
-                    "locked=${secure.locked};sas=${secure.sasShown};" +
-                        "ui_ready=${secure.clientUiReady}",
+                val previousLocked = secureDesktop?.locked
+                secureDesktop = secure
+                publishHostNotice(
+                    HostEventFormatter.secureDesktop(secure, previousLocked),
+                    warning = secure.locked,
                 )
                 return
             }
             val permission = runCatching { SystemStateCodec.parsePermission(bytes) }.getOrNull()
             if (permission != null) {
-                OpsTrace.record(
-                    "permission",
-                    "video=${permission.videoCaptureAllowed};" +
-                        "visible=${permission.contentVisible}",
+                val previous = permissionState
+                permissionState = permission
+                publishHostNotice(
+                    HostEventFormatter.permission(permission, previous),
+                    warning = !permission.videoCaptureAllowed || !permission.contentVisible,
                 )
                 return
             }
             val hostMetrics = runCatching { SystemMetricsCodec.parseGeneral(bytes) }.getOrNull()
             if (hostMetrics != null) {
-                OpsTrace.record(
-                    "host_metrics",
-                    "win_os=${hostMetrics.winOsVersion};touch=${hostMetrics.supportTouch};" +
-                        "sound=${hostMetrics.systemSoundSupport}",
-                )
                 scope.launch(Dispatchers.Main.immediate) {
                     hostGeneral = hostMetrics
                 }
@@ -3155,11 +3029,6 @@ class SessionController(
             }
             val privacyState = runCatching { SystemStateCodec.parsePrivateScreen(bytes) }.getOrNull()
             if (privacyState != null) {
-                OpsTrace.record(
-                    "privacy_state",
-                    "code=${privacyState.errorCode};" +
-                        "req=${privacyState.requestedMode};cur=${privacyState.currentMode}",
-                )
                 if (privacyState.errorCode == 0 &&
                     privacyState.currentMode in PrivacyScreenCodec.MODE_OFF..PrivacyScreenCodec.MODE_SCREEN_OFF
                 ) {
@@ -3175,6 +3044,11 @@ class SessionController(
             if (handleProtocolMessage(bytes)) return
             onRemoteClipboard(bytes)
         }
+    }
+
+    private fun publishHostNotice(text: String?, warning: Boolean = false) {
+        if (text.isNullOrBlank()) return
+        hostNotice = HostNotice(++hostNoticeSeq, text, warning)
     }
 
     private fun resetCursorShape() {
@@ -3206,10 +3080,6 @@ class SessionController(
                 BitmapFactory.decodeByteArray(image.png, 0, image.png.size)
             }.getOrNull() ?: return@launch
             if (bitmap.width <= 0 || bitmap.height <= 0) return@launch
-            OpsTrace.record(
-                "cursor_png",
-                "${SystemClock.elapsedRealtime() - decodeStarted}ms/${image.png.size}B",
-            )
             val scaleX = bitmap.width.toFloat() / image.width.coerceAtLeast(1)
             val scaleY = bitmap.height.toFloat() / image.height.coerceAtLeast(1)
             val hotspotX = (image.hotspotX * scaleX).roundToInt().coerceIn(0, bitmap.width)
@@ -3226,11 +3096,18 @@ class SessionController(
     private fun handleProtocolMessage(bytes: ByteArray): Boolean {
         val videoTrackResponse = runCatching { SuperScreenCodec.parseVideoTrackResponse(bytes) }.getOrNull()
         if (videoTrackResponse != null) {
-            pendingVideoTrackRpcs.remove(videoTrackResponse.requestId)
-            OpsTrace.record(
-                "video_track_ack",
-                "id=${videoTrackResponse.requestId};error=${videoTrackResponse.errorCode}",
-            )
+            val requestedTrack = pendingVideoTrackRpcs.remove(videoTrackResponse.requestId)
+            if (videoTrackResponse.errorCode != 0) {
+                lastRequestedVideoTrackKey = null
+                if (requestedTrack != null && manualVideoTrackIndex == requestedTrack) {
+                    manualVideoTrackIndex = null
+                }
+                videoTrackError = "切换视频轨道失败（错误码 ${videoTrackResponse.errorCode}）"
+                publishHostNotice(videoTrackError, warning = true)
+                syncActiveVideoTrack()
+            } else if (requestedTrack != null) {
+                videoTrackError = null
+            }
             return true
         }
         val privacyResponse = runCatching { PrivacyScreenCodec.parseResponse(bytes) }.getOrNull()
@@ -3239,11 +3116,6 @@ class SessionController(
             if (requested != null) {
                 privacyTimeoutJob?.cancel()
                 privacyTimeoutJob = null
-                OpsTrace.record(
-                    "privacy_ack",
-                    "id=${privacyResponse.requestId};code=${privacyResponse.errorCode};" +
-                        "req=${privacyResponse.requestedMode};cur=${privacyResponse.currentMode}",
-                )
                 scope.launch(Dispatchers.Main.immediate) {
                     privacyPending = false
                     privacyRequestedMode = null
@@ -3287,10 +3159,6 @@ class SessionController(
         if (virtualResponse != null) {
             val expectedCreate = pendingVirtualRpcs.remove(virtualResponse.requestId)
             if (expectedCreate != null) {
-                OpsTrace.record(
-                    "virtual_display_ack",
-                    "id=${virtualResponse.requestId};create=$expectedCreate;error=${virtualResponse.errorCode}",
-                )
                 scope.launch(Dispatchers.Main.immediate) {
                     if (virtualResponse.errorCode != 0) {
                         virtualDisplayPending = false
@@ -3314,10 +3182,6 @@ class SessionController(
         if (superResponse != null) {
             val expectedEnter = pendingSuperScreenRpcs.remove(superResponse.requestId)
             if (expectedEnter != null) {
-                OpsTrace.record(
-                    "super_screen_ack",
-                    "id=${superResponse.requestId};enter=$expectedEnter;error=${superResponse.errorCode}",
-                )
                 scope.launch(Dispatchers.Main.immediate) {
                     if (superResponse.errorCode != 0) {
                         superScreenPending = false
@@ -3377,17 +3241,12 @@ class SessionController(
             pendingControlRpcs.remove(controlResponse.requestId) &&
             controlResponse.bodyFields.none { it == 4 }
         ) {
-            OpsTrace.record(
-                "control_rpc_ack",
-                "id=${controlResponse.requestId};body=${controlResponse.bodyFields.joinToString("/")}",
-            )
             return true
         }
         val incoming = runCatching { FileTransferCodec.parseMain(bytes) }.getOrNull() ?: return false
         return when (incoming) {
             is FileTransferCodec.Incoming.Action -> {
                 if (incoming.action !in 0..1) {
-                    OpsTrace.record("simple_action", "action=${incoming.action}")
                 }
                 if (incoming.action == 0) {
                     val sent = rtc?.sendBinary(
@@ -3428,7 +3287,7 @@ class SessionController(
         // source between sessions. The official client explicitly sends CaptureDesktop after
         // the control session is up; do the same so a stale window source cannot stall us.
         if (firstReady) {
-            sendCaptureAction(4, "desktop_on_ready")
+            if (!lastFileTransferOnly) sendCaptureAction(4, "desktop_on_ready")
             sendAutoLockSetting(lockOnDisconnect, "protocol_ready")
             rtc?.sendProtobufText(
                 UuRtcClient.TEXT_CHANNEL,
@@ -3474,6 +3333,10 @@ class SessionController(
     ): Boolean {
         if (viewOnly) {
             superScreenError = "仅观看模式下不能切换超级屏"
+            return false
+        }
+        if (!member.allowsSuperScreen()) {
+            superScreenError = "超级屏属于 VIP/SVIP 权益"
             return false
         }
         if (superScreenPending) {
@@ -3539,10 +3402,6 @@ class SessionController(
                 superScreenError = "切换屏幕超时，请稍后重试"
             }
         }
-        OpsTrace.record(
-            "super_screen_req",
-            "id=$requestId;enter=$enabled;width=$width;height=$height;dpi=$dpi;fps=$fps",
-        )
         return true
     }
 
@@ -3557,6 +3416,14 @@ class SessionController(
         bitrateMbps: Int = 0,
         fps: Int = 60,
     ): Boolean {
+        if (viewOnly) {
+            superScreenError = "仅观看模式下不能调整超级屏"
+            return false
+        }
+        if (!member.allowsSuperScreen()) {
+            superScreenError = "超级屏属于 VIP/SVIP 权益"
+            return false
+        }
         superDesiredResolution = resolution
         superDesiredScale = scalePercent
         superDesiredFps = fps
@@ -3613,15 +3480,15 @@ class SessionController(
             ),
         )
         if (!sent) pendingControlRpcs.remove(requestId)
-        OpsTrace.record(
-            "super_display_rpc",
-            "id=$requestId;screen=$screenId;res=$resolution;dpi=$dpi;fps=$fps;sent=$sent",
-        )
         return sent
     }
 
     /** Creates an extra virtual display on the host (RPC 12). */
     fun createVirtualDisplay(width: Int = 1920, height: Int = 1080): Boolean {
+        if (!member.allowsVirtualScreen()) {
+            virtualDisplayError = "虚拟屏属于 VIP/SVIP 权益"
+            return false
+        }
         if (viewOnly) {
             virtualDisplayError = "仅观看模式下不能创建虚拟屏"
             return false
@@ -3672,10 +3539,6 @@ class SessionController(
         virtualDisplayPending = true
         virtualDisplayError = null
         scheduleVirtualTimeout()
-        OpsTrace.record(
-            "virtual_display_create_req",
-            "id=$requestId;width=$width;height=$height;before=${screens.size}",
-        )
         return true
     }
 
@@ -3724,7 +3587,6 @@ class SessionController(
         virtualDisplayPending = true
         virtualDisplayError = null
         scheduleVirtualTimeout()
-        OpsTrace.record("virtual_display_remove_req", "id=$requestId;screen=$screenId")
         return true
     }
 
@@ -3752,10 +3614,10 @@ class SessionController(
      */
     private fun maybeRequestVideoTrack(screens: List<RemoteScreen>, currentId: Int) {
         val current = screens.firstOrNull { it.id == currentId } ?: return
-        val track = current.videoTrackIndex
+        val track = manualVideoTrackIndex ?: current.videoTrackIndex
         if (track < 0) return
         val distinct = screens.map { it.videoTrackIndex }.filter { it >= 0 }.distinct()
-        if (distinct.size <= 1 && track == 0) return
+        if (manualVideoTrackIndex == null && distinct.size <= 1 && track == 0) return
         val key = "$currentId:$track"
         if (lastRequestedVideoTrackKey == key) return
         val currentRtc = rtc ?: return
@@ -3771,9 +3633,64 @@ class SessionController(
         )
         if (sent) {
             lastRequestedVideoTrackKey = key
-            pendingVideoTrackRpcs.add(requestId)
+            pendingVideoTrackRpcs[requestId] = track
         }
-        OpsTrace.record("video_track_req", "id=$requestId;screen=$currentId;track=$track;sent=$sent")
+    }
+
+    /** Selects which remote video track feeds the renderer using the current screen or override. */
+    private fun syncActiveVideoTrack() {
+        val tracks = remoteVideoTracks
+        if (tracks.isEmpty()) return
+        val current = remoteScreens.firstOrNull { it.id == currentRemoteScreenId }
+            ?: remoteScreens.firstOrNull()
+        val desired = manualVideoTrackIndex?.takeIf { it in tracks.indices }
+            ?: current?.videoTrackIndex?.takeIf { it in tracks.indices }
+            ?: activeVideoTrackIndex.coerceIn(0, tracks.lastIndex)
+        activeVideoTrackIndex = desired
+        val next = tracks[desired]
+        if (videoTrack !== next) videoTrack = next
+    }
+
+    /**
+     * Manual track override from the screen panel. Sends SendVideoTrackRequest so the host
+     * also switches the encoded track and reports failures through [videoTrackError].
+     */
+    fun selectVideoTrack(index: Int): Boolean {
+        if (index !in remoteVideoTracks.indices) {
+            videoTrackError = "视频轨道不可用"
+            return false
+        }
+        manualVideoTrackIndex = index
+        syncActiveVideoTrack()
+        val currentRtc = rtc ?: run {
+            videoTrackError = "会话未连接"
+            return false
+        }
+        val requestId = controlRequestId++
+        val sent = currentRtc.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeSendVideoTrack(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                trackIndices = listOf(index),
+            ),
+        )
+        if (!sent) {
+            videoTrackError = "控制通道未就绪，无法切换视频轨道"
+            return false
+        }
+        pendingVideoTrackRpcs[requestId] = index
+        lastRequestedVideoTrackKey = "${currentRemoteScreenId}:$index"
+        videoTrackError = null
+        publishHostNotice("正在切换视频轨道 ${index + 1}…")
+        return true
+    }
+
+    fun clearVideoTrackOverride() {
+        manualVideoTrackIndex = null
+        videoTrackError = null
+        syncActiveVideoTrack()
     }
 
     /** Completes the pending virtual-display operation once the host's screen list reflects it. */
@@ -3796,7 +3713,6 @@ class SessionController(
         virtualDisplayError = null
         virtualOpTargetId = null
         virtualOpBeforeIds = emptySet()
-        OpsTrace.record("virtual_display_done", "target=${virtualOpTargetId}")
     }
 
     /** Switches the captured physical/virtual screen when not in super-screen mode. */
@@ -3807,6 +3723,10 @@ class SessionController(
         fps: Int = 60,
         orientation: String = "auto",
     ): Boolean {
+        if (!member.allowsScreenSwitch()) {
+            screenSwitchError = "多屏切换属于 VIP/SVIP 权益"
+            return false
+        }
         if (viewOnly) {
             screenSwitchError = "仅观看模式下不能切换屏幕"
             return false
@@ -3815,6 +3735,7 @@ class SessionController(
             screenSwitchError = "请先退出超级屏再切换屏幕"
             return false
         }
+        manualVideoTrackIndex = null
         if (screenSwitching) {
             screenSwitchError = "正在切换屏幕，请稍候"
             return false
@@ -3875,7 +3796,6 @@ class SessionController(
                 screenSwitchError = "切换屏幕超时，请重试"
             }
         }
-        OpsTrace.record("screen_switch_req", "id=$requestId;screen=$screenId;fps=$fps")
         return true
     }
 
@@ -3920,7 +3840,6 @@ class SessionController(
             ),
         )
         if (!sent) pendingControlRpcs.remove(requestId)
-        OpsTrace.record("screen_native_rpc", "id=$requestId;screen=$screenId;sent=$sent")
         return sent
     }
 
@@ -3968,10 +3887,6 @@ class SessionController(
         } else {
             pendingControlRpcs.remove(requestId)
         }
-        OpsTrace.record(
-            "cursor_rpc",
-            "id=$requestId;capture=$enabled;sent=$sent;$reason",
-        )
     }
 
     /**
@@ -3991,7 +3906,6 @@ class SessionController(
                 action = action,
             ),
         ) == true
-        OpsTrace.record("capture_action", "action=$action;$reason;sent=$sent")
     }
 
     /**
@@ -4009,7 +3923,6 @@ class SessionController(
                 value = if (enabled) 2 else 1,
             ),
         )
-        OpsTrace.record("auto_lock_action", "enabled=$enabled;$reason;sent=$sent")
     }
 
     /**
@@ -4017,6 +3930,10 @@ class SessionController(
      * (host screen off). The response is acknowledged asynchronously by PrivacyScreenCodec.
      */
     fun setPrivacyMode(mode: Int): Boolean {
+        if (viewOnly) {
+            privacyNotice = "仅观看模式下不能修改屏幕保护"
+            return false
+        }
         if (mode !in PrivacyScreenCodec.MODE_OFF..PrivacyScreenCodec.MODE_SCREEN_OFF) {
             privacyNotice = "无效的屏幕保护模式"
             return false
@@ -4058,7 +3975,6 @@ class SessionController(
                 }
             }
         }
-        OpsTrace.record("privacy_request", "id=$requestId;mode=$mode")
         return true
     }
 
@@ -4089,7 +4005,6 @@ class SessionController(
                 action = action,
             ),
         )
-        OpsTrace.record("system_action", "action=$action;$reason;sent=$sent")
         return sent
     }
 
@@ -4115,7 +4030,6 @@ class SessionController(
             delay(delayMs)
             if (run == generation && rtc != null) {
                 val sent = sendSystemAction(12, "scheduled_shutdown")
-                OpsTrace.record("scheduled_shutdown", "minutes=$clamped;sent=$sent")
             }
             shutdownScheduledMinutes = 0
             shutdownDeadlineAt = 0L
@@ -4134,10 +4048,6 @@ class SessionController(
     private fun handleCaptureChange(change: CaptureChange) {
         if (change.type == lastCaptureType) return
         lastCaptureType = change.type
-        OpsTrace.record(
-            "capture_change",
-            "type=${change.type};value=${change.typeValue};desc_len=${change.description.length}",
-        )
         if (rtc == null) return
         if (change.type == CaptureChange.TYPE_WINDOW || change.type == CaptureChange.TYPE_NONE) {
             sendCaptureAction(4, "desktop_after_change")
@@ -4228,31 +4138,6 @@ class SessionController(
                         firstFrameMs = (now - statsStartedAt).coerceAtLeast(0L)
                     }
                     val elapsedSeconds = (now - statsStartedAt).coerceAtLeast(0L) / 1000L
-                    OpsTrace.sample(
-                        fps = fps,
-                        droppedFrames = snapshot.framesDropped,
-                        freezeCount = snapshot.freezeCount,
-                        freezeMs = snapshot.freezeMs,
-                        bitrateMbps = bitrate,
-                        jitterMs = snapshot.jitterMs,
-                        jitterBufferMs = snapshot.jitterBufferMs,
-                        width = snapshot.width,
-                        height = snapshot.height,
-                        keyFrames = snapshot.keyFramesDecoded,
-                        packetsLost = snapshot.packetsLost,
-                        packetsReceived = snapshot.packetsReceived,
-                        framesReceived = snapshot.framesReceived,
-                        ssrc = snapshot.ssrc,
-                        nackCount = snapshot.nackCount,
-                        pliCount = snapshot.pliCount,
-                        firCount = snapshot.firCount,
-                        pauseCount = snapshot.pauseCount,
-                        assembled = snapshot.framesAssembled,
-                        decodeMs = snapshot.totalDecodeMs,
-                        processingMs = snapshot.totalProcessingMs,
-                        assemblyMs = snapshot.totalAssemblyMs,
-                        rttMs = snapshot.rttMs,
-                    )
                     scope.launch(Dispatchers.Main.immediate) {
                         stats = StreamStats(
                             fps = fps,
@@ -4328,7 +4213,6 @@ class SessionController(
             resetHostActions()
             abortTransferQueue("连接中断", TransferHistoryStatus.FAILED)
         }
-        clearTransferBatch()
         fileTransfer.reset()
         signaling?.close()
         signaling = null

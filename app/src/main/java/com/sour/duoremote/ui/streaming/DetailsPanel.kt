@@ -1,5 +1,11 @@
 package com.sour.duoremote.ui.streaming
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.session.StreamStats
 import com.sour.duoremote.ui.luma.LumaColors
+import com.sour.duoremote.ui.luma.LumaMotion
+import com.sour.duoremote.ui.luma.LumaValueText
 import com.sour.duoremote.ui.luma.LumaType
 import com.sour.duoremote.ui.theme.DuoMonoStyle
 import java.util.Locale
@@ -44,6 +53,7 @@ fun DetailsPanel(
     deviceName: String,
     streamChip: String,
     viewOnly: Boolean = false,
+    diagnostics: Boolean = false,
 ) {
     val lossPercent = if (stats.packetsLost + stats.packetsReceived > 0L) {
         stats.packetsLost.toDouble() / (stats.packetsLost + stats.packetsReceived).toDouble() * 100.0
@@ -88,6 +98,29 @@ fun DetailsPanel(
                 color = LumaColors.Tertiary,
             )
         }
+        if (!diagnostics) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(LumaColors.Surface1)
+                    .border(1.dp, LumaColors.Outline, RoundedCornerShape(8.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "诊断统计已关闭",
+                    style = LumaType.titleM.copy(fontSize = 14.sp),
+                    color = LumaColors.Text,
+                )
+                Text(
+                    "在「设置 → 网络 → 诊断统计」开启后，这里会显示实时帧率、码率、延迟与会话事件。上屏状态胶囊和顶栏始终显示实时分辨率和帧率。",
+                    style = LumaType.bodyM.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                    color = LumaColors.Secondary,
+                )
+            }
+        } else {
         Row(
             Modifier.fillMaxWidth().height(162.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -108,7 +141,7 @@ fun DetailsPanel(
                     )
                     StatTile(
                         label = "码率",
-                        hint = "自适应",
+                        hint = "实时",
                         value = formatNumber(stats.bitrateMbps, 1),
                         unit = "Mbps",
                         fraction = (stats.bitrateMbps / 50.0).coerceIn(0.0, 1.0).toFloat(),
@@ -119,7 +152,7 @@ fun DetailsPanel(
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatTile(
                         label = "延迟",
-                        hint = "局域网",
+                        hint = if (stats.rttMs > 0.0) "网络+解码" else "—",
                         value = formatNumber(stats.rttMs + stats.decodeMs),
                         unit = "ms",
                         fraction = ((stats.rttMs + stats.decodeMs) / 120.0).coerceIn(0.0, 1.0).toFloat(),
@@ -156,6 +189,7 @@ fun DetailsPanel(
             ui = ui,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
+        }
     }
 }
 
@@ -189,9 +223,14 @@ private fun StatTile(
                 maxLines = 1,
             )
         }
+        val animatedFraction by animateFloatAsState(
+            targetValue = fraction.coerceIn(0.02f, 1f),
+            animationSpec = tween(LumaMotion.LevelIn),
+            label = "stat-bar",
+        )
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                value,
+            LumaValueText(
+                value = value,
                 style = LumaType.numeric.copy(
                     fontSize = 21.sp,
                     lineHeight = 24.sp,
@@ -199,7 +238,7 @@ private fun StatTile(
                     letterSpacing = (-0.3).sp,
                 ),
                 color = LumaColors.Text,
-                maxLines = 1,
+                contentAlignment = Alignment.CenterStart,
             )
             Text(
                 unit,
@@ -236,7 +275,7 @@ private fun StatTile(
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                    .fillMaxWidth(animatedFraction)
                     .fillMaxHeight()
                     .background(tone, RoundedCornerShape(2.dp)),
             )
@@ -257,7 +296,7 @@ private fun ConnectionCard(
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF181E27), LumaColors.Surface1),
+                    listOf(LumaColors.Surface2, LumaColors.Surface1),
                 ),
             )
             .border(1.dp, LumaColors.Outline, shape),
@@ -310,19 +349,32 @@ private fun ConnectionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Box(Modifier.size(4.dp).background(LumaColors.Success, CircleShape))
+                    val linkTone = when {
+                        stats.rttMs <= 0.0 -> LumaColors.Warning
+                        stats.rttMs < 50.0 -> LumaColors.Success
+                        else -> LumaColors.Warning
+                    }
+                    val linkLabel = when {
+                        stats.rttMs <= 0.0 -> "连接中"
+                        stats.rttMs < 50.0 -> "低延迟"
+                        else -> "高延迟"
+                    }
+                    Box(Modifier.size(4.dp).background(linkTone, CircleShape))
                     Text(
-                        "P2P 直连",
+                        linkLabel,
                         style = LumaType.micro.copy(fontSize = 8.sp),
-                        color = LumaColors.Success,
+                        color = linkTone,
                         maxLines = 1,
                     )
                 }
             }
+            val codecLabel = stats.codec
+                ?.removePrefix("video/")
+                ?.takeIf { it.isNotBlank() }
+                ?: "H.264"
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ConnChip("WebRTC", hot = true)
-                ConnChip("H.264")
-                ConnChip("RTX", hot = true)
+                ConnChip(codecLabel)
                 ConnChip("硬件解码")
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -448,6 +500,7 @@ private fun qualityLabel(rtt: Double): String = when {
     else -> "较差"
 }
 
+@Composable
 private fun qualityTone(rtt: Double): Color = when {
     rtt <= 0.0 || rtt < 50.0 -> LumaColors.Success
     rtt < 100.0 -> LumaColors.Warning
@@ -476,7 +529,15 @@ private fun EventsCard(ui: StreamingUiState, modifier: Modifier) {
             Text("本地时间", style = LumaType.micro.copy(fontSize = 10.sp), color = LumaColors.Tertiary)
         }
         val recent = ui.events.takeLast(5)
-        if (recent.isEmpty()) {
+        AnimatedContent(
+            targetState = recent,
+            transitionSpec = {
+                fadeIn(tween(LumaMotion.ValueIn)).togetherWith(fadeOut(tween(LumaMotion.ValueOut)))
+            },
+            label = "details-events",
+        ) { list ->
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (list.isEmpty()) {
             Text(
                 "等待会话事件…",
                 style = LumaType.micro.copy(fontSize = 10.sp),
@@ -484,7 +545,7 @@ private fun EventsCard(ui: StreamingUiState, modifier: Modifier) {
                 modifier = Modifier.padding(top = 2.dp),
             )
         } else {
-            recent.forEach { event ->
+            list.forEach { event ->
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -510,6 +571,8 @@ private fun EventsCard(ui: StreamingUiState, modifier: Modifier) {
                     )
                 }
             }
+        }
+        }
         }
         Spacer(Modifier.weight(1f))
         Text(

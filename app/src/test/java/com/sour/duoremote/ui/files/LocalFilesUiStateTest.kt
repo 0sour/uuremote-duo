@@ -23,14 +23,12 @@ class LocalFilesUiStateTest {
     )
 
     @Test
-    fun openUploadCapturesRemoteDirectoryAndResetsNavigation() {
+    fun openResetsNavigationAndMode() {
         val state = LocalFilesUiState()
-        state.open(LocalPickerMode.UPLOAD, "C:\\Users\\Public", emptyList())
+        state.open(LocalPickerMode.UPLOAD)
 
         assertTrue(state.visible)
         assertEquals(LocalPickerMode.UPLOAD, state.mode)
-        assertEquals("C:\\Users\\Public", state.remoteDir)
-        assertNull(state.pendingDownload)
         assertTrue(state.stack.isEmpty())
         assertFalse(state.permissionPrompt)
         assertEquals(0, state.index)
@@ -39,7 +37,7 @@ class LocalFilesUiStateTest {
     @Test
     fun pushPopAndSelectionUseOneStack() {
         val state = LocalFilesUiState()
-        state.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
+        state.open(LocalPickerMode.UPLOAD)
         val root = location("root")
         val child = location("child")
         state.beginAt(root)
@@ -64,7 +62,7 @@ class LocalFilesUiStateTest {
     @Test
     fun popSelectsTheFolderWeLeftOnceParentLoads() {
         val state = LocalFilesUiState()
-        state.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
+        state.open(LocalPickerMode.UPLOAD)
         val root = location("root")
         state.beginAt(root)
         state.loaded(state.loadToken, root, listOf(entry("root-folder", true)))
@@ -89,7 +87,7 @@ class LocalFilesUiStateTest {
     @Test
     fun staleListingCannotReplaceNewerNavigation() {
         val state = LocalFilesUiState()
-        state.open(LocalPickerMode.DOWNLOAD, "C:\\", listOf(PendingDownload("a.txt", "C:\\a.txt", 4)))
+        state.open(LocalPickerMode.DOWNLOAD)
         val root = location("root")
         val child = location("child")
         state.beginAt(root)
@@ -107,68 +105,31 @@ class LocalFilesUiStateTest {
     }
 
     @Test
-    fun permissionPromptKeepsPendingDownloadAndMode() {
+    fun permissionPromptKeepsModeAndClearsStack() {
         val state = LocalFilesUiState()
-        state.open(LocalPickerMode.DOWNLOAD, "C:\\", listOf(PendingDownload("a.txt", "C:\\a.txt", 4)))
+        state.open(LocalPickerMode.DOWNLOAD)
         state.showPermissionPrompt("not granted")
 
         assertTrue(state.permissionPrompt)
         assertTrue(state.stack.isEmpty())
         assertEquals(LocalPickerMode.DOWNLOAD, state.mode)
-        assertEquals("a.txt", state.pendingDownload?.name)
+        assertEquals("not granted", state.error)
 
         state.beginAt(location("storage"))
         assertFalse(state.permissionPrompt)
-        assertNull(state.notice)
-        assertEquals("a.txt", state.pendingDownload?.name)
-    }
-
-    @Test
-    fun marksSurviveFolderNavigationAndIgnoreDirectories() {
-        val state = LocalFilesUiState()
-        state.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
-        val root = location("root")
-        state.beginAt(root)
-        val first = entry("a.txt")
-        val second = entry("b.txt")
-        state.toggleMarked(first)
-        state.toggleMarked(entry("folder", true))
-        state.push(location("child"))
-        state.toggleMarked(second)
-
-        assertEquals(setOf("a.txt", "b.txt"), state.markedEntries.map { it.name }.toSet())
-        assertEquals(2, state.marked.size)
-
-        state.toggleMarked(first)
-        assertEquals(listOf("b.txt"), state.markedEntries.map { it.name })
-
-        state.clearMarked()
-        assertTrue(state.markedEntries.isEmpty())
-    }
-
-    @Test
-    fun closeClearsPendingDownloads() {
-        val state = LocalFilesUiState()
-        state.open(LocalPickerMode.DOWNLOAD, "C:\\", listOf(
-            PendingDownload("a.txt", "C:\\a.txt", 4),
-            PendingDownload("b.txt", "C:\\b.txt", 5),
-        ))
-        assertEquals(2, state.pendingDownloads.size)
-        state.close()
-        assertTrue(state.pendingDownloads.isEmpty())
+        assertEquals(LocalPickerMode.DOWNLOAD, state.mode)
     }
 
     @Test
     fun closeClearsPickerState() {
         val state = LocalFilesUiState()
-        state.open(LocalPickerMode.UPLOAD, "C:\\", emptyList())
+        state.open(LocalPickerMode.UPLOAD)
         state.beginAt(location("root"))
         state.close()
 
         assertFalse(state.visible)
         assertTrue(state.stack.isEmpty())
         assertTrue(state.entries.isEmpty())
-        assertNull(state.pendingDownload)
-        assertEquals("", state.remoteDir)
+        assertNull(state.current)
     }
 }
