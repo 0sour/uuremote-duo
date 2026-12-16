@@ -61,6 +61,7 @@ fun DuoTopScreen(
     settingsTop: DuoSettingsTop?,
     sessionStatus: String?,
     version: String,
+    updateVersion: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -128,6 +129,14 @@ fun DuoTopScreen(
                     color = LumaColors.Tertiary,
                 )
                 Spacer(Modifier.weight(1f))
+                if (!updateVersion.isNullOrBlank()) {
+                    Text(
+                        text = "发现新版本 v$updateVersion",
+                        style = LumaType.micro,
+                        color = LumaColors.Accent,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
                 Text(
                     text = version,
                     style = LumaType.micro,

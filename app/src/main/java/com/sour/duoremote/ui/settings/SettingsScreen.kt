@@ -951,11 +951,16 @@ internal fun settingsRows(
             ),
             row(
                 "检查更新",
-                "通过 GitHub Releases 检查新版本",
+                "检查国内源与 GitHub 上的最新版本",
                 updateStatus ?: "检查",
                 enabled = onCheckUpdate != null,
                 action = onCheckUpdate,
             ),
+            boolRow(
+                "打开应用时自动检查更新",
+                "启动后静默检查；发现新版本在设置与上屏提示",
+                settings.autoCheckUpdate,
+            ) { onChange(settings.copy(autoCheckUpdate = it)) },
             row(
                 "恢复默认",
                 "不清除登录态、签名材料和设备列表",

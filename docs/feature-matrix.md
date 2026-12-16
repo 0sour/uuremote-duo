@@ -32,6 +32,13 @@
 > - 信令：`streamer_data` 的 `frame_quality_capability` 按所选编码补充 H.265 行，真彩/HDR 补充 4:4:4 与 10-bit 能力行并保留 4:2:0/8-bit 回退；启用 HDR 时显示 `hdr=1`。
 > - RTC：H.265 优先 offer + H.265 RTX，同时在 offer 中保留 H.264 + RTX 作为回退；SDP 规范化 H.265 fmtp（Main/SRST）；answer 校验 H.265 参数/视频 m-line=0，H.264 回退可继续；`DefaultVideoDecoderFactory` 使用 MediaCodec 硬解。
 > - 单测覆盖 ConnectOptions/StreamerCapability/VideoCodecPreferences/H264RtxSdp/VideoAnswerSdp/SuperScreenCodec/CaptureSettingSync/串流设置同步；真实主机 H.265/HDR/真彩效果待复测（取决于电脑编码器与 Duo 硬解/屏幕能力）。
+>
+> **2026-12-16 记录（应用内更新 + 国内下载站，v0.5.0 / versionCode 5）：**
+> - 清单/客户端：`data/update/UpdateModels.kt` 严格校验 versionCode、HTTPS 下载源、size>0、64 位 SHA-256；`UpdateClient` 独立 OkHttpClient（不携带 UU Cookie/签名），依次请求 `https://duo-remote.sourden.xyz/update-beta.json` 与 GitHub raw，minSdk 过高时直接失败不切备用源。
+> - 下载/安装：`UpdateDownloader` 流式下载 + SHA-256 进度（150ms）、取消删除临时文件、HTTP 长度/文件大小/SHA-256/包名/APK 内 versionCode/签名证书（API 28+ GET_SIGNING_CERTIFICATES，26/27 GET_SIGNATURES）校验；FileProvider `${applicationId}.fileprovider`；`REQUEST_INSTALL_PACKAGES` 与未知来源授权页，返回后自动继续安装。
+> - UI：`UpdateViewModel` 状态机（Idle/Checking/Latest/Available/Downloading/Ready/NeedsPermission/Installing/Error）；`UpdateOverlay` 为 Compose 内嵌 overlay（非 Dialog），左说明右操作，双源手动选择、进度/速度/取消/重试、B 关闭；设置 → 关于新增检查更新与「打开应用时自动检查更新」开关（默认开，进程内只自动检查一次）；上屏显示发现新版本；R8 保留 `data.update` 包。
+> - 下载站：`web/index.html`、`web/icon.svg`（DuoRemote 图标）、`web/update-history.json` 已改为 DuoRemote 青色主题与 `0sour/uuremote-duo` 链接；历史版本只给更新说明与 GitHub 链接。
+> - 验证：239 JVM 单测通过、lintDebug 通过、release 0.5.0 构建成功，签名与 0.4.0 一致（SHA-256 `7045f324…`，同 release keystore）；DEX 已确认保留 `versionCode/downloads/sha256/publishedAt` 字段。服务器部署与真实更新闭环待确认后执行。
 
 ## 0. 参考项目
 
@@ -175,7 +182,7 @@
 | 恢复默认 | 官方 | ✅ | P0 | 保留登录态/签名材料/设备 |
 | 诊断统计开关 | 官方 | ✅ | P2 | 关闭后隐藏工具条 RTT/FPS、视频 OSD 统计与状态页数值；真机切换验证 |
 | 非官方声明 / GPL-3.0 | 官方 | ✅ | P0 | 关于页 |
-| 应用更新检查 | bili-duo | ⬜ | P2 | GitHub Release 检查 |
+| 应用内更新 | bili-duo / 官方 | 🟢 | P2 | 双源清单（国内源 + GitHub raw）、versionCode 比较、下载进度/取消、大小/SHA-256/包名/versionCode/签名校验、未知来源授权、系统安装器；双屏内嵌 overlay；239 单测通过，待部署后真机闭环 |
 | 多语言 | 官方 | ⬜ | P2 | 目前中文硬编码 |
 | 错误矩阵 / 空态 / 重试 | 官方 | 🟢 | P1 | DNS/超时/拒连/TLS/断网统一中文文案；登录、设备列表、串流共用；重试沿用刷新/自动重连 |
 | 安全：key/二维码/SDP/账号不落日志 | 全部 | ✅ | P0 | 构建文档约束 |

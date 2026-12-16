@@ -31,6 +31,8 @@ data class DuoSettings(
     val trueColor: Boolean = false,
     /** Request 10-bit HDR capture from the host encoder. */
     val hdr: Boolean = false,
+    /** Check the update manifest silently on app start. */
+    val autoCheckUpdate: Boolean = true,
     val videoScale: String = "fit",
     val audio: Boolean = true,
     val autoReconnect: Boolean = true,
@@ -97,6 +99,7 @@ class SettingsStore(private val context: Context) {
                 codec = prefs[KEY_CODEC] ?: "h264",
                 trueColor = prefs[KEY_TRUE_COLOR] ?: false,
                 hdr = prefs[KEY_HDR] ?: false,
+                autoCheckUpdate = prefs[KEY_AUTO_CHECK_UPDATE] ?: true,
                 videoScale = prefs[KEY_VIDEO_SCALE] ?: "fit",
                 audio = prefs[KEY_AUDIO] ?: true,
                 autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
@@ -141,6 +144,7 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_CODEC] = if (settings.codec == "h265") "h265" else "h264"
             prefs[KEY_TRUE_COLOR] = settings.trueColor
             prefs[KEY_HDR] = settings.hdr
+            prefs[KEY_AUTO_CHECK_UPDATE] = settings.autoCheckUpdate
             prefs[KEY_VIDEO_SCALE] = settings.videoScale
             prefs[KEY_AUDIO] = settings.audio
             prefs[KEY_AUTO_RECONNECT] = settings.autoReconnect
@@ -228,6 +232,7 @@ class SettingsStore(private val context: Context) {
         val KEY_CODEC = stringPreferencesKey("video_codec")
         val KEY_TRUE_COLOR = booleanPreferencesKey("true_color")
         val KEY_HDR = booleanPreferencesKey("hdr")
+        val KEY_AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
         val KEY_VIDEO_SCALE = stringPreferencesKey("video_scale")
         val KEY_AUDIO = booleanPreferencesKey("audio")
         val KEY_AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")

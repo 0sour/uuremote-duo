@@ -15,6 +15,10 @@
 -dontwarn org.webrtc.**
 
 
+# Update manifest DTOs are parsed by Gson reflection. Kotlin puts @SerializedName on
+# constructor parameters, so keep the whole package to prevent R8 stripping fields.
+-keep class com.sour.duoremote.data.update.** { *; }
+
 # File-transfer queue/history models are serialized to SharedPreferences by Gson.
 -keep class com.sour.duoremote.session.TransferHistoryItem { *; }
 -keep enum com.sour.duoremote.session.TransferDirection { *; }

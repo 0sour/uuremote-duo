@@ -32,11 +32,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -55,11 +55,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sour.duoremote.BuildConfig
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
-import com.sour.duoremote.protocol.api.UpdateChecker
-import com.sour.duoremote.protocol.api.UpdateResult
+import com.sour.duoremote.ui.update.UpdateErrorKind
+import com.sour.duoremote.ui.update.UpdateUiState
+import com.sour.duoremote.ui.update.UpdateViewModel
 import com.sour.duoremote.ui.luma.LumaColors
 import com.sour.duoremote.ui.luma.LumaFocusable
 import com.sour.duoremote.ui.luma.LumaMotion
@@ -70,10 +70,7 @@ import com.sour.duoremote.ui.settings.SettingChoice
 import com.sour.duoremote.ui.settings.SettingRow
 import com.sour.duoremote.ui.settings.SettingsCategory
 import com.sour.duoremote.ui.settings.settingsRows
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class DuoSettingsTop(
     val label: String,
@@ -100,7 +97,7 @@ private fun categoryDescription(category: SettingsCategory): String = when (cate
     SettingsCategory.SECURITY -> "剪贴板、观看、锁屏与防窥"
     SettingsCategory.NETWORK -> "诊断、重连与通道"
     SettingsCategory.APPEARANCE -> "焦点与反馈"
-    SettingsCategory.ABOUT -> "版本、许可与重置"
+    SettingsCategory.ABOUT -> "版本、更新、许可与重置"
 }
 
 /**
@@ -116,6 +113,8 @@ fun DuoSettingsPage(
     onRestoreDefaults: () -> Unit,
     onBack: () -> Unit,
     onTopChanged: (DuoSettingsTop) -> Unit = {},
+    updateViewModel: UpdateViewModel,
+    onOpenUpdate: () -> Unit = {},
     entryFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -124,32 +123,36 @@ fun DuoSettingsPage(
     var confirmReset by remember { mutableStateOf(false) }
     var lockedFeature by remember { mutableStateOf<String?>(null) }
     var pickerRow by remember { mutableStateOf<SettingRow?>(null) }
-    var updateStatus by remember { mutableStateOf<String?>(null) }
-    var updateChecking by remember { mutableStateOf(false) }
-    var updateResult by remember { mutableStateOf<UpdateResult?>(null) }
-    val scope = rememberCoroutineScope()
     val optionEntryFocus = remember { FocusRequester() }
     val categoryFocus = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
     }
     val uriHandler = LocalUriHandler.current
+    val updateState by updateViewModel.state.collectAsState()
+    val updateInfo by updateViewModel.available.collectAsState()
+    val updateStatus = when {
+        updateInfo != null -> "发现 v${updateInfo!!.versionName}"
+        updateState is UpdateUiState.Checking -> "检查中…"
+        updateState is UpdateUiState.Latest -> "已是最新"
+        updateState is UpdateUiState.Downloading -> "下载中…"
+        updateState is UpdateUiState.Ready -> "待安装"
+        updateState is UpdateUiState.NeedsPermission -> "待授权"
+        updateState is UpdateUiState.Installing -> "安装中"
+        updateState is UpdateUiState.Error &&
+            (updateState as UpdateUiState.Error).kind == UpdateErrorKind.CHECK -> "检查失败"
+        else -> null
+    }
 
     fun checkForUpdate() {
-        if (updateChecking) return
-        updateChecking = true
-        updateStatus = "检查中…"
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                UpdateChecker.check(BuildConfig.VERSION_NAME)
-            }
-            updateChecking = false
-            updateStatus = when (result) {
-                is UpdateResult.Available -> "发现 v${result.version}"
-                is UpdateResult.UpToDate -> "已是最新"
-                is UpdateResult.Failed -> "检查失败"
-            }
-            updateResult = result
+        val active = updateState is UpdateUiState.Checking ||
+            updateState is UpdateUiState.Downloading ||
+            updateState is UpdateUiState.Ready ||
+            updateState is UpdateUiState.NeedsPermission ||
+            updateState is UpdateUiState.Installing
+        if (updateInfo == null && !active) {
+            updateViewModel.check(manual = true)
         }
+        onOpenUpdate()
     }
 
     val rows = remember(category, settings, member, updateStatus) {
@@ -163,7 +166,7 @@ fun DuoSettingsPage(
         )
     }
 
-    LaunchedEffect(category, settings) {
+    LaunchedEffect(category, settings, updateStatus) {
         onTopChanged(
             DuoSettingsTop(
                 label = category.label,
@@ -175,7 +178,6 @@ fun DuoSettingsPage(
 
     BackHandler {
         when {
-            updateResult != null -> updateResult = null
             pickerRow != null -> pickerRow = null
             lockedFeature != null -> lockedFeature = null
             confirmReset -> confirmReset = false
@@ -200,7 +202,6 @@ fun DuoSettingsPage(
                 }
                 if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonB) {
                     when {
-                        updateResult != null -> updateResult = null
                         pickerRow != null -> pickerRow = null
                         lockedFeature != null -> lockedFeature = null
                         confirmReset -> confirmReset = false
@@ -532,88 +533,6 @@ fun DuoSettingsPage(
         }
     }
 
-    val update = updateResult
-    if (update != null) {
-        val okFocus = rememberOverlayInitialFocus()
-        DuoOverlay(onDismiss = { updateResult = null }) {
-            Column(
-                Modifier.onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonB) {
-                        updateResult = null
-                        true
-                    } else {
-                        false
-                    }
-                },
-            ) {
-                when (update) {
-                    is UpdateResult.Available -> {
-                        Text(
-                            "发现新版本 v${update.version}",
-                            style = LumaType.titleM,
-                            color = LumaColors.Text,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            update.notes.take(600).ifBlank { "GitHub Releases 已发布新版本。" },
-                            style = LumaType.caption,
-                            color = LumaColors.Secondary,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DuoTextButton(
-                                "稍后",
-                                onClick = { updateResult = null },
-                                focusRequester = okFocus,
-                                modifier = Modifier.weight(1f),
-                            )
-                            DuoTextButton(
-                                "打开下载页",
-                                onClick = {
-                                    updateResult = null
-                                    uriHandler.openUri(update.url)
-                                },
-                                accent = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-
-                    is UpdateResult.UpToDate -> {
-                        Text("已是最新版本", style = LumaType.titleM, color = LumaColors.Text)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "当前 v${BuildConfig.VERSION_NAME} 已是最新版本。",
-                            style = LumaType.caption,
-                            color = LumaColors.Secondary,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        DuoTextButton(
-                            "好的",
-                            onClick = { updateResult = null },
-                            accent = true,
-                            focusRequester = okFocus,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    is UpdateResult.Failed -> {
-                        Text("检查更新失败", style = LumaType.titleM, color = LumaColors.Text)
-                        Spacer(Modifier.height(6.dp))
-                        Text(update.message, style = LumaType.caption, color = LumaColors.Warning)
-                        Spacer(Modifier.height(14.dp))
-                        DuoTextButton(
-                            "好的",
-                            onClick = { updateResult = null },
-                            accent = true,
-                            focusRequester = okFocus,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

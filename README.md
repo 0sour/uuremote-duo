@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <b>Status: beta preparation</b> · v0.4.0 · Android 8.0+ · GPL-3.0
+  <b>Status: beta</b> · v0.5.0 · Android 8.0+ · GPL-3.0
 </p>
 
-> **测试版准备中。** 当前代码已在 Retroid Pocket Duo 上完成串流、双屏/单屏、屏幕切换与超级屏、串流设置和文件传输新流程的主要验收；尚未实现或未完整验收的边界功能见[功能与边界](#功能与边界)与[路线图](#路线图)。
+> **v0.5.0 测试版。** 当前代码已在 Retroid Pocket Duo 上完成串流、双屏/单屏、屏幕切换与超级屏、串流设置和文件传输新流程的主要验收，并新增应用内更新（国内源 + GitHub 双源）与国内精简下载站；尚未实现或未完整验收的边界功能见[功能与边界](#功能与边界)与[路线图](#路线图)。
 >
 > 本项目是非官方第三方客户端，与网易 / UU 远程无隶属关系。请自行确认账号与目标电脑的使用授权。源码仓库不提交 APK 二进制；测试版发布后请从 GitHub Releases 获取。
 
@@ -50,12 +50,12 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `0.4.0`（测试版准备中，versionCode 4） |
+| 版本 | `0.5.0`（测试版，versionCode 5） |
 | 主要验证设备 | Retroid Pocket Duo（双屏 1920×1080 + 1280×960，Android 掌机） |
 | 开发范围 | **当前聚焦双屏**（上屏只读 + 下屏操作）；单屏布局保留代码，暂不作为近期验收重点 |
-| 自动测试 | 186 个 JVM 单测通过（CI 执行） |
+| 自动测试 | 239 个 JVM 单测通过（CI 执行） |
 | 构建 | debug / R8 release 通过；lint 通过；本地配置 keystore 后 debug 与 release 使用同一签名 |
-| 发布 | 测试版准备中；**源码仓库不提交 APK**，发布产物走 GitHub Releases |
+| 发布 | 国内精简下载站 `duo-remote.sourden.xyz` 为主源，GitHub Releases 为备用源；**源码仓库不提交 APK** |
 | 网络验收 | 1080p60 / 720p30、H.264 RTX 卡顿修复、主机合成光标、超级屏开关与缩放、屏幕切换与本地旋转、文件传输协议/文件夹上下传已真机验证 |
 | 会员适配 | 已按 UU 4.50.1 的 `member_type` / 试用 / 到期字段展示免费、VIP、SVIP；免费档连接时收敛到 30 帧 / 高清 / 自动码率 |
 | 尚未复测 | 文件传输新流程端到端、虚拟屏创建/删除的真实主机行为；断网自动重连、剪贴板往返、手柄震动、双屏热插拔、码率逐档 |
@@ -84,7 +84,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 安全 | 防窥屏：串流设置 → 安全可切换 关闭 / 隐私保护 / 关闭显示屏（RPC 7，显示主机确认状态）；断开后锁屏：SimpleAction 19 SET_AUTO_LOCK，全局设置与串流设置共用 |
 | 主机操作 | 串流设置 → 主机：显示桌面、任务管理器、锁定电脑、重启电脑、关机（SimpleAction 2/13/10/9/12，危险操作二次确认）；定时关机为本机倒计时（30 分钟/1 小时/2 小时，需保持连接）；主机信息（Main 13 SystemMetrics 的 Windows 版本码/触屏/声音支持） |
 | 多屏/多轨 | Main 7 多屏切换与虚拟屏 RPC 12/13；多个 `video_track_index` 时按当前屏发送 `SendVideoTrackRequest`（RPC 15） |
-| 更新检查 | 全局设置 → 关于 → 检查更新：访问 GitHub Releases API 比较版本号；发现新版本可打开下载页，不会自动安装 |
+| 应用内更新 | 全局设置 → 关于 → 检查更新 + 自动检查开关；主源 `https://duo-remote.sourden.xyz/update-beta.json`，备用 GitHub raw；只比较 versionCode；清单校验 HTTPS/versionCode/下载源/size/SHA-256；双源按钮手动选择（国内源失败不静默切 GitHub）；下载进度/速度/取消/重试；安装前校验 HTTP 长度、文件大小、SHA-256、包名、APK 内 versionCode 与当前签名证书；未知来源授权后拉起系统安装器；双屏内嵌 overlay（非 Dialog） |
 | 画面缩放 | `fit` / `fill` / `original`；触屏坐标映射同步；本地即时生效，不重连 |
 | 诊断 | 可选 FPS / 码率 / RTT / 丢包 / 首帧 / 丢帧统计；详情页只读；复制诊断信息 |
 | 品牌 | A1 双屏手柄 adaptive icon；应用内品牌位使用 512 图标；扁平双色双屏语言 |
@@ -105,6 +105,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 双屏热插拔 | Presentation 随 display 增减重建，未做完整拔插压力测试 |
 | 码率逐档 | 自动 / 20 / 50 / 100 / 200 / 500 Mbps 选项存在，未逐档长期观察 |
 | H.265 / HDR / 真彩 | 全局设置「画面」与串流设置「画面」可选 H.264/H.265、真彩 4:4:4、HDR（重连后生效）；ConnectOptions/CaptureSetting/能力协商/H.265+RTX offer/answer 校验已实现并单测；H.265 保留 H.264 回退；需电脑与设备硬解/显示支持，真实主机效果待复测 |
+| 应用内更新 / 下载站 | 清单解析、双源请求、下载校验与内嵌 overlay 已实现并单测（239 单测通过）；下载站静态页 `web/` 已生成；服务器站点/证书/容器与 GitHub Release 尚未部署，真实更新闭环待部署后真机复测 |
 | 会员字段 | 解析按 UU 4.50.1 字段实现；旧版响应缺少 `member_type` 时视为未知并保留 VIP 画质 |
 
 ### 首个发布版范围之外 / 后续版本规划
@@ -117,7 +118,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 终端 / 端口映射 | 需被控端终端通道/端口映射 RPC 与独立页面 |
 | 多语言 | 当前中文界面 |
 | 指纹确认 | 未在参考主机协议中找到实现，安全设置中的占位入口已移除；不伪装成可用 |
-| 应用内自动下载更新 | 当前仅检查 GitHub Releases 并打开下载页；不实现静默安装 |
+| 静默安装 / 自动下载安装 | 更新必须由用户选择下载源并经系统安装器确认；不实现静默安装或后台自动安装 |
 | 远程开机（WOL） | **暂不做**：没有可唤醒的测试硬件/被控端条件，无法验收 |
 | 麦克风 / 语音 | 当前不采集 |
 | 触屏虚拟按键 / 宏 / 轮盘 | 不做；实体手柄直通为主 |
@@ -195,7 +196,7 @@ uuremote-duo/
 │   └── src/main/
 │       ├── java/com/sour/duoremote/
 │       │   ├── MainActivity.kt        # 路由、双屏宿主、集中按键分发
-│       │   ├── data/                 # SettingsStore 等本地状态
+│       │   ├── data/                 # SettingsStore、update 清单/下载/校验等本地状态
 │       │   ├── protocol/             # UU API / 信令 / WebRTC / QR / proto 编解码
 │       │   ├── session/              # SessionController、文件传输引擎与队列
 │       │   └── ui/
@@ -203,6 +204,7 @@ uuremote-duo/
 │       │       ├── files/            # 文件传输新流程、浏览器、上屏概览
 │       │       ├── settings/         # 全局设置（含超级屏分页）
 │       │       ├── shell/            # 主页/设备/账号壳层页
+│       │       ├── update/           # UpdateViewModel + 内嵌更新 overlay
 │       │       └── luma/             # Luma 主题、焦点环、动效
 │       └── res/                      # adaptive icon、主题、字符串、file_paths
 ├── 原型/                             # 串流页 v2、文件传输 v2 HTML 设计稿
@@ -282,6 +284,8 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 - 页面设计稿：[docs/ui/](docs/ui/)；串流页 v2：[原型/串流页/串流页-v2.html](原型/串流页/串流页-v2.html)；文件传输 v2：[原型/文件传输/文件传输-v2.html](原型/文件传输/文件传输-v2.html)
 - 触摸板/屏幕键盘调研：[docs/research-touchpad-keyboard.md](docs/research-touchpad-keyboard.md)
 - 官方协议地图与排查手册：[docs/protocol-map.md](docs/protocol-map.md)
+- 应用内更新与发布流程：[docs/RELEASING.md](docs/RELEASING.md)
+- 国内精简下载站静态页：[web/](web/)（`index.html` / `icon.svg` / `update-history.json`）
 - 第三方 UU 客户端/远控做法与踩坑：[docs/remote-desktop-practices.md](docs/remote-desktop-practices.md)
 - 壳层前端参考 LumaDuo（GPL-3.0）：沿用其侧栏/顶栏/模式栏结构、焦点环与 `LumaTheme` 令牌，按 UUYC 的青色品牌色重绘；版权与来源见 [NOTICE](NOTICE)。
 - 最终图标：A1「双屏手柄」，与 Bili-Duo 同一套扁平双屏语言；黑底、白描上屏、青描下屏。
@@ -290,8 +294,8 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 
 | 阶段 | 内容 |
 | --- | --- |
-| 当前（v0.4.0 测试版） | 串流 v2 界面、串流内设置重做、超级屏、屏幕切换与本地旋转、虚拟屏创建/删除、文件传输新流程、H.264/H.265 RTX、H.265/HDR/真彩、死代码清理、防窥屏与断开后锁屏、主机操作与定时关机、剪贴板图片/文件、下载暂停/继续、更新检查 |
-| 下一步 | 真机复测虚拟屏/文件传输新流程/防窥屏/断开后锁屏/主机操作/H.265/HDR/真彩/剪贴板图片与文件/下载暂停恢复；多视频轨道；取消后的断点续传 |
+| 当前（v0.5.0 测试版） | 串流 v2 界面、串流内设置重做、超级屏、屏幕切换与本地旋转、虚拟屏创建/删除、文件传输新流程、H.264/H.265 RTX、H.265/HDR/真彩、死代码清理、防窥屏与断开后锁屏、主机操作与定时关机、剪贴板图片/文件、下载暂停/继续、应用内更新（国内源 + GitHub 双源 + 校验）与下载站 |
+| 下一步 | 部署下载站/证书/容器与 GitHub Release，真机复测更新闭环；真机复测 H.265/HDR/真彩/安全项/剪贴板/下载暂停；取消后的断点续传 |
 | 后续 | 终端/端口映射、多语言、AV1、4K/144Hz 完整验证 |
 | 明确暂缓 | 远程开机（WOL）；单屏模式完善与验收；触屏虚拟按键/宏/轮盘 |
 

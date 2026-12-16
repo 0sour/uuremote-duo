@@ -28,6 +28,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -183,6 +185,9 @@ import com.sour.duoremote.ui.streaming.StreamingUiState
 import com.sour.duoremote.ui.streaming.StreamingVideoTop
 import com.sour.duoremote.ui.streaming.ToolTab
 import com.sour.duoremote.ui.streaming.releaseKeyboardModifiers
+import com.sour.duoremote.ui.update.UpdateOverlay
+import com.sour.duoremote.ui.update.UpdateUiState
+import com.sour.duoremote.ui.update.UpdateViewModel
 import com.sour.duoremote.ui.theme.DuoRemoteTheme
 import com.sour.duoremote.ui.theme.LocalDuoColors
 import kotlinx.coroutines.Dispatchers
@@ -203,6 +208,9 @@ class MainActivity : ComponentActivity() {
     private val homeUi = HomeUiState()
     private val settingsUi = SettingsUiState()
     private val filesUi = FilesUiState()
+    private val updateViewModel: UpdateViewModel by viewModels()
+    private var updateOverlayOpen by mutableStateOf(false)
+    private var autoUpdateChecked = false
 
     private val systemImeActive: Boolean
         get() = streamingUi.tab == ToolTab.INPUT && streamingUi.kbMode == KbMode.SYSTEM
@@ -361,6 +369,10 @@ class MainActivity : ComponentActivity() {
                     trueColor = saved.trueColor,
                     hdr = saved.hdr,
                 )
+                if (!autoUpdateChecked) {
+                    autoUpdateChecked = true
+                    updateViewModel.autoCheckIfEnabled(saved.autoCheckUpdate)
+                }
             }
         }
 
@@ -384,6 +396,13 @@ class MainActivity : ComponentActivity() {
             ) {
                 val stage = currentStage()
                 val layout = host.layout
+                val updateInfo by updateViewModel.available.collectAsState()
+                LaunchedEffect(updateInfo?.versionName) {
+                    val version = updateInfo?.versionName ?: return@LaunchedEffect
+                    if (!updateOverlayOpen) {
+                        shellNotice = "发现新版本 v$version · 设置 → 关于可更新"
+                    }
+                }
 
                 val videoActive = sessionController?.videoTrack != null
                 DisposableEffect(videoActive) {
@@ -587,6 +606,12 @@ class MainActivity : ComponentActivity() {
                     if (showHelp && layout == HostLayout.SINGLE_TOP) {
                         GamepadHelpOverlay(onClose = { showHelp = false })
                     }
+                    if (layout == HostLayout.SINGLE_TOP && updateOverlayOpen) {
+                        UpdateOverlay(
+                            viewModel = updateViewModel,
+                            onClose = ::closeUpdateOverlay,
+                        )
+                    }
                     if (menuPreview) {
                         // Debug-only visual harness for the in-stream local menu.
                         LocalMenuDrawer(
@@ -606,6 +631,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ActivityContent(stage: Stage, layout: HostLayout) {
+        val updateInfo by updateViewModel.available.collectAsState()
         if (pipMode) {
             val video = sessionController?.videoTrack
             val client = sessionController
@@ -670,6 +696,7 @@ class MainActivity : ComponentActivity() {
                         settingsTop = settingsTop,
                         sessionStatus = homeStatus(),
                         version = "v${BuildConfig.VERSION_NAME}",
+                        updateVersion = updateInfo?.versionName,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -691,6 +718,7 @@ class MainActivity : ComponentActivity() {
                             settingsTop = settingsTop,
                             sessionStatus = homeStatus(),
                             version = "v${BuildConfig.VERSION_NAME}",
+                            updateVersion = updateInfo?.versionName,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -712,6 +740,7 @@ class MainActivity : ComponentActivity() {
                         settingsTop = settingsTop,
                         sessionStatus = homeStatus(),
                         version = "v${BuildConfig.VERSION_NAME}",
+                        updateVersion = updateInfo?.versionName,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -799,6 +828,7 @@ class MainActivity : ComponentActivity() {
                             settingsTop = settingsTop,
                             sessionStatus = homeStatus(),
                             version = "v${BuildConfig.VERSION_NAME}",
+                            updateVersion = updateInfo?.versionName,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -2061,6 +2091,8 @@ class MainActivity : ComponentActivity() {
             onRestoreDefaults = { updateSettings(DuoSettings()) },
             onBack = ::closeSettings,
             onTopChanged = { settingsTop = it },
+            updateViewModel = updateViewModel,
+            onOpenUpdate = ::openUpdateOverlay,
             entryFocus = entryFocus,
             modifier = Modifier.fillMaxSize(),
         )
@@ -3079,6 +3111,9 @@ class MainActivity : ComponentActivity() {
             gamepadEmulation = "off",
         )
         duoSettings = resolved
+        if (resolved.autoCheckUpdate && !previous.autoCheckUpdate) {
+            updateViewModel.autoCheckIfEnabled(true)
+        }
         if (devices.isNotEmpty()) {
             devices = sortDevices(
                 devices,
@@ -3317,7 +3352,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openUpdateOverlay() {
+        updateOverlayOpen = true
+    }
+
+    private fun closeUpdateOverlay() {
+        if (updateViewModel.state.value is UpdateUiState.Downloading) {
+            updateViewModel.cancelDownload()
+        }
+        updateOverlayOpen = false
+    }
+
     private fun handleSystemBack() {
+        if (updateOverlayOpen) {
+            closeUpdateOverlay()
+            return
+        }
         if (showHelp) {
             showHelp = false
             return
@@ -3451,6 +3501,12 @@ class MainActivity : ComponentActivity() {
                         PresentationContent(currentStage(), host.layout)
                         if (showHelp && host.layout != HostLayout.SINGLE_TOP) {
                             GamepadHelpOverlay(onClose = { showHelp = false })
+                        }
+                        if (host.layout != HostLayout.SINGLE_TOP && updateOverlayOpen) {
+                            UpdateOverlay(
+                                viewModel = updateViewModel,
+                                onClose = ::closeUpdateOverlay,
+                            )
                         }
                     }
                 }
@@ -3679,7 +3735,10 @@ class MainActivity : ComponentActivity() {
                 event.keyCode == KeyEvent.KEYCODE_ENTER ||
                 event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER
         }
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+        if (!updateOverlayOpen &&
+            event.action == KeyEvent.ACTION_UP &&
+            event.keyCode == KeyEvent.KEYCODE_BUTTON_START
+        ) {
             val passthroughOwnsStart = route == AppRoute.Home &&
                 sessionController?.videoTrack != null &&
                 (effectiveGamepadPassthrough || gamepadEmulationActive) &&
@@ -4658,6 +4717,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (updateOverlayOpen) {
+            updateViewModel.resumeAfterPermission()
+        }
         if (localFilesUi.visible && localFilesUi.permissionPrompt) {
             if (LocalFileAccess.hasAllFilesAccess(this)) {
                 showLocalVolumes()
