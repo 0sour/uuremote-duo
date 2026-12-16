@@ -105,7 +105,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 双屏热插拔 | Presentation 随 display 增减重建，未做完整拔插压力测试 |
 | 码率逐档 | 自动 / 20 / 50 / 100 / 200 / 500 Mbps 选项存在，未逐档长期观察 |
 | H.265 / HDR / 真彩 | 全局设置「画面」与串流设置「画面」可选 H.264/H.265、真彩 4:4:4、HDR（重连后生效）；ConnectOptions/CaptureSetting/能力协商/H.265+RTX offer/answer 校验已实现并单测；H.265 保留 H.264 回退；需电脑与设备硬解/显示支持，真实主机效果待复测 |
-| 应用内更新 / 下载站 | 清单解析、双源请求、下载校验与内嵌 overlay 已实现并单测（239 单测通过）；下载站静态页 `web/` 已生成；服务器站点/证书/容器与 GitHub Release 尚未部署，真实更新闭环待部署后真机复测 |
+| 应用内更新 / 下载站 | 清单解析、双源请求、下载校验与内嵌 overlay 已实现并单测（239 单测通过）；下载站 `https://duo-remote.sourden.xyz`（含首次使用教程与 `web/` 静态页）已上线；`/test/` staging 在模拟器完成 0.4→0.5 下载/校验/授权/系统安装器闭环；GitHub Release 与正式根清单尚未发布 |
 | 会员字段 | 解析按 UU 4.50.1 字段实现；旧版响应缺少 `member_type` 时视为未知并保留 VIP 画质 |
 
 ### 首个发布版范围之外 / 后续版本规划

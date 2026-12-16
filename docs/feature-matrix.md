@@ -39,6 +39,7 @@
 > - UI：`UpdateViewModel` 状态机（Idle/Checking/Latest/Available/Downloading/Ready/NeedsPermission/Installing/Error）；`UpdateOverlay` 为 Compose 内嵌 overlay（非 Dialog），左说明右操作，双源手动选择、进度/速度/取消/重试、B 关闭；设置 → 关于新增检查更新与「打开应用时自动检查更新」开关（默认开，进程内只自动检查一次）；上屏显示发现新版本；R8 保留 `data.update` 包。
 > - 下载站：`web/index.html`、`web/icon.svg`（DuoRemote 图标）、`web/update-history.json` 已改为 DuoRemote 青色主题与 `0sour/uuremote-duo` 链接；历史版本只给更新说明与 GitHub 链接。
 > - 验证：239 JVM 单测通过、lintDebug 通过、release 0.5.0 构建成功，签名与 0.4.0 一致（SHA-256 `7045f324…`，同 release keystore）；DEX 已确认保留 `versionCode/downloads/sha256/publishedAt` 字段。服务器部署与真实更新闭环待确认后执行。
+> - staging 更新闭环（2026-12-16）：下载站 `https://duo-remote.sourden.xyz`（站点 30，证书 20）已上线；`/test/` 清单 + 0.5.0 APK 实测旧 `versionCode 4` debug-staging（同 release 签名）→ 自动发现 v0.5.0 → 国内源下载（~8.8 MB/s）→ 大小/SHA-256/包名/versionCode/签名校验 → 未知来源授权 → 系统安装器确认 → 安装成功（versionCode 5）。期间修复两个真机问题：nginx 的 APK MIME/no-cache 规则改为匹配子路径；新增独立 `UpdateFileProvider` 子类（避免与 `.files` 共用 FileProvider 类冲突）并在安装 Intent 附加 ClipData + 显式 URI 授权。最终 release 已在 Duo 安装，GitHub Release 尚未创建。
 >
 > **2026-12-16 记录（自制键盘 v3 + 系统输入法展开态）：**
 > - 自制键盘 v3：5 行无方向键布局，新增 Esc/Tab/Caps/Del/Win、Fn 层（数字→F1–F12、Esc→`` ` ``）、长按退格/Del 连发、中/英 Ctrl+Space；右下角 2.5 格×2 行虚拟小红点（按下偏移→鼠标速度、松手回弹、轻点左键、左右键按钮、双指滚动；`Vibrator` 12ms 短震 + 可选按键音；真实按下动画 4dp 下沉/94% 缩放/150ms 回弹）。

@@ -254,6 +254,10 @@ class MainActivity : ComponentActivity() {
         BuildConfig.DEBUG && shellPreview &&
             intent.getStringExtra("shell_preview_screen") == "stream"
     }
+    /** Debug-only harness: logged-in shell on Settings → About with the update overlay. */
+    private val updateTestPreview by lazy {
+        BuildConfig.DEBUG && intent.getBooleanExtra("update_test", false)
+    }
     private var api by mutableStateOf<UuApiClient?>(null)
     private var loginController by mutableStateOf<LoginController?>(null)
     private var sessionController by mutableStateOf<SessionController?>(null)
@@ -323,7 +327,7 @@ class MainActivity : ComponentActivity() {
         hasKey = secure.hasSigningKey()
         // Plain presence flag; opening EncryptedSharedPreferences here delayed the first frame.
         hasToken = secure.hasToken()
-        if (shellPreview) {
+        if (shellPreview || updateTestPreview) {
             // Debug-only visual harness: no account, key, or network request is involved.
             hasKey = true
             hasToken = true
@@ -338,6 +342,10 @@ class MainActivity : ComponentActivity() {
             )
             devices = DemoDevices
             selectedId.value = DemoDevices.first().id
+            if (updateTestPreview) {
+                route = AppRoute.Settings
+                settingsUi.open(SettingsCategory.ABOUT)
+            }
         }
 
         lifecycleScope.launch {
@@ -397,6 +405,11 @@ class MainActivity : ComponentActivity() {
                 val stage = currentStage()
                 val layout = host.layout
                 val updateInfo by updateViewModel.available.collectAsState()
+                LaunchedEffect(updateTestPreview, updateInfo?.versionCode) {
+                    if (updateTestPreview && updateInfo != null) {
+                        updateOverlayOpen = true
+                    }
+                }
                 LaunchedEffect(updateInfo?.versionName) {
                     val version = updateInfo?.versionName ?: return@LaunchedEffect
                     if (!updateOverlayOpen) {

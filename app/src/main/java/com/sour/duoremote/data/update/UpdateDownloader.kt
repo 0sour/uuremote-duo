@@ -1,5 +1,6 @@
 package com.sour.duoremote.data.update
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -219,9 +220,15 @@ class UpdateDownloader(private val context: Context) {
             "${context.packageName}.fileprovider",
             apkFile,
         )
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        // Some Android 14 package-installer trampolines only inherit the URI grant when the
+        // intent also carries ClipData; grant explicitly to the known installer packages too.
+        runCatching { context.grantUriPermission("com.android.packageinstaller", uri, flags) }
+        runCatching { context.grantUriPermission("com.google.android.packageinstaller", uri, flags) }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = ClipData.newUri(context.contentResolver, "duoremote-update", uri)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or flags)
         }
         context.startActivity(intent)
     }
