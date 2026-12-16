@@ -562,7 +562,7 @@ class MainActivity : ComponentActivity() {
                             !deviceManageOpen &&
                             !deviceManage.busy
                         ) {
-                            loadDevices()
+                            refreshDevices()
                         }
                         kotlinx.coroutines.delay(15_000)
                     }
@@ -2858,6 +2858,7 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun loadDevices() {
         val client = api ?: return
+        if (devicesLoading) return
         devicesLoading = true
         deviceError = null
         try {
@@ -2867,6 +2868,8 @@ class MainActivity : ComponentActivity() {
                 DeviceSort.fromStorage(duoSettings.deviceSort),
                 duoSettings.recentDeviceIds,
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (isAuthExpired(e)) {
                 sessionExpired = true

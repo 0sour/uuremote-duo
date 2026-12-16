@@ -41,7 +41,7 @@ android {
         applicationId = "com.sour.duoremote"
         minSdk = 26
         targetSdk = 34
-        versionCode = duoVersionCode ?: 6
+        versionCode = duoVersionCode ?: 7
         versionName = duoVersionName ?: "0.5.0"
 
         buildConfigField(
