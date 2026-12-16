@@ -280,6 +280,7 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 ## 设计资料
 
 - 设计规范：[docs/ui/spec.md](docs/ui/spec.md)、[docs/ui/tokens.md](docs/ui/tokens.md)、[docs/ui/focus.md](docs/ui/focus.md)
+- 在线复测清单：[https://duo-remote.sourden.xyz/checklist.html](https://duo-remote.sourden.xyz/checklist.html)（本地源：[docs/ui-acceptance.html](docs/ui-acceptance.html)；勾选/备注/问题自动保存在本机浏览器）
 - 图标定稿：[docs/ui/icon.md](docs/ui/icon.md)
 - 页面设计稿：[docs/ui/](docs/ui/)；串流页 v2：[原型/串流页/串流页-v2.html](原型/串流页/串流页-v2.html)；文件传输 v2：[原型/文件传输/文件传输-v2.html](原型/文件传输/文件传输-v2.html)
 - 触摸板/屏幕键盘调研：[docs/research-touchpad-keyboard.md](docs/research-touchpad-keyboard.md)
