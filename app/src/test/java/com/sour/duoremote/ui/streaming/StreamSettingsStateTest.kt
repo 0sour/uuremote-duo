@@ -30,6 +30,20 @@ class StreamSettingsStateTest {
     }
 
     @Test
+    fun syncHostInfoShowsGeneralMetrics() {
+        val state = StreamSettingsState("test")
+        state.syncHostInfo(
+            com.sour.duoremote.protocol.proto.HostGeneralMetrics(
+                supportTouch = true,
+                systemSoundSupport = 0,
+                winOsVersion = 11,
+            ),
+        )
+        val row = state.categories.first { it.id == "host" }.rows.first { it.title == "主机信息" }
+        assertEquals("Windows 版本码 11 · 触屏", row.value)
+    }
+
+    @Test
     fun syncPrivacyMirrorsHostConfirmedMode() {
         val state = StreamSettingsState("test")
         state.syncPrivacy(mode = 2, known = true, pending = false, notice = "已开启隐私保护")

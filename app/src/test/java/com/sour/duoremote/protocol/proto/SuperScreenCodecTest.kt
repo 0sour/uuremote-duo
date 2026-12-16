@@ -134,6 +134,26 @@ class SuperScreenCodecTest {
     }
 
     @Test
+    fun encodesVideoTrackRequestAndParsesResponse() {
+        val bytes = SuperScreenCodec.encodeSendVideoTrack(
+            seq = 5,
+            timestamp = 100,
+            requestId = 21,
+            trackIndices = listOf(2),
+        )
+        val rpc = ProtoLite.findMessage(bytes, 21)!!
+        assertEquals(listOf(1, 15), ProtoLite.fields(rpc)!!.map { it.number })
+        val header = ProtoLite.findMessage(rpc, 1)!!
+        assertEquals(21L, integerField(header, 1))
+        val body = ProtoLite.fields(ProtoLite.findMessage(rpc, 15)!!)!!
+        assertEquals(listOf(1 to 2L), body.filter { it.number == 1 }.map { it.number to it.value })
+
+        val response = responseMain(requestId = 21, bodyField = 11, errorCode = 0)
+        assertEquals(VideoTrackRpcResponse(21, 0), SuperScreenCodec.parseVideoTrackResponse(response))
+        assertNull(SuperScreenCodec.parseVideoTrackResponse(responseMain(1, 22, 0)))
+    }
+
+    @Test
     fun encodeCreateVirtualDisplayWritesResolutionAndCount() {
         val bytes = SuperScreenCodec.encodeCreateVirtualDisplay(
             seq = 3,

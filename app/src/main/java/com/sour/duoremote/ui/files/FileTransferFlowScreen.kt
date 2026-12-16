@@ -200,6 +200,8 @@ fun FileTransferFlowScreen(
     onStartRemoteDownload: () -> Unit,
     onStartLocalUpload: () -> Unit,
     onCancelTask: (TransferTask) -> Unit,
+    onPauseTask: (TransferTask) -> Unit = {},
+    onResumeTask: (TransferTask) -> Unit = {},
     onRetryHistory: (TransferHistoryItem) -> Unit,
     onDeleteHistory: (TransferHistoryItem) -> Unit,
     onClearHistory: () -> Unit,
@@ -321,6 +323,8 @@ fun FileTransferFlowScreen(
                     history = history,
                     onBack = onBack,
                     onCancelTask = onCancelTask,
+                    onPauseTask = onPauseTask,
+                    onResumeTask = onResumeTask,
                     onRetryHistory = onRetryHistory,
                     onDeleteHistory = onDeleteHistory,
                     onOpenHistory = onOpenHistory,
@@ -1175,12 +1179,16 @@ internal fun FlowQueuePage(
     history: List<TransferHistoryItem>,
     onBack: () -> Unit,
     onCancelTask: (TransferTask) -> Unit,
+    onPauseTask: (TransferTask) -> Unit = {},
+    onResumeTask: (TransferTask) -> Unit = {},
     onRetryHistory: (TransferHistoryItem) -> Unit,
     onDeleteHistory: (TransferHistoryItem) -> Unit,
     onOpenHistory: (TransferHistoryItem) -> Unit,
     onRequestClearHistory: () -> Unit,
 ) {
-    val active = tasks.firstOrNull { it.status == QueueTaskStatus.ACTIVE }
+    val active = tasks.firstOrNull {
+        it.status == QueueTaskStatus.ACTIVE || it.status == QueueTaskStatus.PAUSED
+    }
     val tabsFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(40)
@@ -1294,7 +1302,12 @@ internal fun FlowQueuePage(
                     label = "queue-tab",
                 ) { tab ->
                     if (tab == FilesQueueTab.QUEUE) {
-                        QueueTaskList(tasks = tasks, onCancelTask = onCancelTask)
+                        QueueTaskList(
+                            tasks = tasks,
+                            onCancelTask = onCancelTask,
+                            onPauseTask = onPauseTask,
+                            onResumeTask = onResumeTask,
+                        )
                     } else {
                         val filtered = when (filesUi.historyFilter) {
                             FilesHistoryFilter.ALL -> history
@@ -1432,6 +1445,8 @@ internal fun FlowSmallButton(
 private fun QueueTaskList(
     tasks: List<TransferTask>,
     onCancelTask: (TransferTask) -> Unit,
+    onPauseTask: (TransferTask) -> Unit = {},
+    onResumeTask: (TransferTask) -> Unit = {},
 ) {
     if (tasks.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1449,16 +1464,28 @@ private fun QueueTaskList(
         contentPadding = PaddingValues(end = 2.dp),
     ) {
         items(tasks, key = { it.id }) { task ->
-            QueueTaskCard(task = task, onCancel = { onCancelTask(task) })
+            QueueTaskCard(
+                task = task,
+                onCancel = { onCancelTask(task) },
+                onPause = { onPauseTask(task) },
+                onResume = { onResumeTask(task) },
+            )
         }
     }
 }
 
 @Composable
-private fun QueueTaskCard(task: TransferTask, onCancel: () -> Unit) {
+private fun QueueTaskCard(
+    task: TransferTask,
+    onCancel: () -> Unit,
+    onPause: () -> Unit = {},
+    onResume: () -> Unit = {},
+) {
     val active = task.status == QueueTaskStatus.ACTIVE
-    val border = if (active) FlowAccentLine else LumaColors.Outline
-    val bg = if (active) {
+    val paused = task.status == QueueTaskStatus.PAUSED
+    val running = active || paused
+    val border = if (running) FlowAccentLine else LumaColors.Outline
+    val bg = if (running) {
         Brush.linearGradient(
             listOf(Color(0xFF18212B), LumaColors.Surface1),
             start = Offset(0f, 0f),
@@ -1491,7 +1518,7 @@ private fun QueueTaskCard(task: TransferTask, onCancel: () -> Unit) {
                 Icon(
                     if (task.direction == TransferDirection.UPLOAD) Icons.Outlined.Upload else Icons.Outlined.Download,
                     contentDescription = null,
-                    tint = if (active) LumaColors.Accent else LumaColors.Secondary,
+                    tint = if (running) LumaColors.Accent else LumaColors.Secondary,
                     modifier = Modifier.size(12.dp),
                 )
             }
@@ -1525,7 +1552,9 @@ private fun QueueTaskCard(task: TransferTask, onCancel: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(6.dp))
-            if (active) {
+            if (paused) {
+                Text("已暂停", fontSize = 8.sp, color = LumaColors.Warning)
+            } else if (active) {
                 val percent = (task.progress * 100f).toInt().coerceIn(0, 100)
                 Text(
                     "$percent%",
@@ -1538,7 +1567,7 @@ private fun QueueTaskCard(task: TransferTask, onCancel: () -> Unit) {
                 Text("等待中", fontSize = 8.sp, color = LumaColors.Tertiary)
             }
         }
-        if (active) {
+        if (running) {
             val progress by animateFloatAsState(
                 targetValue = task.progress.coerceIn(0f, 1f),
                 animationSpec = tween(300),
@@ -1559,14 +1588,34 @@ private fun QueueTaskCard(task: TransferTask, onCancel: () -> Unit) {
                     task.message ?: "准备中"
                 }
                 Text(
-                    statusText,
+                    if (paused) "已暂停 · $statusText" else statusText,
                     fontSize = 7.5.sp,
-                    color = LumaColors.Tertiary,
+                    color = if (paused) LumaColors.Warning else LumaColors.Tertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(6.dp))
+                if (paused) {
+                    FlowButton(
+                        label = "继续",
+                        onClick = onResume,
+                        primary = true,
+                        height = 19.dp,
+                        fontSize = 7.5f,
+                        cornerRadius = 4.dp,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                } else if (active) {
+                    FlowButton(
+                        label = "暂停",
+                        onClick = onPause,
+                        height = 19.dp,
+                        fontSize = 7.5f,
+                        cornerRadius = 4.dp,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 FlowButton(
                     label = "取消",
                     onClick = onCancel,
@@ -1588,6 +1637,14 @@ private fun QueueTaskCard(task: TransferTask, onCancel: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(6.dp))
+                FlowButton(
+                    label = "暂停",
+                    onClick = onPause,
+                    height = 19.dp,
+                    fontSize = 7.5f,
+                    cornerRadius = 4.dp,
+                )
+                Spacer(Modifier.width(4.dp))
                 FlowButton(
                     label = "取消",
                     onClick = onCancel,

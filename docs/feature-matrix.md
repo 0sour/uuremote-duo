@@ -21,7 +21,10 @@
 > - 更新检查：全局设置 → 关于 → 检查更新（GitHub Releases API 比较版本，打开下载页）。
 > - 剪贴板图片：RPC 9 `FormatList`/`FormatDataAsk`/`DataBlock` 与响应字段 5、DIB↔ARGB、Android
 >   FileProvider 剪贴板图片读写；单测覆盖编解码与 DIB 转换，真实主机双向同步待复测。
-> - 新协议尚未在真实主机触发防窥屏/断开锁屏/重启/关机/剪贴板图片效果，待用户复测。
+> - 剪贴板文件/拖放：RPC 9 字段 4/5/6/7/8（FileDescList/FileContents/Cancel/DescSegment/AutoSaveComplete）；PC→Duo 剪贴板文件 150KB SHA-256 一致、文件夹递归保存成功；Android 剪贴板文件 URI→PC 发送端已接入。
+> - 下载暂停/继续：下载暂停挂起 BlockConfirm，上传暂停停在已确认块，队列 UI 增加暂停/继续；取消后的跨任务断点续传未支持。
+> - 多轨/主机指标：SendVideoTrackRequest（RPC 15）按当前屏 video_track_index 发送；Main 13 SystemMetrics 通用指标解析并在主机信息行显示。
+> - 新协议尚未在真实主机触发防窥屏/断开锁屏/重启/关机/剪贴板图片/文件发送/下载暂停长时间效果，待用户复测。
 
 ## 0. 参考项目
 

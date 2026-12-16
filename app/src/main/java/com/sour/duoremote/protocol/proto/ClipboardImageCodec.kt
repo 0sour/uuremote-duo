@@ -8,10 +8,25 @@ package com.sour.duoremote.protocol.proto
  * Windows image formats are DIB (CF_DIB=8 / CF_DIBV5=17); conversions here are pure Kotlin
  * so the codec can be covered by JVM unit tests.
  */
+data class ClipboardFileEntry(
+    val name: String,
+    val attributes: Int,
+    val lastWriteTime: Long,
+    val size: Long,
+)
+
 sealed interface ClipboardIncoming {
     val id: Long
 
-    data class FormatList(override val id: Long, val formatIds: List<Int>) : ClipboardIncoming
+    data class FormatList(
+        override val id: Long,
+        val formatIds: List<Int>,
+        val formatNames: List<String> = emptyList(),
+        val hasAction: Int = 0,
+        val autoSave: Boolean = false,
+        val autoSaveDest: String = "",
+    ) : ClipboardIncoming
+
     data class FormatAsk(override val id: Long, val formatId: Int, val blockKey: String) : ClipboardIncoming
     data class DataBlock(
         override val id: Long,
@@ -33,6 +48,57 @@ sealed interface ClipboardIncoming {
         val blockId: Int,
         val err: Int,
     ) : ClipboardIncoming
+
+    data class FileDescListAsk(override val id: Long, val taskId: Int) : ClipboardIncoming
+    data class FileDescListConfirm(
+        override val id: Long,
+        val taskId: Int,
+        val segmentCount: Int,
+        val err: Int,
+    ) : ClipboardIncoming
+
+    data class DescSegment(
+        override val id: Long,
+        val taskId: Int,
+        val segmentId: Int,
+        val entries: List<ClipboardFileEntry>,
+    ) : ClipboardIncoming
+
+    data class DescSegmentConfirm(
+        override val id: Long,
+        val taskId: Int,
+        val segmentId: Int,
+        val err: Int,
+    ) : ClipboardIncoming
+
+    data class FileContentsAsk(
+        override val id: Long,
+        val taskId: Int,
+        val listIndex: Int,
+        val flags: Int,
+        val posOffset: Long,
+        val requestedLen: Int,
+    ) : ClipboardIncoming
+
+    data class FileContentsConfirm(
+        override val id: Long,
+        val taskId: Int,
+        val data: ByteArray,
+        val err: Int,
+        val posOffset: Long,
+        val listIndex: Int,
+    ) : ClipboardIncoming
+
+    data class CancelAsk(override val id: Long, val taskId: Int) : ClipboardIncoming
+    data class CancelConfirm(override val id: Long, val taskId: Int, val err: Int) : ClipboardIncoming
+    data class AutoSaveComplete(
+        override val id: Long,
+        val totalCount: Int,
+        val successCount: Int,
+        val firstName: String,
+    ) : ClipboardIncoming
+
+    data class AutoSaveConfirm(override val id: Long, val err: Int) : ClipboardIncoming
 }
 
 object ClipboardImageCodec {
@@ -40,6 +106,8 @@ object ClipboardImageCodec {
     const val FORMAT_DIB = 8
     const val FORMAT_DIBV5 = 17
     const val FORMAT_UNICODE_TEXT = 13
+    const val FORMAT_FILE_GROUP_DESCRIPTOR = 0xc001
+    const val FORMAT_FILE_CONTENTS = 0xc002
     const val CB_SUCCEEDED = 1
     const val CB_FAILED = 2
     const val BLOCK_BYTES = 65_536
@@ -51,14 +119,28 @@ object ClipboardImageCodec {
     private const val MAIN_RPC_REQUEST = 21
     private const val MAIN_RPC_RESPONSE = 22
 
-    fun encodeFormatList(seq: Long, timestamp: Long, id: Long, formatIds: List<Int>): ByteArray {
+    fun encodeFormatList(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        formatIds: List<Int>,
+        formatNames: List<String> = emptyList(),
+        hasAction: Int = 0,
+        autoSave: Boolean = false,
+        autoSaveDest: String = "",
+    ): ByteArray {
         val list = ProtoWriter().apply {
-            formatIds.forEach { formatId ->
+            formatIds.forEachIndexed { index, formatId ->
                 val format = ProtoWriter().apply {
                     integer(1, formatId.toLong())
-                    text(2, "")
+                    text(2, formatNames.getOrElse(index) { "" })
                 }.toByteArray()
                 message(1, format)
+            }
+            if (hasAction != 0) integer(2, hasAction.toLong())
+            if (autoSave) {
+                val action = ProtoWriter().apply { text(1, autoSaveDest) }.toByteArray()
+                message(3, action)
             }
         }.toByteArray()
         return encodeRequest(seq, timestamp, id, 1, list)
@@ -124,6 +206,177 @@ object ClipboardImageCodec {
         return encodeResponse(seq, timestamp, id, 3, confirm)
     }
 
+    fun encodeFileDescListAsk(seq: Long, timestamp: Long, id: Long, taskId: Int): ByteArray =
+        encodeRequest(
+            seq,
+            timestamp,
+            id,
+            4,
+            ProtoWriter().apply { integer(1, taskId.toLong()) }.toByteArray(),
+        )
+
+    fun encodeFileDescListConfirm(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        taskId: Int,
+        segmentCount: Int,
+        err: Int,
+    ): ByteArray = encodeResponse(
+        seq,
+        timestamp,
+        id,
+        4,
+        ProtoWriter().apply {
+            integer(1, taskId.toLong())
+            integer(2, segmentCount.toLong())
+            integer(3, err.toLong())
+        }.toByteArray(),
+    )
+
+    fun encodeDescSegment(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        taskId: Int,
+        segmentId: Int,
+        entries: List<ClipboardFileEntry>,
+    ): ByteArray {
+        val body = ProtoWriter().apply {
+            integer(1, taskId.toLong())
+            integer(2, segmentId.toLong())
+            entries.forEach { entry ->
+                val desc = ProtoWriter().apply {
+                    text(1, entry.name)
+                    integer(2, entry.attributes.toLong())
+                    integer(3, entry.lastWriteTime)
+                    integer(4, entry.size)
+                }.toByteArray()
+                message(3, desc)
+            }
+        }.toByteArray()
+        return encodeRequest(seq, timestamp, id, 7, body)
+    }
+
+    fun encodeDescSegmentConfirm(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        taskId: Int,
+        segmentId: Int,
+        err: Int,
+    ): ByteArray = encodeResponse(
+        seq,
+        timestamp,
+        id,
+        7,
+        ProtoWriter().apply {
+            integer(1, taskId.toLong())
+            integer(2, segmentId.toLong())
+            integer(3, err.toLong())
+        }.toByteArray(),
+    )
+
+    fun encodeFileContentsAsk(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        taskId: Int,
+        listIndex: Int,
+        flags: Int,
+        posOffset: Long,
+        requestedLen: Int,
+    ): ByteArray = encodeRequest(
+        seq,
+        timestamp,
+        id,
+        5,
+        ProtoWriter().apply {
+            integer(1, taskId.toLong())
+            integer(2, listIndex.toLong())
+            integer(3, flags.toLong())
+            integer(4, posOffset)
+            integer(5, requestedLen.toLong())
+        }.toByteArray(),
+    )
+
+    fun encodeFileContentsConfirm(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        taskId: Int,
+        data: ByteArray,
+        err: Int,
+        posOffset: Long,
+        listIndex: Int,
+    ): ByteArray = encodeResponse(
+        seq,
+        timestamp,
+        id,
+        5,
+        ProtoWriter().apply {
+            integer(1, taskId.toLong())
+            if (data.isNotEmpty()) message(2, data)
+            integer(3, err.toLong())
+            integer(4, posOffset)
+            integer(5, listIndex.toLong())
+        }.toByteArray(),
+    )
+
+    fun encodeCancelAsk(seq: Long, timestamp: Long, id: Long, taskId: Int): ByteArray =
+        encodeRequest(
+            seq,
+            timestamp,
+            id,
+            6,
+            ProtoWriter().apply { integer(1, taskId.toLong()) }.toByteArray(),
+        )
+
+    fun encodeCancelConfirm(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        taskId: Int,
+        err: Int,
+    ): ByteArray = encodeResponse(
+        seq,
+        timestamp,
+        id,
+        6,
+        ProtoWriter().apply {
+            integer(1, taskId.toLong())
+            integer(2, err.toLong())
+        }.toByteArray(),
+    )
+
+    fun encodeAutoSaveComplete(
+        seq: Long,
+        timestamp: Long,
+        id: Long,
+        totalCount: Int,
+        successCount: Int,
+        firstName: String,
+    ): ByteArray = encodeRequest(
+        seq,
+        timestamp,
+        id,
+        8,
+        ProtoWriter().apply {
+            integer(1, totalCount.toLong())
+            integer(2, successCount.toLong())
+            if (firstName.isNotEmpty()) text(3, firstName)
+        }.toByteArray(),
+    )
+
+    fun encodeAutoSaveConfirm(seq: Long, timestamp: Long, id: Long, err: Int): ByteArray =
+        encodeResponse(
+            seq,
+            timestamp,
+            id,
+            8,
+            ProtoWriter().apply { integer(1, err.toLong()) }.toByteArray(),
+        )
+
     private fun encodeRequest(
         seq: Long,
         timestamp: Long,
@@ -178,14 +431,34 @@ object ClipboardImageCodec {
         val fields = ProtoLite.fields(clip) ?: return null
         fields.firstOrNull { it.number == 1 && it.wire == 2 }?.bytes?.let { list ->
             val ids = ArrayList<Int>()
+            val names = ArrayList<String>()
+            var hasAction = 0
+            var autoSave = false
+            var autoSaveDest = ""
             for (field in ProtoLite.fields(list).orEmpty()) {
-                if (field.number == 1 && field.wire == 2) {
-                    val formatId = ProtoLite.fields(field.bytes ?: continue)
-                        ?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt()
-                    if (formatId != null) ids += formatId
+                when {
+                    field.number == 1 && field.wire == 2 -> {
+                        val formatFields = ProtoLite.fields(field.bytes ?: continue)
+                        val formatId = formatFields?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt()
+                        val formatName = formatFields?.firstOrNull { it.number == 2 && it.wire == 2 }
+                            ?.bytes?.let { String(it, Charsets.UTF_8) }.orEmpty()
+                        if (formatId != null) {
+                            ids += formatId
+                            names += formatName
+                        }
+                    }
+
+                    field.number == 2 && field.wire == 0 -> hasAction = field.value.toInt()
+
+                    field.number == 3 && field.wire == 2 -> {
+                        autoSave = true
+                        autoSaveDest = ProtoLite.fields(field.bytes ?: ByteArray(0))
+                            ?.firstOrNull { it.number == 1 && it.wire == 2 }
+                            ?.bytes?.let { String(it, Charsets.UTF_8) }.orEmpty()
+                    }
                 }
             }
-            return ClipboardIncoming.FormatList(id, ids)
+            return ClipboardIncoming.FormatList(id, ids, names, hasAction, autoSave, autoSaveDest)
         }
         fields.firstOrNull { it.number == 2 && it.wire == 2 }?.bytes?.let { ask ->
             var formatId = 0
@@ -210,6 +483,83 @@ object ClipboardImageCodec {
                 }
             }
             return ClipboardIncoming.DataBlock(id, key, blockId, data)
+        }
+        fields.firstOrNull { it.number == 4 && it.wire == 2 }?.bytes?.let { body ->
+            val taskId = ProtoLite.fields(body)?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt()
+                ?: return@let
+            return ClipboardIncoming.FileDescListAsk(id, taskId)
+        }
+        fields.firstOrNull { it.number == 5 && it.wire == 2 }?.bytes?.let { body ->
+            var taskId = 0
+            var listIndex = 0
+            var flags = 0
+            var posOffset = 0L
+            var requestedLen = 0
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                if (field.wire != 0) continue
+                when (field.number) {
+                    1 -> taskId = field.value.toInt()
+                    2 -> listIndex = field.value.toInt()
+                    3 -> flags = field.value.toInt()
+                    4 -> posOffset = field.value
+                    5 -> requestedLen = field.value.toInt()
+                }
+            }
+            return ClipboardIncoming.FileContentsAsk(id, taskId, listIndex, flags, posOffset, requestedLen)
+        }
+        fields.firstOrNull { it.number == 6 && it.wire == 2 }?.bytes?.let { body ->
+            val taskId = ProtoLite.fields(body)?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt()
+                ?: return@let
+            return ClipboardIncoming.CancelAsk(id, taskId)
+        }
+        fields.firstOrNull { it.number == 7 && it.wire == 2 }?.bytes?.let { body ->
+            var taskId = 0
+            var segmentId = 0
+            val entries = ArrayList<ClipboardFileEntry>()
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                when {
+                    field.number == 1 && field.wire == 0 -> taskId = field.value.toInt()
+                    field.number == 2 && field.wire == 0 -> segmentId = field.value.toInt()
+                    field.number == 3 && field.wire == 2 -> {
+                        val desc = ProtoLite.fields(field.bytes ?: continue) ?: continue
+                        var name = ""
+                        var attributes = 0
+                        var lastWrite = 0L
+                        var size = 0L
+                        for (entryField in desc) {
+                            when {
+                                entryField.number == 1 && entryField.wire == 2 ->
+                                    name = String(entryField.bytes ?: ByteArray(0), Charsets.UTF_8)
+
+                                entryField.number == 2 && entryField.wire == 0 ->
+                                    attributes = entryField.value.toInt()
+
+                                entryField.number == 3 && entryField.wire == 0 ->
+                                    lastWrite = entryField.value
+
+                                entryField.number == 4 && entryField.wire == 0 ->
+                                    size = entryField.value
+                            }
+                        }
+                        entries += ClipboardFileEntry(name, attributes, lastWrite, size)
+                    }
+                }
+            }
+            return ClipboardIncoming.DescSegment(id, taskId, segmentId, entries)
+        }
+        fields.firstOrNull { it.number == 8 && it.wire == 2 }?.bytes?.let { body ->
+            var total = 0
+            var success = 0
+            var firstName = ""
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                when {
+                    field.number == 1 && field.wire == 0 -> total = field.value.toInt()
+                    field.number == 2 && field.wire == 0 -> success = field.value.toInt()
+                    field.number == 3 && field.wire == 2 ->
+                        firstName = String(field.bytes ?: ByteArray(0), Charsets.UTF_8)
+                }
+            }
+            return ClipboardIncoming.AutoSaveComplete(id, total, success, firstName)
         }
         return null
     }
@@ -246,6 +596,68 @@ object ClipboardImageCodec {
                 }
             }
             return ClipboardIncoming.BlockConfirm(id, key, blockId, err)
+        }
+        fields.firstOrNull { it.number == 4 && it.wire == 2 }?.bytes?.let { body ->
+            var taskId = 0
+            var segmentCount = 0
+            var err = 0
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                if (field.wire != 0) continue
+                when (field.number) {
+                    1 -> taskId = field.value.toInt()
+                    2 -> segmentCount = field.value.toInt()
+                    3 -> err = field.value.toInt()
+                }
+            }
+            return ClipboardIncoming.FileDescListConfirm(id, taskId, segmentCount, err)
+        }
+        fields.firstOrNull { it.number == 5 && it.wire == 2 }?.bytes?.let { body ->
+            var taskId = 0
+            var data = ByteArray(0)
+            var err = 0
+            var posOffset = 0L
+            var listIndex = 0
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                when {
+                    field.number == 1 && field.wire == 0 -> taskId = field.value.toInt()
+                    field.number == 2 && field.wire == 2 -> data = field.bytes ?: ByteArray(0)
+                    field.number == 3 && field.wire == 0 -> err = field.value.toInt()
+                    field.number == 4 && field.wire == 0 -> posOffset = field.value
+                    field.number == 5 && field.wire == 0 -> listIndex = field.value.toInt()
+                }
+            }
+            return ClipboardIncoming.FileContentsConfirm(id, taskId, data, err, posOffset, listIndex)
+        }
+        fields.firstOrNull { it.number == 6 && it.wire == 2 }?.bytes?.let { body ->
+            var taskId = 0
+            var err = 0
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                if (field.wire != 0) continue
+                when (field.number) {
+                    1 -> taskId = field.value.toInt()
+                    2 -> err = field.value.toInt()
+                }
+            }
+            return ClipboardIncoming.CancelConfirm(id, taskId, err)
+        }
+        fields.firstOrNull { it.number == 7 && it.wire == 2 }?.bytes?.let { body ->
+            var taskId = 0
+            var segmentId = 0
+            var err = 0
+            for (field in ProtoLite.fields(body).orEmpty()) {
+                if (field.wire != 0) continue
+                when (field.number) {
+                    1 -> taskId = field.value.toInt()
+                    2 -> segmentId = field.value.toInt()
+                    3 -> err = field.value.toInt()
+                }
+            }
+            return ClipboardIncoming.DescSegmentConfirm(id, taskId, segmentId, err)
+        }
+        fields.firstOrNull { it.number == 8 && it.wire == 2 }?.bytes?.let { body ->
+            val err = ProtoLite.fields(body)
+                ?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt() ?: 0
+            return ClipboardIncoming.AutoSaveConfirm(id, err)
         }
         return null
     }

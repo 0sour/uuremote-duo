@@ -56,6 +56,68 @@ class ClipboardImageCodecTest {
     }
 
     @Test
+    fun encodesAndParsesClipboardFileRpcMessages() {
+        val list = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeFormatList(
+                seq = 1,
+                timestamp = 2,
+                id = 90,
+                formatIds = listOf(
+                    ClipboardImageCodec.FORMAT_FILE_GROUP_DESCRIPTOR,
+                    ClipboardImageCodec.FORMAT_FILE_CONTENTS,
+                ),
+                formatNames = listOf("FileGroupDescriptorW", "FileContents"),
+                hasAction = 1,
+                autoSave = true,
+                autoSaveDest = "C:\\drop",
+            ),
+        ) as ClipboardIncoming.FormatList
+        assertEquals(90L, list.id)
+        assertEquals(listOf(0xc001, 0xc002), list.formatIds)
+        assertEquals(listOf("FileGroupDescriptorW", "FileContents"), list.formatNames)
+        assertEquals(1, list.hasAction)
+        assertTrue(list.autoSave)
+        assertEquals("C:\\drop", list.autoSaveDest)
+
+        val ask = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeFileDescListAsk(1, 2, 91, 1234),
+        ) as ClipboardIncoming.FileDescListAsk
+        assertEquals(1234, ask.taskId)
+
+        val descList = listOf(ClipboardFileEntry("a.txt", 128, 111L, 7L))
+        val segment = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeDescSegment(1, 2, 92, 1234, 1, descList),
+        ) as ClipboardIncoming.DescSegment
+        assertEquals(1, segment.segmentId)
+        assertEquals(descList, segment.entries)
+
+        val contentsAsk = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeFileContentsAsk(1, 2, 93, 1234, 0, 2, 64L, 65536),
+        ) as ClipboardIncoming.FileContentsAsk
+        assertEquals(1234, contentsAsk.taskId)
+        assertEquals(64L, contentsAsk.posOffset)
+        assertEquals(65536, contentsAsk.requestedLen)
+
+        val contents = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeFileContentsConfirm(1, 2, 94, 1234, byteArrayOf(9, 8), 1, 64L, 0),
+        ) as ClipboardIncoming.FileContentsConfirm
+        assertArrayEquals(byteArrayOf(9, 8), contents.data)
+        assertEquals(64L, contents.posOffset)
+
+        val cancel = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeCancelAsk(1, 2, 95, 1234),
+        ) as ClipboardIncoming.CancelAsk
+        assertEquals(1234, cancel.taskId)
+
+        val auto = ClipboardImageCodec.parseIncoming(
+            ClipboardImageCodec.encodeAutoSaveComplete(1, 2, 96, 3, 2, "a.txt"),
+        ) as ClipboardIncoming.AutoSaveComplete
+        assertEquals(3, auto.totalCount)
+        assertEquals(2, auto.successCount)
+        assertEquals("a.txt", auto.firstName)
+    }
+
+    @Test
     fun dibRoundTripPreservesArgbPixels() {
         val source = ClipboardImageCodec.ImageData(
             width = 2,

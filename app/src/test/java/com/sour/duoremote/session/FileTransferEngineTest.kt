@@ -310,6 +310,78 @@ class FileTransferEngineTest {
     }
 
     @Test
+    fun pauseHoldsDownloadAckUntilResumed() {
+        val payload = "abcdefgh".toByteArray()
+        val output = ByteArrayOutputStream()
+        val sent = mutableListOf<ByteArray>()
+        val engine = FileTransferEngine(send = { sent += it; true }, now = { 1L })
+
+        assertTrue(engine.download("C:\\dir\\pause.bin", "pause.bin", payload.size.toLong(), output))
+        val send = lastRequest(sent) as FileRequest.Send
+        val taskId = send.id.taskId
+        engine.onMessage(hostRequest(FileRequest.Ask(TaskId(taskId, 1), 0L, payload.size.toLong()), 800))
+        assertTrue(lastResponse(sent).response is FileResponse.Confirm)
+
+        engine.onMessage(hostRequest(FileRequest.Block(TaskId(taskId, 1), 1, payload.copyOfRange(0, 4)), 901))
+        assertEquals(901L, lastResponse(sent).requestId)
+
+        assertTrue(engine.setPaused(true))
+        assertEquals("已暂停", engine.state.transfer?.message)
+        val beforePause = sent.size
+        engine.onMessage(hostRequest(FileRequest.Block(TaskId(taskId, 1), 2, payload.copyOfRange(4, 8)), 902))
+        assertEquals(beforePause, sent.size)
+
+        assertTrue(engine.setPaused(false))
+        val ack = lastResponse(sent)
+        assertEquals(902L, ack.requestId)
+        assertEquals(2, (ack.response as FileResponse.BlockConfirm).blockId)
+
+        engine.onMessage(hostRequest(FileRequest.Complete(TaskId(taskId, 1), 1), 999))
+        assertArrayEquals(payload, output.toByteArray())
+        assertEquals(TransferStatus.COMPLETED, engine.state.transfer?.status)
+    }
+
+    @Test
+    fun pauseStopsUploadAfterInflightBlockAndResumes() {
+        val payload = ByteArray(150_000) { (it % 251).toByte() }
+        val sent = mutableListOf<ByteArray>()
+        val engine = FileTransferEngine(send = { sent += it; true }, now = { 1L })
+
+        assertTrue(
+            engine.upload(
+                name = "pause.bin",
+                size = payload.size.toLong(),
+                modifiedTime = 0L,
+                input = ByteArrayInputStream(payload),
+            ),
+        )
+        val taskId = (lastRequest(sent) as FileRequest.Receive).id.taskId
+        engine.onMessage(response(FileResponse.ReceiveResponse(TaskId(taskId), emptyList(), 1)))
+        engine.onMessage(response(FileResponse.Confirm(TaskId(taskId, 1), false, 1, 0)))
+        val firstBlock = lastRequest(sent) as FileRequest.Block
+        assertEquals(0, firstBlock.blockId)
+
+        assertTrue(engine.setPaused(true))
+        val afterPause = sent.size
+        engine.onMessage(
+            response(
+                FileResponse.BlockConfirm(
+                    id = TaskId(taskId, 1),
+                    blockId = firstBlock.blockId,
+                    err = 1,
+                    blockLen = firstBlock.data.size,
+                ),
+            ),
+        )
+        assertEquals(afterPause, sent.size)
+        assertEquals("已暂停", engine.state.transfer?.message)
+
+        assertTrue(engine.setPaused(false))
+        val next = lastRequest(sent) as FileRequest.Block
+        assertEquals(1, next.blockId)
+    }
+
+    @Test
     fun sendFailureSurfacesError() {
         val engine = FileTransferEngine(send = { false }, now = { 1L })
         assertEquals(false, engine.list("C:\\"))

@@ -5,7 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -27,6 +29,7 @@ import com.sour.duoremote.protocol.proto.CaptureChangeCodec
 import com.sour.duoremote.protocol.proto.CaptureSettingSyncCodec
 import com.sour.duoremote.protocol.proto.ConnectOptions
 import com.sour.duoremote.protocol.proto.ClipboardCodec
+import com.sour.duoremote.protocol.proto.ClipboardFileEntry
 import com.sour.duoremote.protocol.proto.ClipboardImageCodec
 import com.sour.duoremote.protocol.proto.ClipboardIncoming
 import com.sour.duoremote.protocol.proto.CursorMessage
@@ -39,8 +42,10 @@ import com.sour.duoremote.protocol.proto.RemoteSettingsCodec
 import com.sour.duoremote.protocol.proto.ReportErrorCodec
 import com.sour.duoremote.protocol.proto.RemoteScreen
 import com.sour.duoremote.protocol.proto.ScreenSourcesCodec
+import com.sour.duoremote.protocol.proto.HostGeneralMetrics
 import com.sour.duoremote.protocol.proto.SuperScreenCodec
 import com.sour.duoremote.protocol.proto.SendToRom
+import com.sour.duoremote.protocol.proto.SystemMetricsCodec
 import com.sour.duoremote.protocol.proto.SystemStateCodec
 import com.sour.duoremote.protocol.rtc.UuRtcClient
 import com.sour.duoremote.protocol.signaling.SignalingClient
@@ -217,6 +222,10 @@ class SessionController(
     var shutdownDeadlineAt by mutableStateOf(0L)
         private set
 
+    /** General host capabilities reported by Main 13 SystemMetrics. */
+    var hostGeneral by mutableStateOf<HostGeneralMetrics?>(null)
+        private set
+
     val superScreenActive: Boolean
         get() = superRpcActive ||
             remoteScreens.firstOrNull { it.id == currentRemoteScreenId }?.isSuper == true
@@ -281,6 +290,8 @@ class SessionController(
     private var screenSwitchTimeoutJob: Job? = null
     private val pendingVirtualRpcs = ConcurrentHashMap<Long, Boolean>()
     private val pendingPrivacyRpcs = ConcurrentHashMap<Long, Int>()
+    private val pendingVideoTrackRpcs = ConcurrentHashMap.newKeySet<Long>()
+    private var lastRequestedVideoTrackKey: String? = null
     private var privacyRequestedMode: Int? = null
     private var privacyTimeoutJob: Job? = null
     private var shutdownTimerJob: Job? = null
@@ -375,6 +386,8 @@ class SessionController(
     private var offeredClipboardKey: String? = null
     private var offeredClipboardBlockCount = 0
     private var offeredClipboardNextBlock = 0
+    private var clipboardFileReceiver: ClipboardFileReceiverState? = null
+    private var clipboardFileSender: ClipboardFileSenderState? = null
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         onLocalClipboardChanged()
     }
@@ -420,6 +433,9 @@ class SessionController(
         resetSuperScreenState()
         resetPrivacyState()
         resetHostActions()
+        pendingVideoTrackRpcs.clear()
+        lastRequestedVideoTrackKey = null
+        hostGeneral = null
         hostCursorCaptureApplied = null
         cursorSettingJob?.cancel()
         cursorSettingJob = null
@@ -471,6 +487,9 @@ class SessionController(
         resetSuperScreenState()
         resetPrivacyState()
         resetHostActions()
+        pendingVideoTrackRpcs.clear()
+        lastRequestedVideoTrackKey = null
+        hostGeneral = null
         OpsTrace.stop()
         stopGamepad()
         stopClipboard()
@@ -764,6 +783,31 @@ class SessionController(
         transferTasks = transferTasks + added
         startNextTransferTask()
         return added.size
+    }
+
+    fun pauseTransferTask(id: Long) {
+        val task = transferTasks.firstOrNull { it.id == id } ?: return
+        if (task.status == QueueTaskStatus.PAUSED) return
+        if (activeTaskId == id) {
+            if (fileTransfer.setPaused(true)) {
+                updateTask(id) { it.copy(status = QueueTaskStatus.PAUSED, message = "已暂停") }
+            }
+        } else if (task.status == QueueTaskStatus.WAITING) {
+            updateTask(id) { it.copy(status = QueueTaskStatus.PAUSED, message = "已暂停") }
+        }
+    }
+
+    fun resumeTransferTask(id: Long) {
+        val task = transferTasks.firstOrNull { it.id == id } ?: return
+        if (task.status != QueueTaskStatus.PAUSED) return
+        if (activeTaskId == id) {
+            if (fileTransfer.setPaused(false)) {
+                updateTask(id) { it.copy(status = QueueTaskStatus.ACTIVE, message = "传输中") }
+            }
+        } else {
+            updateTask(id) { it.copy(status = QueueTaskStatus.WAITING, message = null) }
+            startNextTransferTask()
+        }
     }
 
     fun cancelTransferTask(id: Long) {
@@ -1172,13 +1216,14 @@ class SessionController(
             activeTaskSpeedDone = done
         }
         updateTask(id) {
+            val paused = it.status == QueueTaskStatus.PAUSED
             it.copy(
                 name = activeTaskActualName ?: it.name,
                 size = if (total > 0L) total else it.size,
                 progress = progress,
                 done = done,
-                speedBytesPerSec = speed,
-                message = transfer.message ?: when (transfer.status) {
+                speedBytesPerSec = if (paused) 0L else speed,
+                message = if (paused) "已暂停" else transfer.message ?: when (transfer.status) {
                     TransferStatus.PREPARING -> "准备中"
                     TransferStatus.TRANSFERRING -> "传输中"
                     TransferStatus.WAITING -> "等待中"
@@ -1788,6 +1833,10 @@ class SessionController(
         offeredClipboardKey = null
         offeredClipboardBlockCount = 0
         offeredClipboardNextBlock = 0
+        clipboardFileReceiver?.output?.let { out -> runCatching { out.close() } }
+        clipboardFileReceiver?.staging?.let { dir -> dir.deleteRecursively() }
+        clipboardFileReceiver = null
+        clipboardFileSender = null
     }
 
     private fun onLocalClipboardChanged() {
@@ -1797,6 +1846,17 @@ class SessionController(
             return
         }
         val clip = clipboardManager?.primaryClip?.takeIf { it.itemCount > 0 }
+        val uris = clip?.let { c ->
+            (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri }
+        }.orEmpty()
+        if (uris.isNotEmpty()) {
+            val onlyFirstImage = uris.size == 1 && run {
+                val mime = runCatching { appContext.contentResolver.getType(uris[0]) }.getOrNull()
+                mime?.startsWith("image/") == true ||
+                    clip?.description?.hasMimeType("image/*") == true
+            }
+            if (!onlyFirstImage && offerLocalClipboardFiles(uris)) return
+        }
         val item = clip?.getItemAt(0)
         val uri = item?.uri
         if (uri != null) {
@@ -1876,31 +1936,45 @@ class SessionController(
                         incoming.id,
                     ),
                 )
-                if (pendingClipboardPayload == null) {
-                    val format = when {
-                        ClipboardImageCodec.FORMAT_UNICODE_TEXT in incoming.formatIds ->
-                            ClipboardImageCodec.FORMAT_UNICODE_TEXT
+                val fileOffer = incoming.formatIds.any {
+                    it == ClipboardImageCodec.FORMAT_FILE_GROUP_DESCRIPTOR ||
+                        it == ClipboardImageCodec.FORMAT_FILE_CONTENTS
+                } || incoming.formatNames.any {
+                    it.equals("FileGroupDescriptorW", ignoreCase = true) ||
+                        it.equals("FileContents", ignoreCase = true)
+                }
+                if (fileOffer) {
+                    pendingClipboardPayload = null
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    startClipboardFileReceiver(currentRtc, incoming)
+                } else {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    if (pendingClipboardPayload == null) {
+                        val format = when {
+                            ClipboardImageCodec.FORMAT_UNICODE_TEXT in incoming.formatIds ->
+                                ClipboardImageCodec.FORMAT_UNICODE_TEXT
 
-                        ClipboardImageCodec.FORMAT_DIBV5 in incoming.formatIds ->
-                            ClipboardImageCodec.FORMAT_DIBV5
+                            ClipboardImageCodec.FORMAT_DIBV5 in incoming.formatIds ->
+                                ClipboardImageCodec.FORMAT_DIBV5
 
-                        ClipboardImageCodec.FORMAT_DIB in incoming.formatIds ->
-                            ClipboardImageCodec.FORMAT_DIB
+                            ClipboardImageCodec.FORMAT_DIB in incoming.formatIds ->
+                                ClipboardImageCodec.FORMAT_DIB
 
-                        else -> null
-                    }
-                    if (format != null) {
-                        val key = UUID.randomUUID().toString()
-                        pendingClipboardPayload = PendingClipboardPayload(format, key)
-                        send(
-                            ClipboardImageCodec.encodeFormatAsk(
-                                seq = clipboardImageSeq++,
-                                timestamp = System.currentTimeMillis(),
-                                id = clipboardImageRequestId++,
-                                formatId = format,
-                                blockKey = key,
-                            ),
-                        )
+                            else -> null
+                        }
+                        if (format != null) {
+                            val key = UUID.randomUUID().toString()
+                            pendingClipboardPayload = PendingClipboardPayload(format, key)
+                            send(
+                                ClipboardImageCodec.encodeFormatAsk(
+                                    seq = clipboardImageSeq++,
+                                    timestamp = System.currentTimeMillis(),
+                                    id = clipboardImageRequestId++,
+                                    formatId = format,
+                                    blockKey = key,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -2047,8 +2121,453 @@ class SessionController(
                     }
                 }
             }
+
+            is ClipboardIncoming.FileDescListConfirm -> {
+                val receiver = clipboardFileReceiver
+                if (receiver != null &&
+                    incoming.id == receiver.listRequestId &&
+                    incoming.taskId == receiver.taskId &&
+                    incoming.err == ClipboardImageCodec.CB_SUCCEEDED &&
+                    incoming.segmentCount in 1..128
+                ) {
+                    receiver.segmentCount = incoming.segmentCount
+                    maybeFinishClipboardFileSegments(currentRtc, receiver)
+                } else if (receiver != null && incoming.taskId == receiver.taskId) {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = false)
+                }
+            }
+
+            is ClipboardIncoming.DescSegment -> {
+                val receiver = clipboardFileReceiver
+                val valid = receiver != null &&
+                    receiver.taskId == incoming.taskId &&
+                    incoming.segmentId in 1..128
+                send(
+                    ClipboardImageCodec.encodeDescSegmentConfirm(
+                        seq = clipboardImageSeq++,
+                        timestamp = System.currentTimeMillis(),
+                        id = incoming.id,
+                        taskId = incoming.taskId,
+                        segmentId = incoming.segmentId,
+                        err = if (valid) ClipboardImageCodec.CB_SUCCEEDED else ClipboardImageCodec.CB_FAILED,
+                    ),
+                )
+                if (valid && receiver != null) {
+                    val previous = receiver.segments[incoming.segmentId]
+                    if (previous != null && previous != incoming.entries) {
+                        abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    } else {
+                        receiver.segments[incoming.segmentId] = incoming.entries
+                        maybeFinishClipboardFileSegments(currentRtc, receiver)
+                    }
+                }
+            }
+
+            is ClipboardIncoming.FileContentsConfirm -> {
+                val receiver = clipboardFileReceiver
+                if (receiver != null &&
+                    incoming.id == receiver.pendingContentsRequestId &&
+                    incoming.taskId == receiver.taskId
+                ) {
+                    receiver.pendingContentsRequestId = null
+                    val entry = receiver.entries.getOrNull(receiver.index)
+                    val valid = entry != null &&
+                        incoming.err == ClipboardImageCodec.CB_SUCCEEDED &&
+                        incoming.data.isNotEmpty() &&
+                        incoming.data.size <= receiver.pendingRequestedLen &&
+                        (incoming.posOffset == receiver.offset || incoming.posOffset == 0L) &&
+                        (incoming.listIndex == receiver.index || incoming.listIndex == 0)
+                    if (!valid || entry == null) {
+                        abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                        return true
+                    }
+                    val written = runCatching {
+                        receiver.output?.write(incoming.data)
+                    }.isSuccess
+                    if (!written) {
+                        abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                        return true
+                    }
+                    receiver.offset += incoming.data.size
+                    receiver.doneBytes += incoming.data.size
+                    if (receiver.offset >= entry.size) {
+                        receiver.output?.let { runCatching { it.close() } }
+                        receiver.output = null
+                        receiver.index += 1
+                        receiver.offset = 0
+                    }
+                    advanceClipboardFileReceiver(currentRtc)
+                }
+            }
+
+            is ClipboardIncoming.FileDescListAsk -> {
+                val sender = clipboardFileSender
+                if (sender == null) {
+                    send(
+                        ClipboardImageCodec.encodeFileDescListConfirm(
+                            seq = clipboardImageSeq++,
+                            timestamp = System.currentTimeMillis(),
+                            id = incoming.id,
+                            taskId = incoming.taskId,
+                            segmentCount = 0,
+                            err = ClipboardImageCodec.CB_FAILED,
+                        ),
+                    )
+                } else {
+                    sender.taskId = incoming.taskId
+                    val segments = sender.entries.chunked(128)
+                    send(
+                        ClipboardImageCodec.encodeFileDescListConfirm(
+                            seq = clipboardImageSeq++,
+                            timestamp = System.currentTimeMillis(),
+                            id = incoming.id,
+                            taskId = incoming.taskId,
+                            segmentCount = segments.size,
+                            err = ClipboardImageCodec.CB_SUCCEEDED,
+                        ),
+                    )
+                    segments.forEachIndexed { index, chunk ->
+                        send(
+                            ClipboardImageCodec.encodeDescSegment(
+                                seq = clipboardImageSeq++,
+                                timestamp = System.currentTimeMillis(),
+                                id = clipboardImageRequestId++,
+                                taskId = incoming.taskId,
+                                segmentId = index + 1,
+                                entries = chunk,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            is ClipboardIncoming.FileContentsAsk -> {
+                val sender = clipboardFileSender
+                val data = if (sender != null && sender.taskId == incoming.taskId) {
+                    runCatching { sendLocalClipboardFileContents(sender, incoming) }.getOrNull()
+                } else {
+                    null
+                }
+                send(
+                    ClipboardImageCodec.encodeFileContentsConfirm(
+                        seq = clipboardImageSeq++,
+                        timestamp = System.currentTimeMillis(),
+                        id = incoming.id,
+                        taskId = incoming.taskId,
+                        data = data ?: ByteArray(0),
+                        err = if (data != null) {
+                            ClipboardImageCodec.CB_SUCCEEDED
+                        } else {
+                            ClipboardImageCodec.CB_FAILED
+                        },
+                        posOffset = incoming.posOffset,
+                        listIndex = incoming.listIndex,
+                    ),
+                )
+            }
+
+            is ClipboardIncoming.CancelAsk -> {
+                val sender = clipboardFileSender
+                if (sender != null && sender.taskId == incoming.taskId) clipboardFileSender = null
+                send(
+                    ClipboardImageCodec.encodeCancelConfirm(
+                        seq = clipboardImageSeq++,
+                        timestamp = System.currentTimeMillis(),
+                        id = incoming.id,
+                        taskId = incoming.taskId,
+                        err = ClipboardImageCodec.CB_SUCCEEDED,
+                    ),
+                )
+            }
+
+            is ClipboardIncoming.AutoSaveComplete -> {
+                send(
+                    ClipboardImageCodec.encodeAutoSaveConfirm(
+                        seq = clipboardImageSeq++,
+                        timestamp = System.currentTimeMillis(),
+                        id = incoming.id,
+                        err = ClipboardImageCodec.CB_SUCCEEDED,
+                    ),
+                )
+                clipboardFileSender = null
+            }
+
+            is ClipboardIncoming.CancelConfirm,
+            is ClipboardIncoming.AutoSaveConfirm,
+            is ClipboardIncoming.DescSegmentConfirm,
+            -> Unit
         }
         return true
+    }
+
+    private fun startClipboardFileReceiver(
+        currentRtc: UuRtcClient,
+        offer: ClipboardIncoming.FormatList,
+    ) {
+        val taskId = 0x50000000 or (UUID.randomUUID().hashCode() and 0x0fffffff)
+        val root = clipboardDropDirectory()
+        val staging = File(root, ".staging-$taskId-${System.currentTimeMillis()}")
+        if (!staging.mkdirs()) {
+            return
+        }
+        val listRequestId = clipboardImageRequestId++
+        clipboardFileReceiver = ClipboardFileReceiverState(
+            taskId = taskId,
+            autoSave = offer.autoSave,
+            listRequestId = listRequestId,
+            destination = root,
+            staging = staging,
+        )
+        val sent = currentRtc.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            ClipboardImageCodec.encodeFileDescListAsk(
+                seq = clipboardImageSeq++,
+                timestamp = System.currentTimeMillis(),
+                id = listRequestId,
+                taskId = taskId,
+            ),
+        )
+        OpsTrace.record(
+            "clipboard_files_start",
+            "task=$taskId;auto_save=${offer.autoSave};sent=$sent;dest=${root.name}",
+        )
+        if (!sent) abortClipboardFileReceiver(currentRtc, sendCancel = false)
+    }
+
+    private fun maybeFinishClipboardFileSegments(
+        currentRtc: UuRtcClient,
+        receiver: ClipboardFileReceiverState,
+    ) {
+        if (receiver.entries.isNotEmpty()) return
+        val count = receiver.segmentCount ?: return
+        if (receiver.segments.size != count) return
+        for (i in 1..count) if (!receiver.segments.containsKey(i)) return
+        val entries = receiver.segments.toSortedMap().values.flatten()
+        if (entries.isEmpty() || entries.size > 10_000) {
+            abortClipboardFileReceiver(currentRtc, sendCancel = true)
+            return
+        }
+        val names = HashSet<String>()
+        var total = 0L
+        for (entry in entries) {
+            val relative = safeClipboardRelativePath(entry.name)
+            if (relative == null || !names.add(relative.lowercase())) {
+                abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                return
+            }
+            if (entry.attributes and 0x400 != 0) {
+                abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                return
+            }
+            if (entry.attributes and 0x10 == 0) {
+                if (entry.size < 0 || entry.size > 2L * 1024 * 1024 * 1024) {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    return
+                }
+                total += entry.size
+                if (total > 2L * 1024 * 1024 * 1024) {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    return
+                }
+            }
+        }
+        receiver.entries = entries
+        receiver.totalBytes = total
+        receiver.index = 0
+        receiver.offset = 0
+        receiver.segments.clear()
+        advanceClipboardFileReceiver(currentRtc)
+    }
+
+    private fun advanceClipboardFileReceiver(currentRtc: UuRtcClient) {
+        val receiver = clipboardFileReceiver ?: return
+        if (receiver.pendingContentsRequestId != null) return
+        if (receiver.entries.isEmpty()) return
+        while (receiver.index < receiver.entries.size) {
+            val entry = receiver.entries[receiver.index]
+            val relative = safeClipboardRelativePath(entry.name) ?: run {
+                abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                return
+            }
+            val target = File(receiver.staging, relative)
+            if (entry.attributes and 0x10 != 0) {
+                if (!target.exists() && !target.mkdirs()) {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    return
+                }
+                receiver.index += 1
+                receiver.offset = 0
+                continue
+            }
+            if (receiver.output == null) {
+                val parent = target.parentFile
+                if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    return
+                }
+                receiver.output = runCatching { java.io.FileOutputStream(target, false) }.getOrNull()
+                if (receiver.output == null) {
+                    abortClipboardFileReceiver(currentRtc, sendCancel = true)
+                    return
+                }
+            }
+            if (entry.size == 0L) {
+                receiver.output?.let { runCatching { it.close() } }
+                receiver.output = null
+                receiver.index += 1
+                receiver.offset = 0
+                continue
+            }
+            if (receiver.offset >= entry.size) {
+                receiver.output?.let { runCatching { it.close() } }
+                receiver.output = null
+                receiver.index += 1
+                receiver.offset = 0
+                continue
+            }
+            val requested = minOf(65_536L, entry.size - receiver.offset)
+                .coerceAtLeast(1L).toInt()
+            val id = clipboardImageRequestId++
+            receiver.pendingContentsRequestId = id
+            receiver.pendingRequestedLen = requested
+            val sent = currentRtc.sendProtobufText(
+                UuRtcClient.TEXT_CHANNEL,
+                ClipboardImageCodec.encodeFileContentsAsk(
+                    seq = clipboardImageSeq++,
+                    timestamp = System.currentTimeMillis(),
+                    id = id,
+                    taskId = receiver.taskId,
+                    listIndex = receiver.index,
+                    flags = 2,
+                    posOffset = receiver.offset,
+                    requestedLen = requested,
+                ),
+            )
+            if (!sent) abortClipboardFileReceiver(currentRtc, sendCancel = true)
+            return
+        }
+        finishClipboardFileReceiver(currentRtc, receiver)
+    }
+
+    private fun finishClipboardFileReceiver(
+        currentRtc: UuRtcClient,
+        receiver: ClipboardFileReceiverState,
+    ) {
+        receiver.output?.let { runCatching { it.close() } }
+        receiver.output = null
+        val roots = LinkedHashSet<String>()
+        for (entry in receiver.entries) {
+            val relative = safeClipboardRelativePath(entry.name) ?: continue
+            roots += relative.substringBefore(File.separatorChar)
+        }
+        var savedCount = 0
+        for (rootName in roots) {
+            val source = File(receiver.staging, rootName)
+            if (!source.exists()) continue
+            val target = uniqueClipboardTarget(receiver.destination, rootName)
+            val moved = runCatching { source.renameTo(target) }.getOrDefault(false)
+            if (moved) {
+                savedCount += receiver.entries.count { entry ->
+                    val relative = safeClipboardRelativePath(entry.name)
+                    relative != null && relative.substringBefore(File.separatorChar) == rootName
+                }
+            }
+        }
+        receiver.staging.deleteRecursively()
+        val total = receiver.entries.size
+        val autoSave = receiver.autoSave
+        clipboardFileReceiver = null
+        if (autoSave) {
+            currentRtc.sendProtobufText(
+                UuRtcClient.TEXT_CHANNEL,
+                ClipboardImageCodec.encodeAutoSaveComplete(
+                    seq = clipboardImageSeq++,
+                    timestamp = System.currentTimeMillis(),
+                    id = clipboardImageRequestId++,
+                    totalCount = total,
+                    successCount = savedCount,
+                    firstName = receiver.entries.firstOrNull()?.name.orEmpty(),
+                ),
+            )
+        }
+        currentRtc.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            ClipboardImageCodec.encodeCancelAsk(
+                seq = clipboardImageSeq++,
+                timestamp = System.currentTimeMillis(),
+                id = clipboardImageRequestId++,
+                taskId = receiver.taskId,
+            ),
+        )
+        OpsTrace.record(
+            "clipboard_files_done",
+            "task=${receiver.taskId};saved=$savedCount/$total;auto_save=$autoSave",
+        )
+        scope.launch {
+            android.widget.Toast.makeText(
+                appContext,
+                "已接收 $savedCount 个文件到 ${receiver.destination.name}",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    private fun abortClipboardFileReceiver(currentRtc: UuRtcClient?, sendCancel: Boolean) {
+        val receiver = clipboardFileReceiver ?: return
+        receiver.output?.let { runCatching { it.close() } }
+        receiver.staging.deleteRecursively()
+        clipboardFileReceiver = null
+        if (sendCancel && currentRtc != null) {
+            currentRtc.sendProtobufText(
+                UuRtcClient.TEXT_CHANNEL,
+                ClipboardImageCodec.encodeCancelAsk(
+                    seq = clipboardImageSeq++,
+                    timestamp = System.currentTimeMillis(),
+                    id = clipboardImageRequestId++,
+                    taskId = receiver.taskId,
+                ),
+            )
+        }
+    }
+
+    private fun clipboardDropDirectory(): File {
+        val downloads = runCatching {
+            android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS,
+            )
+        }.getOrNull()
+        val base = if (downloads != null && (downloads.exists() || downloads.mkdirs()) && downloads.canWrite()) {
+            downloads
+        } else {
+            appContext.getExternalFilesDir(null) ?: appContext.filesDir
+        }
+        return File(base, "DuoRemoteDrop").apply { mkdirs() }
+    }
+
+    private fun uniqueClipboardTarget(root: File, name: String): File {
+        if (!File(root, name).exists()) return File(root, name)
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        for (n in 1..9999) {
+            val candidate = File(root, "$stem ($n)$ext")
+            if (!candidate.exists()) return candidate
+        }
+        return File(root, "$stem-${System.currentTimeMillis()}$ext")
+    }
+
+    private fun safeClipboardRelativePath(raw: String): String? {
+        if (raw.isEmpty() || raw.length > 4096) return null
+        val parts = raw.split('/', '\\')
+        if (parts.isEmpty() || parts.size > 64) return null
+        val clean = ArrayList<String>(parts.size)
+        for (part in parts) {
+            if (part.isEmpty() || part == "." || part == "..") return null
+            if (part.any { it == ':' || it == '\u0000' || it.code < 0x20 }) return null
+            if (part.endsWith(' ') || part.endsWith('.')) return null
+            clean += part
+        }
+        return clean.joinToString(File.separator)
     }
 
     private fun sendNextOfferedClipboardBlock(currentRtc: UuRtcClient) {
@@ -2134,6 +2653,108 @@ class SessionController(
             ignoreClipboardChange = false
         }
         OpsTrace.record("clipboard_image_received", "size=${image.width}x${image.height}")
+    }
+
+    private fun offerLocalClipboardFiles(uris: List<Uri>): Boolean {
+        if (uris.isEmpty() || uris.size > 1000) return false
+        val entries = ArrayList<ClipboardFileEntry>(uris.size)
+        val acceptedUris = ArrayList<Uri>(uris.size)
+        for (uri in uris) {
+            val resolver = appContext.contentResolver
+            var name: String? = null
+            var size = -1L
+            runCatching {
+                resolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
+                        if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+                    }
+                }
+            }
+            if (name == null) name = uri.lastPathSegment?.substringAfterLast('/')
+            val clean = name?.let { sanitizeClipboardFileName(it) } ?: continue
+            if (size < 0L) continue
+            entries += ClipboardFileEntry(clean, 128, System.currentTimeMillis(), size)
+            acceptedUris += uri
+        }
+        if (entries.isEmpty()) return false
+        abortClipboardFileReceiver(rtc, sendCancel = true)
+        clipboardFileSender = ClipboardFileSenderState(
+            entries = entries,
+            uris = acceptedUris,
+            taskId = null,
+        )
+        val sent = rtc?.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            ClipboardImageCodec.encodeFormatList(
+                seq = clipboardImageSeq++,
+                timestamp = System.currentTimeMillis(),
+                id = clipboardImageRequestId++,
+                formatIds = listOf(
+                    ClipboardImageCodec.FORMAT_FILE_GROUP_DESCRIPTOR,
+                    ClipboardImageCodec.FORMAT_FILE_CONTENTS,
+                ),
+                formatNames = listOf("FileGroupDescriptorW", "FileContents"),
+                hasAction = 0,
+            ),
+        ) == true
+        OpsTrace.record("clipboard_files_offer", "items=${entries.size};sent=$sent")
+        if (!sent) clipboardFileSender = null
+        return sent
+    }
+
+    private fun sanitizeClipboardFileName(raw: String): String? {
+        val trimmed = raw.trim().replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_")
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == ".." || trimmed.length > 255) return null
+        return trimmed
+    }
+
+    private fun sendLocalClipboardFileContents(
+        sender: ClipboardFileSenderState,
+        incoming: ClipboardIncoming.FileContentsAsk,
+    ): ByteArray? {
+        val uri = sender.uris.getOrNull(incoming.listIndex) ?: return null
+        val entry = sender.entries.getOrNull(incoming.listIndex) ?: return null
+        if (incoming.flags == 1) {
+            val out = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            out.putLong(entry.size)
+            return out.array()
+        }
+        if (incoming.flags != 2 || incoming.requestedLen <= 0 || incoming.requestedLen > 65536) return null
+        if (incoming.posOffset < 0 || incoming.posOffset > entry.size) return null
+        val length = minOf(incoming.requestedLen.toLong(), entry.size - incoming.posOffset)
+            .coerceAtLeast(0L).toInt()
+        if (length == 0) return ByteArray(0)
+        val input = runCatching { appContext.contentResolver.openInputStream(uri) }.getOrNull() ?: return null
+        return input.use { stream ->
+            var remaining = incoming.posOffset
+            while (remaining > 0L) {
+                val skipped = runCatching { stream.skip(remaining) }.getOrDefault(0L)
+                if (skipped > 0L) {
+                    remaining -= skipped
+                } else if (stream.read() >= 0) {
+                    remaining -= 1L
+                } else {
+                    return null
+                }
+            }
+            val data = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val count = runCatching { stream.read(data, read, length - read) }.getOrElse { -1 }
+                if (count <= 0) break
+                read += count
+            }
+            if (read == 0) null else data.copyOf(read)
+        }
     }
 
     private fun readLocalClipboardImage(uri: android.net.Uri): ClipboardImageCodec.ImageData? {
@@ -2461,6 +3082,7 @@ class SessionController(
                             )
                         }
                     }
+                    maybeRequestVideoTrack(screens.screens, screens.current)
                 }
             }
             val captureChange = runCatching { CaptureChangeCodec.parseMain(bytes) }.getOrNull()
@@ -2503,6 +3125,18 @@ class SessionController(
                     "video=${permission.videoCaptureAllowed};" +
                         "visible=${permission.contentVisible}",
                 )
+                return
+            }
+            val hostMetrics = runCatching { SystemMetricsCodec.parseGeneral(bytes) }.getOrNull()
+            if (hostMetrics != null) {
+                OpsTrace.record(
+                    "host_metrics",
+                    "win_os=${hostMetrics.winOsVersion};touch=${hostMetrics.supportTouch};" +
+                        "sound=${hostMetrics.systemSoundSupport}",
+                )
+                scope.launch(Dispatchers.Main.immediate) {
+                    hostGeneral = hostMetrics
+                }
                 return
             }
             val privacyState = runCatching { SystemStateCodec.parsePrivateScreen(bytes) }.getOrNull()
@@ -2576,6 +3210,15 @@ class SessionController(
     }
 
     private fun handleProtocolMessage(bytes: ByteArray): Boolean {
+        val videoTrackResponse = runCatching { SuperScreenCodec.parseVideoTrackResponse(bytes) }.getOrNull()
+        if (videoTrackResponse != null) {
+            pendingVideoTrackRpcs.remove(videoTrackResponse.requestId)
+            OpsTrace.record(
+                "video_track_ack",
+                "id=${videoTrackResponse.requestId};error=${videoTrackResponse.errorCode}",
+            )
+            return true
+        }
         val privacyResponse = runCatching { PrivacyScreenCodec.parseResponse(bytes) }.getOrNull()
         if (privacyResponse != null) {
             val requested = pendingPrivacyRpcs.remove(privacyResponse.requestId)
@@ -2773,6 +3416,13 @@ class SessionController(
         if (firstReady) {
             sendCaptureAction(4, "desktop_on_ready")
             sendAutoLockSetting(lockOnDisconnect, "protocol_ready")
+            rtc?.sendProtobufText(
+                UuRtcClient.TEXT_CHANNEL,
+                SystemMetricsCodec.encodeGeneralRequest(
+                    protocolSequence++,
+                    System.currentTimeMillis(),
+                ),
+            )
             // CursorSetting does not depend on the SimpleAction handshake; the control channel
             // is already open here, so only schedule it if the channel-open path did not.
             scheduleHostCursorSetting()
@@ -3077,6 +3727,36 @@ class SessionController(
                 }
             }
         }
+    }
+
+    /**
+     * Requests the WebRTC video track that matches the currently selected screen when the host
+     * advertises multiple distinct video tracks (`video_track_index` on Main 7).
+     */
+    private fun maybeRequestVideoTrack(screens: List<RemoteScreen>, currentId: Int) {
+        val current = screens.firstOrNull { it.id == currentId } ?: return
+        val track = current.videoTrackIndex
+        if (track < 0) return
+        val distinct = screens.map { it.videoTrackIndex }.filter { it >= 0 }.distinct()
+        if (distinct.size <= 1 && track == 0) return
+        val key = "$currentId:$track"
+        if (lastRequestedVideoTrackKey == key) return
+        val currentRtc = rtc ?: return
+        val requestId = controlRequestId++
+        val sent = currentRtc.sendProtobufText(
+            UuRtcClient.TEXT_CHANNEL,
+            SuperScreenCodec.encodeSendVideoTrack(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                requestId = requestId,
+                trackIndices = listOf(track),
+            ),
+        )
+        if (sent) {
+            lastRequestedVideoTrackKey = key
+            pendingVideoTrackRpcs.add(requestId)
+        }
+        OpsTrace.record("video_track_req", "id=$requestId;screen=$currentId;track=$track;sent=$sent")
     }
 
     /** Completes the pending virtual-display operation once the host's screen list reflects it. */
@@ -3678,4 +4358,29 @@ private data class PendingClipboardPayload(
     var blockCount: Int? = null,
     val parts: java.util.TreeMap<Int, ByteArray> = java.util.TreeMap(),
     var bytes: Int = 0,
+)
+
+private data class ClipboardFileSenderState(
+    val entries: List<ClipboardFileEntry>,
+    val uris: List<Uri>,
+    var taskId: Int? = null,
+)
+
+private data class ClipboardFileReceiverState(
+    val taskId: Int,
+    val autoSave: Boolean,
+    val listRequestId: Long,
+    val destination: File,
+    val staging: File,
+    var segmentCount: Int? = null,
+    val segments: java.util.TreeMap<Int, List<ClipboardFileEntry>> = java.util.TreeMap(),
+    var entries: List<ClipboardFileEntry> = emptyList(),
+    var index: Int = 0,
+    var offset: Long = 0L,
+    var output: java.io.FileOutputStream? = null,
+    var pendingContentsRequestId: Long? = null,
+    var pendingRequestedLen: Int = 0,
+    var savedCount: Int = 0,
+    var doneBytes: Long = 0L,
+    var totalBytes: Long = 0L,
 )

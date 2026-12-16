@@ -844,6 +844,14 @@ class MainActivity : ComponentActivity() {
                 client.cancelTransferTask(task.id)
                 filesUi.notice = "已取消 ${task.name}"
             },
+            onPauseTask = { task ->
+                client.pauseTransferTask(task.id)
+                filesUi.notice = "已暂停 ${task.name}"
+            },
+            onResumeTask = { task ->
+                client.resumeTransferTask(task.id)
+                filesUi.notice = "已继续 ${task.name}"
+            },
             onRetryHistory = { item ->
                 client.retryTransferHistory(item.id)
                 filesUi.screen = FilesScreenPage.QUEUE

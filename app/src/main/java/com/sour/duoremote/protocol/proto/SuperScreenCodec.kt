@@ -32,6 +32,11 @@ data class SuperRpcResponse(
     val errorCode: Int,
 )
 
+data class VideoTrackRpcResponse(
+    val requestId: Long,
+    val errorCode: Int,
+)
+
 object SuperScreenCodec {
 
     const val MAIN_RPC_REQUEST = 21
@@ -43,7 +48,9 @@ object SuperScreenCodec {
     private const val RPC_CAPTURE_SETTING = 2
     private const val RPC_CREATE_VIRTUAL_DISPLAY = 12
     private const val RPC_REMOVE_VIRTUAL_DISPLAY = 13
+    private const val RPC_SEND_VIDEO_TRACK = 15
     private const val RESPONSE_QUIT_SUPER_SCREEN = 10
+    private const val RESPONSE_SEND_VIDEO_TRACK = 11
     private const val RESPONSE_ENTER_SUPER_SCREEN = 22
     private const val ENTER_REASON_MANUAL = 1L
 
@@ -213,6 +220,33 @@ object SuperScreenCodec {
         val errorCode = body.bytes?.let { ProtoLite.fields(it) }
             ?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt() ?: 0
         return VirtualDisplayRpcResponse(requestId, create != null, errorCode)
+    }
+
+    /** `SendVideoTrackRequest` (RpcRequest field 15): select the WebRTC video track of a screen. */
+    fun encodeSendVideoTrack(
+        seq: Long,
+        timestamp: Long,
+        requestId: Long,
+        trackIndices: List<Int>,
+    ): ByteArray {
+        val body = ProtoWriter().apply {
+            trackIndices.forEach { integer(1, it.toLong()) }
+        }.toByteArray()
+        return encodeRequest(seq, timestamp, requestId, RPC_SEND_VIDEO_TRACK, body)
+    }
+
+    /** Parses `SendVideoTrackResponse` (Main 22 RpcResponse field 11). */
+    fun parseVideoTrackResponse(bytes: ByteArray): VideoTrackRpcResponse? {
+        val rpc = ProtoLite.findMessage(bytes, MAIN_RPC_RESPONSE) ?: return null
+        val fields = ProtoLite.fields(rpc) ?: return null
+        val header = fields.firstOrNull { it.number == RPC_HEADER && it.wire == 2 }?.bytes ?: return null
+        val requestId = ProtoLite.fields(header)
+            ?.firstOrNull { it.number == 1 && it.wire == 0 }?.value ?: return null
+        val body = fields.firstOrNull { it.number == RESPONSE_SEND_VIDEO_TRACK && it.wire == 2 }
+            ?.bytes ?: return null
+        val errorCode = ProtoLite.fields(body)
+            ?.firstOrNull { it.number == 1 && it.wire == 0 }?.value?.toInt() ?: 0
+        return VideoTrackRpcResponse(requestId, errorCode)
     }
 
     /** Returns the parsed super-screen response, or null for other Main 22 traffic. */

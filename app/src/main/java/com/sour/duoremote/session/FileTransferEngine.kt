@@ -377,6 +377,92 @@ class FileTransferEngine(
         )
     }
 
+    /**
+     * Pauses or resumes the active transfer without cancelling it.
+     * Uploads stop after the in-flight block is confirmed; downloads hold the block ack so the
+     * host stops sending (the host is stop-and-wait). Works for single files and folders.
+     */
+    @Synchronized
+    fun setPaused(paused: Boolean): Boolean {
+        val active = state.transfer ?: return false
+        if (active.status !in ACTIVE_STATUSES) return false
+        upload?.let { session ->
+            session.paused = paused
+            if (paused) {
+                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "已暂停")
+            } else {
+                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "上传中")
+                if (session.pendingBytes == 0L && active.status == TransferStatus.TRANSFERRING) {
+                    sendNextBlock()
+                }
+            }
+            return true
+        }
+        download?.let { session ->
+            session.paused = paused
+            if (paused) {
+                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "已暂停")
+            } else {
+                flushDownloadHeldAck(session)
+                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "下载中")
+            }
+            return true
+        }
+        folderDownload?.let { folder ->
+            folder.paused = paused
+            if (paused) {
+                updateTransfer(
+                    TransferStatus.TRANSFERRING,
+                    folder.done + folder.currentOffset,
+                    "已暂停",
+                )
+            } else {
+                flushFolderHeldAck(folder)
+                updateTransfer(
+                    TransferStatus.TRANSFERRING,
+                    folder.done + folder.currentOffset,
+                    "下载 ${folder.current?.relPath ?: folder.name}",
+                )
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun flushDownloadHeldAck(session: DownloadSession) {
+        if (session.heldAckRequestId < 0) return
+        val requestId = session.heldAckRequestId
+        val blockId = session.heldAckBlockId
+        val length = session.heldAckLen
+        session.heldAckRequestId = -1
+        sendResponse(
+            requestId,
+            FileResponse.BlockConfirm(
+                id = TaskId(session.id, 0),
+                blockId = blockId,
+                err = FileTransferCodec.FILE_TRANSFER_ERROR_OK,
+                blockLen = length,
+            ),
+        )
+    }
+
+    private fun flushFolderHeldAck(folder: FolderDownloadSession) {
+        if (folder.heldAckRequestId < 0) return
+        val requestId = folder.heldAckRequestId
+        val blockId = folder.heldAckBlockId
+        val length = folder.heldAckLen
+        folder.heldAckRequestId = -1
+        sendResponse(
+            requestId,
+            FileResponse.BlockConfirm(
+                id = TaskId(folder.id, folder.currentIndex),
+                blockId = blockId,
+                err = FileTransferCodec.FILE_TRANSFER_ERROR_OK,
+                blockLen = length,
+            ),
+        )
+    }
+
     /** Removes a finished transfer from the queue view; active transfers must be cancelled first. */
     @Synchronized
     fun clearRecord() {
@@ -513,8 +599,13 @@ class FileTransferEngine(
                 }
                 session.offset = response.resumePoint
                 session.block = 0
-                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "上传中")
-                sendNextBlock()
+                session.pendingBytes = 0L
+                updateTransfer(
+                    TransferStatus.TRANSFERRING,
+                    session.offset,
+                    if (session.paused) "已暂停" else "上传中",
+                )
+                if (!session.paused) sendNextBlock()
             }
 
             is FileResponse.BlockConfirm -> {
@@ -528,8 +619,12 @@ class FileTransferEngine(
                 session.offset += length
                 session.pendingBytes = 0L
                 session.block += 1
-                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "上传中")
-                sendNextBlock()
+                updateTransfer(
+                    TransferStatus.TRANSFERRING,
+                    session.offset,
+                    if (session.paused) "已暂停" else "上传中",
+                )
+                if (!session.paused) sendNextBlock()
             }
 
             is FileResponse.SendResponse -> {
@@ -732,20 +827,31 @@ class FileTransferEngine(
                     }
                     folder.currentOffset += request.data.size
                     folder.nextBlock += 1
-                    updateTransfer(
-                        TransferStatus.TRANSFERRING,
-                        folder.done + folder.currentOffset,
-                        "下载 ${folder.current?.relPath ?: folder.name}",
-                    )
-                    sendResponse(
-                        requestId,
-                        FileResponse.BlockConfirm(
-                            id = request.id,
-                            blockId = request.blockId,
-                            err = FileTransferCodec.FILE_TRANSFER_ERROR_OK,
-                            blockLen = request.data.size,
-                        ),
-                    )
+                    if (folder.paused) {
+                        folder.heldAckRequestId = requestId
+                        folder.heldAckBlockId = request.blockId
+                        folder.heldAckLen = request.data.size
+                        updateTransfer(
+                            TransferStatus.TRANSFERRING,
+                            folder.done + folder.currentOffset,
+                            "已暂停",
+                        )
+                    } else {
+                        updateTransfer(
+                            TransferStatus.TRANSFERRING,
+                            folder.done + folder.currentOffset,
+                            "下载 ${folder.current?.relPath ?: folder.name}",
+                        )
+                        sendResponse(
+                            requestId,
+                            FileResponse.BlockConfirm(
+                                id = request.id,
+                                blockId = request.blockId,
+                                err = FileTransferCodec.FILE_TRANSFER_ERROR_OK,
+                                blockLen = request.data.size,
+                            ),
+                        )
+                    }
                     return
                 }
                 val session = download ?: return
@@ -776,16 +882,23 @@ class FileTransferEngine(
                 }
                 session.offset += request.data.size
                 session.nextBlock += 1
-                updateTransfer(TransferStatus.TRANSFERRING, session.offset, "下载中")
-                sendResponse(
-                    requestId,
-                    FileResponse.BlockConfirm(
-                        id = request.id,
-                        blockId = request.blockId,
-                        err = FileTransferCodec.FILE_TRANSFER_ERROR_OK,
-                        blockLen = request.data.size,
-                    ),
-                )
+                if (session.paused) {
+                    session.heldAckRequestId = requestId
+                    session.heldAckBlockId = request.blockId
+                    session.heldAckLen = request.data.size
+                    updateTransfer(TransferStatus.TRANSFERRING, session.offset, "已暂停")
+                } else {
+                    updateTransfer(TransferStatus.TRANSFERRING, session.offset, "下载中")
+                    sendResponse(
+                        requestId,
+                        FileResponse.BlockConfirm(
+                            id = request.id,
+                            blockId = request.blockId,
+                            err = FileTransferCodec.FILE_TRANSFER_ERROR_OK,
+                            blockLen = request.data.size,
+                        ),
+                    )
+                }
             }
 
             is FileRequest.Complete -> {
@@ -1138,6 +1251,7 @@ class FileTransferEngine(
         var offset: Long = 0L,
         var block: Int = 0,
         var pendingBytes: Long = 0L,
+        var paused: Boolean = false,
     )
 
     private data class DownloadSession(
@@ -1147,6 +1261,10 @@ class FileTransferEngine(
         val output: OutputStream,
         var offset: Long = 0L,
         var nextBlock: Int = 1,
+        var paused: Boolean = false,
+        var heldAckRequestId: Long = -1L,
+        var heldAckBlockId: Int = 0,
+        var heldAckLen: Int = 0,
     )
 
     private data class FolderDownloadSession(
@@ -1163,6 +1281,10 @@ class FileTransferEngine(
         var currentOffset: Long = 0L,
         var currentTotal: Long = 0L,
         var nextBlock: Int = 1,
+        var paused: Boolean = false,
+        var heldAckRequestId: Long = -1L,
+        var heldAckBlockId: Int = 0,
+        var heldAckLen: Int = 0,
     )
 
     private companion object {

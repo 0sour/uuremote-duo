@@ -193,17 +193,19 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 | 5 | `CursorSettingRequest` | body 字段 1 = `cursor_capture`（bool） |
 | 7 | `PrivacyScreenSetting` | 防窥屏/屏幕保护：`1` enable（mode != off），`2` privacy_type（1 关 / 2 隐私保护 / 3 关闭显示屏）；已接 |
 | 8 | `FileTransferFtpRequest` | 文件浏览/传输 |
+| 9 | `ClipboardRequest` | 格式列表/图片/文件（oneof 字段 1..8，见下） |
 | 10 | `ClipboardTextChangeReq` | 剪贴板文本 |
 | 11 | `VirtualMouseSwitchRequest` | body 字段 1 = `enable`（bool） |
 | 12 | `CreateVirtualDisplayRequest` | 创建虚拟屏：`1` repeated `ScreenResolution{1 width,2 height}`，`2` count |
 | 13 | `RemoveVirtualDisplayRequest` | 删除虚拟屏：`1` repeated `screen_id` |
 | 14 | `QuitSuperScreenRequest` | 退出超级屏（空 body） |
+| 15 | `SendVideoTrackRequest` | 多视频轨道：`1` repeated `video_track_index`（int32） |
 | 26 | `EnterSuperScreenRequest` | 进入超级屏：`1` reason=1 手动，`2` `ScreenResolution{1 width,2 height}`，`3` `dpi_scale`（百分比） |
 
 `Main 22` 的 `RpcResponse`：`1: header{1 request_id}`；body 字段随请求类型变化：
 `2` CaptureSetting、`3` PrivateScreenSetting（`1` error_code、`2` req_privacy_type、`3` cur_privacy_type）、
-`4` FileTransferFTP、`8` CreateVirtual、`9` RemoveVirtual、`10` QuitSuper、
-`18` FlipScreen、`22` EnterSuper；body 字段 `1` = `error_code`（0 成功）。
+`4` FileTransferFTP、`5` ClipboardResponse、`8` CreateVirtual、`9` RemoveVirtual、`10` QuitSuper、
+`11` SendVideoTrackResponse（`1 error_code`）、`18` FlipScreen、`22` EnterSuper；body 字段 `1` = `error_code`（0 成功）。
 请求/响应都使用 `Main 21/22` 信封；`CaptureSetting` 的 body 字段 `18` = `fpsCount`（新增）。
 
 `CaptureSetting`（字段 2）的 body：
@@ -282,6 +284,17 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 - **本机发出**：Android 剪贴板为图片 URI 时解码为 ARGB、转 32 位 BI_BITFIELDS BITMAPV4HEADER DIB，
   发送 `FormatList{17}`；主机 `FormatDataAsk` 后回 `FormatDataConfirm` 并按 `DataBlockConfirm` 逐块发送。
 - 文本旧路径 `ClipboardTextChangeReq`（RPC 10）保留；图片路径与文本路径互不覆盖，`viewOnly`/关闭同步时禁用。
+- **剪贴板文件 / 拖放**：`ClipboardRequest` / `ClipboardResponse` 还包含 `4` `FileDescList`、
+  `5` `FileContents`（`flags=1` 查询大小 8 字节小端；`flags=2` 按 `pos_offset/requested_len`
+  读取 ≤64 KiB）、`6` `Cancel`、`7` `DescSegment`（`1 task_id,2 segment_id,3 repeated{1 file_name,2 attributes,3 last_write_time,4 file_size}`）、`8` `AutoSaveComplete`。
+  `FileGroupDescriptorW`(0xc001)/`FileContents`(0xc002) 的 `FormatList{has_action=0}` 是剪贴板文件；
+  `has_action=1` + `drag_drop_action=AutoSave{dest_path=1}` 是拖放自动保存。接收端把安全相对路径写到
+  `Download/DuoRemoteDrop/`，完成后发 `AutoSaveComplete`（拖放）与 `CancelRequest`；发送端在 Android
+  剪贴板含文件 URI 时提供文件列表并响应描述符/内容读取。已在真实主机验证 PC→Duo 文件（150 KB 哈希一致）与文件夹。
+- **多视频轨道**：`SendVideoTrackRequest`（RPC 15）在 Main 7 屏幕出现多个不同 `video_track_index`
+  或当前屏轨道号非 0 时发送当前屏轨道号；响应字段 11 `SendVideoTrackResponse{error_code}`。
+- **主机系统指标**：协议就绪后发送 `Main 13 SystemMetrics{metrics=[1 GENERAL,2 SETTING]}`；响应
+  `GeneralMetric{1 support_touch,2 system_sound_support,3 win_os_ver}` 解析并在串流设置→主机→主机信息显示。
 
 ## 7. `ConnectOptions`（申请控制权附件）
 

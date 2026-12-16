@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sour.duoremote.data.DuoSettings
 import com.sour.duoremote.data.MemberState
+import com.sour.duoremote.protocol.proto.HostGeneralMetrics
 import com.sour.duoremote.session.SessionController
 import com.sour.duoremote.ui.components.feedbackAction
 import com.sour.duoremote.ui.input.GamepadStyle
@@ -222,6 +223,20 @@ class StreamSettingsState(private val version: String = "") {
         }
     }
 
+    /** Mirrors Main 13 host general metrics into the read-only host info row. */
+    fun syncHostInfo(metrics: HostGeneralMetrics?) {
+        val value = if (metrics == null) {
+            "—"
+        } else {
+            buildString {
+                append("Windows 版本码 ").append(metrics.winOsVersion)
+                if (metrics.supportTouch) append(" · 触屏")
+                if (metrics.systemSoundSupport != 0) append(" · 声音支持 ${metrics.systemSoundSupport}")
+            }
+        }
+        updateByTitle("host", "主机信息") { it.copy(value = value) }
+    }
+
     /** Mirrors the local scheduled-shutdown countdown into the host category row. */
     fun syncShutdown(minutes: Int) {
         val selected = when (minutes) {
@@ -362,6 +377,12 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
                 options = listOf("关闭", "30 分钟", "1 小时", "2 小时"),
                 selected = 0,
                 action = StreamSettingAction.SHUTDOWN_TIMER,
+            ),
+            StreamSettingRow(
+                "主机信息",
+                "主机通过 Main 13 SystemMetrics 上报的系统能力",
+                StreamSettingType.FIXED,
+                value = "—",
             ),
         ),
     ),
@@ -606,6 +627,9 @@ fun StreamSettingsDrawer(
     }
     LaunchedEffect(session.shutdownScheduledMinutes) {
         state.syncShutdown(session.shutdownScheduledMinutes)
+    }
+    LaunchedEffect(session.hostGeneral) {
+        state.syncHostInfo(session.hostGeneral)
     }
 
     Column(

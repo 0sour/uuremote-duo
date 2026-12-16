@@ -7,7 +7,7 @@ enum class TransferDirection { DOWNLOAD, UPLOAD }
 
 enum class TransferItemType { FILE, FOLDER }
 
-enum class QueueTaskStatus { WAITING, ACTIVE }
+enum class QueueTaskStatus { WAITING, ACTIVE, PAUSED }
 
 enum class TransferHistoryStatus { COMPLETED, FAILED, CANCELED }
 
