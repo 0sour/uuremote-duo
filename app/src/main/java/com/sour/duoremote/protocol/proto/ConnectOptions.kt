@@ -22,6 +22,9 @@ object ConnectOptions {
         fps: Int = 60,
         quality: Int = 3,
         maxBitrateMbps: Int = 0,
+        codec: String = "h264",
+        trueColor: Boolean = false,
+        hdr: Boolean = false,
         features: FeatureFlags = FeatureFlags(),
         captureType: Int = CAPTURE_DESKTOP,
         typeValue: Int = -1,
@@ -61,7 +64,9 @@ object ConnectOptions {
             integer(4, 4)
             message(5, localResolution)
             message(6, requestedResolution)
+            integer(7, (if (trueColor) 3 else 1).toLong())
             if (maxBitrateMbps > 0) integer(8, maxBitrateMbps.toLong())
+            if (hdr) integer(9, 1)
             // Keep the host out of automatic frame-quality mode and pin the frame counter to the
             // requested cadence. doke69 sets these explicitly; omitting them lets the host
             // reconfigure video settings on its own.
@@ -69,18 +74,30 @@ object ConnectOptions {
             integer(11, fps.toLong())
         }.toByteArray()
 
-        val decoder = ProtoWriter().apply {
-            integer(1, fps.toLong())
-            integer(2, 1)
-            integer(3, width.toLong())
-            integer(4, height.toLong())
-        }.toByteArray()
+        val codecTypes = buildList {
+            // Offer the selected codec first; keep H.264 as a decoder fallback so a host
+            // without HEVC can still negotiate H.264 when H.265 was requested.
+            if (codec == "h265") add(2)
+            add(1)
+        }
+        val chromaFormats = if (trueColor) listOf(3, 1) else listOf(1)
+        val decoders = codecTypes.flatMap { codecType ->
+            chromaFormats.map { chroma ->
+                ProtoWriter().apply {
+                    integer(1, fps.toLong())
+                    integer(2, codecType.toLong())
+                    integer(3, width.toLong())
+                    integer(4, height.toLong())
+                    integer(5, chroma.toLong())
+                }.toByteArray()
+            }
+        }
 
         return ProtoWriter().apply {
             integer(1, captureType.toLong())
             integer(2, typeValue.toLong())
             message(3, capture)
-            message(4, decoder)
+            decoders.forEach { message(4, it) }
             integer(8, 2)
             if (!deviceId.isNullOrBlank()) text(9, deviceId)
             // 1 = ControlConnectType_NORMAL; the host uses the same field to distinguish

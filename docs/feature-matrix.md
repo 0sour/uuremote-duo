@@ -11,7 +11,7 @@
 > - 屏幕：Main 7 屏幕列表切换（`CaptureSetting.screen_id`）、本地旋转 0/90/180/270（180° EGL 镜像）、切屏/退超级屏后恢复原生采集；超级屏进入/退出/分辨率/缩放（100/125/150/175/200，无刷新率）；虚拟屏创建/删除 RPC 12/13（单测通过，待真机复测）。
 > - 文件传输新流程：首页三入口、队列/历史持久化、两步选文件/位置、本机按存储卷浏览（所有文件访问权限）；协议与队列已实现，真实主机端到端待复测。
 > - H.264 SDP 手工加 RTX 已修复周期性 ~3s 卡顿；设置与串流设置亮度调整、内置拼音键盘已移除。
-> - 已知未完成项（路线图）：多视频轨道、拖放/剪贴板文件、断点续传、H.265/HDR、关机/终端/端口映射、更新/多语言/指标；WOL 暂不做。
+> - 已知未完成项（截至 12-15）：多视频轨道、拖放/剪贴板文件、断点续传、H.265/HDR、关机/终端/端口映射、更新/多语言/指标；WOL 暂不做（12-16 已补齐剪辑板文件/暂停继续/H.265/HDR/真彩等，见下方记录）。
 >
 > **2026-12-16 记录（安全设置补齐 + 实机复测）：**
 > - 断开后锁屏：全局设置「安全 → 断开后锁屏」与串流设置「安全 → 断开后锁屏」共用 `DuoSettings.lockOnDisconnect`；协议为 SimpleAction 19 `SET_AUTO_LOCK`（CONTROL binary，params 字段 5 = 2 开 / 1 关），握手就绪时按保存值下发（默认也发 1 清残留），切换时重发。
@@ -25,6 +25,13 @@
 > - 下载暂停/继续：下载暂停挂起 BlockConfirm，上传暂停停在已确认块，队列 UI 增加暂停/继续；取消后的跨任务断点续传未支持。
 > - 多轨/主机指标：SendVideoTrackRequest（RPC 15）按当前屏 video_track_index 发送；Main 13 SystemMetrics 通用指标解析并在主机信息行显示。
 > - 新协议尚未在真实主机触发防窥屏/断开锁屏/重启/关机/剪贴板图片/文件发送/下载暂停长时间效果，待用户复测。
+>
+> **2026-12-16 记录（H.265 / HDR / 真彩）：**
+> - 设置：`DuoSettings.codec`（h264/h265）、`trueColor`、`hdr` 持久化；全局设置 → 画面与串流设置 → 画面均可选 H.264/H.265、真彩 4:4:4、HDR（标注重连后生效），恢复默认还原为 H.264/SDR/4:2:0。
+> - 协议：`ConnectOptions` 发送 `CaptureParams.chroma_format`（7=3/1）、`enable_hdr`（9）与按编码/色度展开的重复 `DecoderCap`（2=codec_type 1/2、5=chroma_format 1/3）；`CaptureSettingRequest` 同步发送 7/11/13（codec_type 1=H264/2=H265）；`CaptureSettingSync` 解析色度/码率/DPI。
+> - 信令：`streamer_data` 的 `frame_quality_capability` 按所选编码补充 H.265 行，真彩/HDR 补充 4:4:4 与 10-bit 能力行并保留 4:2:0/8-bit 回退；启用 HDR 时显示 `hdr=1`。
+> - RTC：H.265 优先 offer + H.265 RTX，同时在 offer 中保留 H.264 + RTX 作为回退；SDP 规范化 H.265 fmtp（Main/SRST）；answer 校验 H.265 参数/视频 m-line=0，H.264 回退可继续；`DefaultVideoDecoderFactory` 使用 MediaCodec 硬解。
+> - 单测覆盖 ConnectOptions/StreamerCapability/VideoCodecPreferences/H264RtxSdp/VideoAnswerSdp/SuperScreenCodec/CaptureSettingSync/串流设置同步；真实主机 H.265/HDR/真彩效果待复测（取决于电脑编码器与 Duo 硬解/屏幕能力）。
 
 ## 0. 参考项目
 
@@ -84,12 +91,13 @@
 | 超级屏 | 官方 | ✅ | P1 | 串流菜单→超级屏独立面板（总开关 + 分辨率完整 picker + 缩放 100/125/150/175/200，无刷新率）；全局设置新增「超级屏」分页；Enter/Quit RPC 26/14 + CaptureSetting，TEXT PPID51；缩放直接发 `dpi_scale` 百分比；RP Duo 复测通过 |
 | 虚拟屏创建 / 删除 | 官方 | 🟢 | P2 | 屏幕面板：创建 1920×1080（RPC 12）、按行删除（RPC 13）；虚拟屏 ≤3、物理+虚拟 ≤5；超级屏/仅观看禁用；编解码与状态机单测通过，真实主机待复测 |
 | 多视频轨道 / 多屏页签 | 官方 / uux | ⬜ | P2 | 单轨道切屏已可用；多 `video_track_index` / `SendVideoTrackRequest` 与独立窗口未接 |
-| H.265 / AV1 | YOUYOU | ⬜ | P2 | 需服务端协商与硬解能力 |
+| H.265 / HEVC | YOUYOU | 🟢 | P2 | 设置/ConnectOptions/streamer 能力/SDP H.265+RTX/answer 校验/回退 H.264 已实现并单测；MediaCodec 硬解；真实主机待复测 |
+| AV1 | 官方 | ⬜ | P2 | 未接 |
 | 4K / 144Hz | 官方 | ⬜ | P2 | 协议档位 + 解码/带宽 |
 | 直接触摸视频（绝对鼠标） | 官方 | ✅ | P1 | 设置开启后：单指点按左键、拖动移动、长按拖拽、双指滚动/轻点右键；按 FIT 黑边裁掉。真机已验证移动+点击打开窗口，并同步触摸板光标位置 |
 | 观看模式（仅观看） | 官方 | ✅ | P1 | 客户端门控：开启时释放并拦截键鼠/触屏/手柄/文字，暂停剪贴板；控制中心与设置均可切换。RP Duo 真机验证：触摸板滑动前后上屏 0 像素变化；非被控端强制 |
 | 画面缩放 / 1:1 | 官方 | ✅ | P1 | 适应/铺满/原始三档；本地即时生效、不重连。RP Duo 4:3 下屏验证 fit 上下黑边、fill 左右裁切。按帧尺寸计算 SurfaceView 尺寸，避免 fillMaxSize 覆盖缩放模式 |
-| 真彩 / HDR | 官方 | ⬜ | P2 | 4:4:4、HDR 采集/解码；需被控端能力协商 |
+| 真彩 4:4:4 / HDR | 官方 / uux | 🟢 | P2 | 设置/ConnectOptions chroma_format+enable_hdr/CaptureSetting 7+11+13/能力协商/解码器能力行已实现并单测；需电脑与设备支持，真机待复测 |
 | 小窗模式 | 官方 | 🟢 | P2 | 单屏串流按 Home 进入画中画，隐藏工具箱只保留视频；Duo 真机验证 |
 | 多屏页签 / 独立窗口 | 官方 / uux | ⬜ | P2 | 顶部屏页签、拖出独立窗口；依赖多显示器 RPC |
 | 麦克风 / 语音 | 官方 | ⬜ | P2 | v1 明确不采集 |
@@ -214,7 +222,7 @@
 
 ### P2 — 对标官方/增强
 
-- H.265、4K/144
+- 4K/144、AV1（H.265 已接）
 - 拖放、剪贴板文件
 - 实体手柄 → 键鼠模拟（内置模板）；触屏虚拟按键/轮盘/宏编辑器不做
 - 手柄当键鼠模式

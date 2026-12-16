@@ -13,6 +13,9 @@ data class CaptureSettingSync(
     val resolutionType: Int,
     val width: Int,
     val height: Int,
+    val chromaFormat: Int = 0,
+    val bitrateMbps: Int = 0,
+    val dpiScale: Int = 0,
 )
 
 object CaptureSettingSyncCodec {
@@ -24,16 +27,31 @@ object CaptureSettingSyncCodec {
         var resolutionType = 0
         var width = 0
         var height = 0
+        var chromaFormat = 0
+        var bitrateMbps = 0
+        var dpiScale = 0
         for (field in ProtoLite.fields(body) ?: return null) {
             if (field.wire != 0) continue
             when (field.number) {
                 1 -> fps = field.value.toInt()
                 2 -> quality = field.value.toInt()
+                3 -> chromaFormat = field.value.toInt()
+                4 -> bitrateMbps = field.value.toInt()
                 5 -> width = field.value.toInt()
                 6 -> height = field.value.toInt()
                 7 -> resolutionType = field.value.toInt()
+                8 -> dpiScale = field.value.toInt()
             }
         }
-        return CaptureSettingSync(fps, quality, resolutionType, width, height)
+        return CaptureSettingSync(
+            fps,
+            quality,
+            resolutionType,
+            width,
+            height,
+            chromaFormat,
+            bitrateMbps,
+            dpiScale,
+        )
     }
 }

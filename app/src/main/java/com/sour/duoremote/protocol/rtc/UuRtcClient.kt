@@ -35,6 +35,7 @@ class UuRtcClient(
     context: Context,
     private val eglContext: EglBase.Context,
     private val listener: Listener,
+    private val preferredCodec: String = VideoCodecPreferences.H264,
 ) {
 
     interface Listener {
@@ -292,9 +293,15 @@ class UuRtcClient(
                 }
             },
         )
-        val preferred = VideoCodecPreferences.h264WithRtx(videoCodecs)
+        var preferred = VideoCodecPreferences.withRtx(videoCodecs, preferredCodec)
         if (preferred.isNotEmpty()) {
-            runCatching { video.setCodecPreferences(preferred) }
+            val applied = runCatching { video.setCodecPreferences(preferred) }.isSuccess
+            if (!applied && preferredCodec == VideoCodecPreferences.H265) {
+                // Synthetic H.265 capability unsupported by this native build: keep H.264
+                // working instead of failing the session.
+                preferred = VideoCodecPreferences.h264WithRtx(videoCodecs)
+                if (preferred.isNotEmpty()) runCatching { video.setCodecPreferences(preferred) }
+            }
         }
         connection.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
@@ -312,7 +319,17 @@ class UuRtcClient(
 
         connection.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription) {
-                val munged = SessionDescription(sdp.type, H264RtxSdp.addH264Rtx(sdp.description))
+                val raw = sdp.description
+                val offerHasH265 = raw.lineSequence().any {
+                    it.startsWith("a=rtpmap:") && it.contains(" H265/")
+                }
+                val munged = SessionDescription(
+                    sdp.type,
+                    H264RtxSdp.prepareOffer(
+                        raw,
+                        if (offerHasH265) VideoCodecPreferences.H265 else VideoCodecPreferences.H264,
+                    ),
+                )
                 connection.setLocalDescription(object : SdpObserver {
                     override fun onCreateSuccess(description: SessionDescription) = Unit
                     override fun onSetSuccess() {
@@ -340,6 +357,13 @@ class UuRtcClient(
             "answer" -> {
                 val sdp = data.stringOrNull("sdp") ?: return
                 recordSdpSummary("answer", sdp)
+                VideoAnswerSdp.validate(sdp, preferredCodec)?.let {
+                    throw IllegalStateException(it)
+                }
+                OpsTrace.record(
+                    "video_codec_negotiated",
+                    "requested=$preferredCodec;negotiated=${VideoAnswerSdp.negotiatedCodec(sdp)}",
+                )
                 setRemote(SessionDescription(SessionDescription.Type.ANSWER, sdp), answer = true)
             }
 
@@ -372,6 +396,7 @@ class UuRtcClient(
 
     private fun recordSdpSummary(label: String, sdp: String) {
         var h264 = 0
+        var h265 = 0
         var rtx = 0
         var nack = 0
         var pli = 0
@@ -380,6 +405,7 @@ class UuRtcClient(
             if (line.startsWith("a=rtpmap:")) {
                 when {
                     line.contains(" H264/") -> h264++
+                    line.contains(" H265/") || line.contains(" HEVC/") -> h265++
                     line.contains(" rtx/") -> rtx++
                 }
             } else if (line.startsWith("a=rtcp-fb:")) {
@@ -390,7 +416,7 @@ class UuRtcClient(
                 }
             }
         }
-        OpsTrace.record("sdp_$label", "h264=$h264;rtx=$rtx;nack=$nack;pli=$pli;fir=$fir")
+        OpsTrace.record("sdp_$label", "h264=$h264;h265=$h265;rtx=$rtx;nack=$nack;pli=$pli;fir=$fir")
     }
 
     private fun setRemote(description: SessionDescription, answer: Boolean) {

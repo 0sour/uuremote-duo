@@ -159,7 +159,7 @@ fun SettingsTopPreview(
                     color = colors.textTertiary,
                 )
                 Text(
-                    "${resolutionLabel(settings.resolution)} · ${settings.fps} FPS · ${qualityLabel(settings.quality)}",
+                    "${resolutionLabel(settings.resolution)} · ${settings.fps} FPS · ${qualityLabel(settings.quality)} · ${if (settings.codec == "h265") "H.265" else "H.264"}",
                     style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 28.sp),
                     color = colors.textPrimary,
                     modifier = Modifier.padding(top = 8.dp),
@@ -710,6 +710,24 @@ internal fun settingsRows(
                 { if (it == 0) "自动" else "$it Mbps" },
                 vip = { it > 0 },
             ) { onChange(settings.copy(bitrateMbps = it)) },
+            choiceRow(
+                "视频编码",
+                "H.265 更省带宽；需电脑与设备硬解支持，重连后生效",
+                if (settings.codec == "h265") "H.265" else "H.264",
+                listOf("h264", "h265"),
+                if (settings.codec == "h265") "h265" else "h264",
+                { if (it == "h265") "H.265" else "H.264" },
+            ) { onChange(settings.copy(codec = it)) },
+            boolRow(
+                "真彩 4:4:4",
+                "请求 4:4:4 色度；需电脑与设备支持，重连后生效",
+                settings.trueColor,
+            ) { onChange(settings.copy(trueColor = it)) },
+            boolRow(
+                "HDR",
+                "请求 10-bit HDR 采集；需电脑与 HDR 显示支持，重连后生效",
+                settings.hdr,
+            ) { onChange(settings.copy(hdr = it)) },
             choiceRow(
                 "画面缩放",
                 "适应 / 铺满 / 原始比例",

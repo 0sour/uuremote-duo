@@ -25,6 +25,12 @@ data class DuoSettings(
     val fps: Int = 60,
     val quality: String = "hd",
     val bitrateMbps: Int = 0,
+    /** Preferred video codec: h264 (default/fallback) or h265 (HEVC). */
+    val codec: String = "h264",
+    /** Request 4:4:4 chroma (true color) from the host encoder. */
+    val trueColor: Boolean = false,
+    /** Request 10-bit HDR capture from the host encoder. */
+    val hdr: Boolean = false,
     val videoScale: String = "fit",
     val audio: Boolean = true,
     val autoReconnect: Boolean = true,
@@ -88,6 +94,9 @@ class SettingsStore(private val context: Context) {
                 fps = prefs[KEY_FPS] ?: 60,
                 quality = prefs[KEY_QUALITY] ?: "hd",
                 bitrateMbps = prefs[KEY_BITRATE] ?: 0,
+                codec = prefs[KEY_CODEC] ?: "h264",
+                trueColor = prefs[KEY_TRUE_COLOR] ?: false,
+                hdr = prefs[KEY_HDR] ?: false,
                 videoScale = prefs[KEY_VIDEO_SCALE] ?: "fit",
                 audio = prefs[KEY_AUDIO] ?: true,
                 autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
@@ -129,6 +138,9 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_FPS] = settings.fps
             prefs[KEY_QUALITY] = settings.quality
             prefs[KEY_BITRATE] = settings.bitrateMbps
+            prefs[KEY_CODEC] = if (settings.codec == "h265") "h265" else "h264"
+            prefs[KEY_TRUE_COLOR] = settings.trueColor
+            prefs[KEY_HDR] = settings.hdr
             prefs[KEY_VIDEO_SCALE] = settings.videoScale
             prefs[KEY_AUDIO] = settings.audio
             prefs[KEY_AUTO_RECONNECT] = settings.autoReconnect
@@ -213,6 +225,9 @@ class SettingsStore(private val context: Context) {
         val KEY_FPS = intPreferencesKey("fps")
         val KEY_QUALITY = stringPreferencesKey("quality")
         val KEY_BITRATE = intPreferencesKey("bitrate_mbps")
+        val KEY_CODEC = stringPreferencesKey("video_codec")
+        val KEY_TRUE_COLOR = booleanPreferencesKey("true_color")
+        val KEY_HDR = booleanPreferencesKey("hdr")
         val KEY_VIDEO_SCALE = stringPreferencesKey("video_scale")
         val KEY_AUDIO = booleanPreferencesKey("audio")
         val KEY_AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")

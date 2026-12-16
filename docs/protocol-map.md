@@ -46,7 +46,7 @@
 | 15 | `system_state_change` | H→C | 部分 | 见 §3；光标已处理，sd_state/permission 已加探针（待构建） |
 | 16 | `query_system_state` | C→H | 未用 | 主动查询系统状态（安全桌面、权限、隐私屏等） |
 | 17 | `clipboard_change` | 双向 | 未用 | 官方剪贴板同步的另一条路径；我们走 RPC 10 |
-| 18 | `codec_negotiation` | 双向 | 未用 | 会话中编码协商/切换。H264-only offer 下理论上不触发，但收到要记录 |
+| 18 | `codec_negotiation` | 双向 | 未用 | 会话中编码协商/切换。2026-12-16 起 offer 可选 H.265（保留 H.264 回退），收到仍记录 |
 | 19 | `capture_config_response` | 双向 | 未用 | 对 `capture_config` 的应答 |
 | 20 | `input_event` | C→H | 已用 | 触摸：`InputEvent { 1: TouchEvent }`，原生触摸快照 |
 | 21 | `rpc_request` | 双向 | 部分 | 见 §6；我们只实现文件 FTP、剪贴板 |
@@ -221,6 +221,10 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 | 8 | max_custom_bitrate |  |  |
 | 9 | dpi_scale |  |  |
 
+2026-12-16 起 `CaptureSetting` 随画质/超级屏/切屏请求携带 `7=chroma_format`（3 或 1）、
+`11=enable_hdr`（仅 HDR 开启时写 1）、`13=codec_type`（1=H264、2=H265）；`Main 25` 同步消息
+也解析 3=chroma、4=bitrate、8=dpi。
+
 `CaptureSetting` 与 `ConnectOptions` 里的 `CaptureParams` **不是同一个消息**：前者是 RPC，可带
 `screen_id`、在会话中重新指定采集屏；后者只在申请控制权时发一次。官方客户端在会话中改画质/
 帧率/光标/屏幕走的是前者。我们的 `FileTransferCodec` 已有 `Main 21` 信封和 request_id 机制，
@@ -320,9 +324,9 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 | 4 | `ChooseType`：1 DEFAULT、2 FOLLOW_LOCAL、3 FOLLOW_REMOTE、4 RESOLUTION | **2026-12-14 改为 4** | 2 会让主机跟随客户端显示自行决定尺寸/重配 |
 | 5 | `local_resolution` | 已用 | 本地显示能力 |
 | 6 | `choose_resolution` | 已用 | 请求输出尺寸 |
-| 7 | `chroma_format` | 未发 | 官方可选 4:2:0 等 |
+| 7 | `chroma_format` | 已发 | 1=4:2:0、3=4:4:4（真彩）；默认发 1 |
 | 8 | `max_custom_bitrate`（bps） | 可选 | 画质 6 时用 |
-| 9 | `enable_hdr` | 未发 | HDR |
+| 9 | `enable_hdr` | 已发 | 仅开启 HDR 时发 true |
 | 10 | `auto_frame_quality` | **未发** | 参考客户端显式发 0，避免主机进入自动画质模式 |
 | 11 | `fpsCount` | **未发** | 参考客户端显式发目标 fps，固定帧计数 |
 
@@ -331,6 +335,10 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 
 `ChooseType=2`（FOLLOW_LOCAL）会让主机跟随客户端显示自行决定尺寸/重配；参考客户端明确用 4
 （RESOLUTION）并把目标尺寸放在 5/6。我们此前的 1080p 路径用的是 2，是本次重点验证项。
+
+`DecoderCap`（ConnectOptions field 4，repeated）：字段 1=fps、2=codec_type（1=H264/2=H265）、
+3/4=宽高、5=chroma_format（1=420/3=444）。2026-12-16 起按所选编码展开：H.265 时先发 H265
+再保留 H264 回退，真彩时每个编码同时带 3 与 1 两个色度行。
 
 `ConnectOptions` 里的 `cursor_capture=1` 不是最终裁决：官方在控制会话建立后还会发
 `CursorSetting{cursor_capture:true}`（`Main 21` 字段 5）。2026-12-14 最终采用：
@@ -344,11 +352,13 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
 
 1. **采集源会被主机切换**：窗口/MuMu/安全桌面都会改变采集源，`Main 8` 会通知；忽略就表现为周期性卡住。
 2. **`ConnectOptions` 不是采集源的最终裁决**：官方在会话中仍会发 `CaptureDesktop`；连上后应显式发一次。
-3. **H.264 默认没有 RTX，但可以手工加**：SDK 的 receiver capabilities 只有 VP8 的 `rtx@97`，
-   `VideoCodecPreferences` 加不了 H264 RTX；但在 `setLocalDescription` 前把 offer 的
-   `m=video` 加上 `a=rtpmap:<pt> rtx/90000` + `a=fmtp:<pt> apt=<h264-pt>`，主机 answer 会回
+3. **H.264/H.265 默认没有 RTX，但可以手工加**：SDK 的 receiver capabilities 只有 VP8 的 `rtx@97`，
+   `VideoCodecPreferences` 加不了 H264/H265 RTX；但在 `setLocalDescription` 前把 offer 的
+   `m=video` 加上 `a=rtpmap:<pt> rtx/90000` + `a=fmtp:<pt> apt=<primary-pt>`，主机 answer 会回
    `rtx=1`。2026-12-14 实测：加完后 3 秒停帧消失，最大 gap 146ms，`nack` 开始工作，
-   `lost` 涨但被重传消化，`pli=0`。见 `H264RtxSdp`。
+   `lost` 涨但被重传消化，`pli=0`。2026-12-16 起 `H264RtxSdp.prepareOffer` 同时为 H.265 与
+   H.264 补 RTX，并把 H.265 fmtp 规范为 `profile-id=1;tier-flag=0;level-id=123;tx-mode=SRST;sprop-max-don-diff=0`；
+   H.265 请求优先 offer H.265，同时保留 H.264 作为回退，answer 为 H.264 时仍可正常播放。
 4. **`packetsLost=0` 不等于没丢包**：长 gap 期间 `rxf` 停、`rxp` 涨、`nack=0`、`pli` 在恢复时 +1，
    是“单包丢失 + 无 RTX + 队头阻塞”的典型表现，不是主机停采。加 H264 RTX 后同一主机的
    `lost=115`、`nack=3`、最大 gap 146ms，证实了这一点。
@@ -358,8 +368,9 @@ CaptureChange { 1: capture_type, 2: type_value, 3: desc }
    若仍周期性重配，下一层要看主机 `CaptureSetting`/`CaptureChange`，不要把 10/11 当唯一解。
 7. **`capture_setting_sync`（Main 25）会告诉主机真实 fps/画质/分辨率**：我们忽略后，设置页显示可能与主机实际不一致；
    会话中改设置也不能只靠重连。
-8. **`codec_negotiation`（Main 18）**：会话中可能切换编码；H264-only offer 下暂不应触发，但收到必须记录，
-   否则解码器可能突然收到不认识的码流。
+8. **`codec_negotiation`（Main 18）**：会话中可能切换编码；2026-12-16 起 offer 可选 H.265（含 H.264
+   回退），若主机拒绝 H.265 会返回 H.264 或 m=video 0；客户端的 `VideoAnswerSdp` 会校验并把不兼容
+   参数转成可操作的错误提示，收到 Main 18 仍必须记录。
 9. **安全桌面/权限/隐私屏**（§3 的 1/3/5）：UAC、锁屏、采集权限被拒时可能直接没有帧，不能当网络问题查。
 10. **没有“主机光标坐标”这条管线**：官方 `CursorShape` 的 `pos_x/y` 是热点，`cursor_change` JSON
     只有 `cursor_type`；官方自己用 `PointerMouseView` 本地画。`VirtualMouseSwitchReq` 是主机虚拟鼠标

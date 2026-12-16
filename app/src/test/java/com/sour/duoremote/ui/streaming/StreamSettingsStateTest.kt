@@ -51,4 +51,23 @@ class StreamSettingsStateTest {
         assertEquals(1, row.selected)
         assertEquals("已开启隐私保护", row.desc)
     }
+
+    @Test
+    fun syncsCodecTrueColorAndHdrIntoPictureRows() {
+        val state = StreamSettingsState("test")
+        state.syncFrom(
+            StreamingUiState(),
+            com.sour.duoremote.data.DuoSettings(
+                codec = "h265",
+                trueColor = true,
+                hdr = true,
+            ),
+        )
+        val picture = state.categories.first { it.id == "picture" }
+        val codec = picture.rows.first { it.title == "编码" }
+        assertEquals(1, codec.selected)
+        assertEquals(StreamSettingAction.CODEC, codec.action)
+        assertTrue(picture.rows.first { it.title == "真彩 4:4:4" }.on)
+        assertTrue(picture.rows.first { it.title == "HDR" }.on)
+    }
 }

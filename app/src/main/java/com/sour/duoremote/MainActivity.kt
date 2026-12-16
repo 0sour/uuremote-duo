@@ -357,6 +357,9 @@ class MainActivity : ComponentActivity() {
                     gamepadEmulation = saved.gamepadEmulation,
                     audioPlayback = saved.audio && !streamingUi.muted,
                     lockOnDisconnect = saved.lockOnDisconnect,
+                    codec = saved.codec,
+                    trueColor = saved.trueColor,
+                    hdr = saved.hdr,
                 )
             }
         }
@@ -489,6 +492,9 @@ class MainActivity : ComponentActivity() {
                                     gamepadEmulation = duoSettings.gamepadEmulation,
                                     audioPlayback = duoSettings.audio && !streamingUi.muted,
                                     lockOnDisconnect = duoSettings.lockOnDisconnect,
+                                    codec = duoSettings.codec,
+                                    trueColor = duoSettings.trueColor,
+                                    hdr = duoSettings.hdr,
                                 )
                             }
                         }
@@ -3095,6 +3101,9 @@ class MainActivity : ComponentActivity() {
             gamepadEmulation = resolved.gamepadEmulation,
             audioPlayback = resolved.audio && !streamingUi.muted,
             lockOnDisconnect = resolved.lockOnDisconnect,
+            codec = resolved.codec,
+            trueColor = resolved.trueColor,
+            hdr = resolved.hdr,
         )
         lifecycleScope.launch { settingsStore.save(resolved) }
     }
@@ -3196,6 +3205,9 @@ class MainActivity : ComponentActivity() {
         val fps: Int,
         val quality: Int,
         val bitrateMbps: Int,
+        val codec: String,
+        val trueColor: Boolean,
+        val hdr: Boolean,
     )
 
     private fun DuoSettings.captureSpec(): CaptureSpec {
@@ -3215,6 +3227,9 @@ class MainActivity : ComponentActivity() {
             fps = fps,
             quality = qualityValue,
             bitrateMbps = bitrateMbps,
+            codec = if (codec == "h265") "h265" else "h264",
+            trueColor = trueColor,
+            hdr = hdr,
         )
     }
 
@@ -3236,6 +3251,9 @@ class MainActivity : ComponentActivity() {
             fps = spec.fps,
             quality = spec.quality,
             maxBitrateMbps = spec.bitrateMbps,
+            codec = spec.codec,
+            trueColor = spec.trueColor,
+            hdr = spec.hdr,
             captureType = if (fileTransfer) {
                 ConnectOptions.CAPTURE_FILE_TRANSFER
             } else {
@@ -3256,6 +3274,9 @@ class MainActivity : ComponentActivity() {
             height = spec.height,
             fps = spec.fps,
             quality = spec.quality,
+            codec = spec.codec,
+            trueColor = spec.trueColor,
+            hdr = spec.hdr,
         )
     }
 

@@ -41,7 +41,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 它直接实现 UU 远程的主控协议与标准 Android WebRTC，不依赖官方 Android 客户端，也不使用官方 `libstreamer.so`：
 
 - **双屏**：上屏只读视频/摘要/流程概览，下屏是唯一操作面；单屏时整个屏幕是唯一操作面。
-- **串流**：UU 信令 + WebRTC H.264/Opus；支持分辨率、帧率、画质、码率、画面缩放、主机光标合成、屏幕切换/本地旋转、超级屏与虚拟屏。
+- **串流**：UU 信令 + WebRTC H.264/H.265/Opus；支持分辨率、帧率、画质、码率、编码（H.264/H.265）、真彩 4:4:4、HDR、画面缩放、主机光标合成、屏幕切换/本地旋转、超级屏与虚拟屏。
 - **串流内左侧栏**：串流设置、文件传输、屏幕、超级屏、复制诊断、断开串流；触摸优先，串流时实体手柄直通远端。
 - **本地优先**：设置、文件传输、屏幕与超级屏面板都能在不退出串流的情况下操作。
 - **手柄优先**：主页/设置/账号/设备管理/文件页等本地页面保留焦点环与实体手柄导航（方向键/左摇杆移动、B 确认、A 返回、L1/R1 分类、L2/R2 子页）。
@@ -69,7 +69,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 登录 | 扫码登录、短信登录、token 持久化；登录页支持单屏二维码 |
 | 界面 | LumaDuo 风格壳层（左侧导航 + 顶栏 + 模式栏）；全局设置 8 类（画面/屏幕/超级屏/外设/安全/网络/外观/关于）；串流内设置 480px 左侧栏两级分类，按 1280×960 下屏原生比例设计 |
 | 设备 | 设备列表、在线状态、手动刷新、连接偏好摘要；设备管理页支持重命名、重启、从账号移除（带确认）；在线优先/按名称/最近连接排序 |
-| 串流 | 加入房间、信令、control、WebRTC H.264/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps；H.264 SDP 手工协商 RTX 修复周期性 ~3s 卡顿 |
+| 串流 | 加入房间、信令、control、WebRTC H.264/H.265/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps、H.264/H.265、真彩 4:4:4、HDR；H.264/H.265 SDP 手工协商 RTX 修复周期性 ~3s 卡顿 |
 | 会员 | 读取昵称、`member_type`、试用状态与到期时间；免费版连接时按 30 帧 / 高清 / 自动码率收敛，VIP / SVIP 保留保存值；不做客户端校验绕过 |
 | 双屏/单屏 | 上屏 Activity 只读视频/摘要；下屏 Presentation 承载完整 UI；单屏由上屏或下屏作为唯一宿主 |
 | 屏幕切换 | 串流左侧栏「屏幕」列出 Main 7 屏幕源，按 `CaptureSetting.screen_id` 切屏；切屏/退出超级屏后按 follow-remote 恢复原生完整采集 |
@@ -104,6 +104,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | SendToRom 兜底 | `text_input` 失败回退 TEXT 通道，未做真机故障注入 |
 | 双屏热插拔 | Presentation 随 display 增减重建，未做完整拔插压力测试 |
 | 码率逐档 | 自动 / 20 / 50 / 100 / 200 / 500 Mbps 选项存在，未逐档长期观察 |
+| H.265 / HDR / 真彩 | 全局设置「画面」与串流设置「画面」可选 H.264/H.265、真彩 4:4:4、HDR（重连后生效）；ConnectOptions/CaptureSetting/能力协商/H.265+RTX offer/answer 校验已实现并单测；H.265 保留 H.264 回退；需电脑与设备硬解/显示支持，真实主机效果待复测 |
 | 会员字段 | 解析按 UU 4.50.1 字段实现；旧版响应缺少 `member_type` 时视为未知并保留 VIP 画质 |
 
 ### 首个发布版范围之外 / 后续版本规划
@@ -112,7 +113,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 
 | 功能 | 说明 |
 | --- | --- |
-| H.265 / AV1 / HDR / 真彩 | 当前仅 H.264；4K/144Hz、HDR/4:4:4 档位未完整验证（Android WebRTC 端需先确认 H.265 编解码协商） |
+| AV1 / 4K / 144Hz | AV1 未接；4K/144Hz 档位未完整验证（H.265/HDR/真彩已接入，见上） |
 | 终端 / 端口映射 | 需被控端终端通道/端口映射 RPC 与独立页面 |
 | 多语言 | 当前中文界面 |
 | 指纹确认 | 未在参考主机协议中找到实现，安全设置中的占位入口已移除；不伪装成可用 |
@@ -130,7 +131,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 宿主 | 单 Activity + `Presentation` 副屏；Activity 作用域共享状态，不用导航图 |
 | 构建 | AGP `8.4.0`，Gradle `8.7`，compileSdk/targetSdk 34，minSdk 26 |
 | 网络 | OkHttp `4.12.0`，Gson `2.10.1`，Kotlin Coroutines `1.8.0` |
-| 实时 | `io.github.webrtc-sdk:android:125.6422.07`（H.264 / Opus，SDP 手工加 RTX） |
+| 实时 | `io.github.webrtc-sdk:android:125.6422.07`（H.264 / H.265 / Opus，SDP 手工加 RTX） |
 | 存储 | DataStore Preferences；EncryptedSharedPreferences / Android Keystore 保存敏感材料 |
 | 二维码 | ZXing core `3.5.3` |
 | 测试 | JUnit 4，MockWebServer；JVM 单测由 CI 执行 |
@@ -151,7 +152,7 @@ flowchart TB
     F --> SC
     S --> DS["SettingsStore<br/>DataStore"]
     SC --> GP["手柄 / gpd_*"]
-    SC --> RTC["WebRTC<br/>H.264 + Opus"]
+    SC --> RTC["WebRTC<br/>H.264/H.265 + Opus"]
     SC --> PROTO["Main 21/22 RPC<br/>CaptureSetting / 超级屏 / 虚拟屏 / 防窥 / 自动锁屏"]
   end
   SC --> API["UU API / 信令"]
@@ -182,7 +183,7 @@ sequenceDiagram
   D->>S: 加入房间、交换信令
   S->>P: 建立会话
   D->>P: WebRTC 视频 + 手柄/键鼠输入
-  P-->>D: H.264 视频 / Opus 音频
+  P-->>D: H.264/H.265 视频 / Opus 音频
   D->>P: TEXT PPID51 RPC（采集/屏幕/超级屏/虚拟屏/文件）
 ```
 
@@ -289,9 +290,9 @@ GitHub Actions 在 `push` / `pull_request` 时运行 `:app:testDebugUnitTest` �
 
 | 阶段 | 内容 |
 | --- | --- |
-| 当前（v0.4.0 测试版） | 串流 v2 界面、串流内设置重做、超级屏、屏幕切换与本地旋转、虚拟屏创建/删除、文件传输新流程、H.264 RTX 修复、死代码清理、防窥屏与断开后锁屏、主机操作与定时关机、更新检查 |
-| 下一步 | 真机复测虚拟屏/文件传输新流程/防窥屏/断开后锁屏/主机操作/更新检查；拖放与剪贴板文件；下载断点续传/暂停恢复；多视频轨道 |
-| 后续 | H.265/HDR/真彩、终端/端口映射、多语言、主机系统指标 |
+| 当前（v0.4.0 测试版） | 串流 v2 界面、串流内设置重做、超级屏、屏幕切换与本地旋转、虚拟屏创建/删除、文件传输新流程、H.264/H.265 RTX、H.265/HDR/真彩、死代码清理、防窥屏与断开后锁屏、主机操作与定时关机、剪贴板图片/文件、下载暂停/继续、更新检查 |
+| 下一步 | 真机复测虚拟屏/文件传输新流程/防窥屏/断开后锁屏/主机操作/H.265/HDR/真彩/剪贴板图片与文件/下载暂停恢复；多视频轨道；取消后的断点续传 |
+| 后续 | 终端/端口映射、多语言、AV1、4K/144Hz 完整验证 |
 | 明确暂缓 | 远程开机（WOL）；单屏模式完善与验收；触屏虚拟按键/宏/轮盘 |
 
 ## 许可证与免责声明

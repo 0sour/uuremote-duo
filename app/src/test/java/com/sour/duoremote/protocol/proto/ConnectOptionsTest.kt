@@ -36,6 +36,40 @@ class ConnectOptionsTest {
     }
 
     @Test
+    fun sendsH265HdrAndTrueColorFields() {
+        val top = fields(
+            ConnectOptions.encode(
+                width = 1920,
+                height = 1080,
+                fps = 60,
+                codec = "h265",
+                trueColor = true,
+                hdr = true,
+            ),
+        )
+        val capture = fields(top.single(3).bytes)
+        assertEquals(3uL, capture.single(7).long)
+        assertEquals(1uL, capture.single(9).long)
+
+        val decoders = top.filter { it.number == 4 }.map { fields(it.bytes) }
+        assertEquals(listOf(2uL, 2uL, 1uL, 1uL), decoders.map { it.single(2).long })
+        assertEquals(listOf(3uL, 1uL, 3uL, 1uL), decoders.map { it.single(5).long })
+        assertEquals(listOf(60uL, 60uL, 60uL, 60uL), decoders.map { it.single(1).long })
+    }
+
+    @Test
+    fun defaultsToH264SdrAnd420Chroma() {
+        val top = fields(ConnectOptions.encode())
+        val capture = fields(top.single(3).bytes)
+        assertEquals(1uL, capture.single(7).long)
+        assertTrue(capture.none { it.number == 9 })
+        val decoders = top.filter { it.number == 4 }.map { fields(it.bytes) }
+        assertEquals(1, decoders.size)
+        assertEquals(1uL, decoders.single().single(2).long)
+        assertEquals(1uL, decoders.single().single(5).long)
+    }
+
+    @Test
     fun sendsControllerDeviceId() {
         val top = fields(ConnectOptions.encode(deviceId = "abcdef0123456789"))
 

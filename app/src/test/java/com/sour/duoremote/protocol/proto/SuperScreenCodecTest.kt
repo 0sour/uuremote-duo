@@ -222,6 +222,34 @@ class SuperScreenCodecTest {
         assertNull(SuperScreenCodec.parseVirtualDisplayResponse(ByteArray(0)))
     }
 
+    @Test
+    fun encodeCaptureSettingCarriesCodecChromaAndHdr() {
+        val bytes = SuperScreenCodec.encodeCaptureSetting(
+            seq = 1,
+            timestamp = 2,
+            requestId = 3,
+            screenId = 4,
+            fps = 60,
+            quality = 3,
+            cursorCapture = true,
+            width = 1920,
+            height = 1080,
+            resolutionType = 4,
+            dpi = 125,
+            bitrateMbps = 50,
+            chromaFormat = 3,
+            enableHdr = true,
+            codecType = 2,
+        )
+        val rpc = ProtoLite.findMessage(bytes, 21)!!
+        val body = ProtoLite.findMessage(rpc, 2)!!
+        assertEquals(3L, integerField(body, 7))
+        assertEquals(1L, integerField(body, 11))
+        assertEquals(2L, integerField(body, 13))
+        assertEquals(125L, integerField(body, 9))
+        assertEquals(50L, integerField(body, 8))
+    }
+
     private fun integerField(bytes: ByteArray, number: Int): Long =
         ProtoLite.fields(bytes)!!.first { it.number == number && it.wire == 0 }.value
 }

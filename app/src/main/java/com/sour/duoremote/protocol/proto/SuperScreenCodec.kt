@@ -94,6 +94,9 @@ object SuperScreenCodec {
         resolutionType: Int,
         dpi: Int,
         bitrateMbps: Int,
+        chromaFormat: Int = 1,
+        enableHdr: Boolean = false,
+        codecType: Int = 1,
     ): ByteArray {
         val fpsEnum = when (fps) {
             30 -> 1
@@ -111,11 +114,12 @@ object SuperScreenCodec {
                 integer(5, width.toLong())
                 integer(6, height.toLong())
             }
-            integer(7, 1L)
+            integer(7, chromaFormat.toLong())
             if (bitrateMbps > 0) integer(8, bitrateMbps.toLong())
             if (dpi > 0) integer(9, dpi.toLong())
             integer(10, resolutionType.toLong())
-            integer(13, 1L)
+            if (enableHdr) integer(11, 1L)
+            integer(13, codecType.toLong())
             integer(18, fps.toLong())
         }.toByteArray()
         return encodeRequest(seq, timestamp, requestId, RPC_CAPTURE_SETTING, body)
@@ -167,6 +171,9 @@ object SuperScreenCodec {
         quality: Int,
         cursorCapture: Boolean,
         bitrateMbps: Int,
+        chromaFormat: Int = 1,
+        enableHdr: Boolean = false,
+        codecType: Int = 1,
     ): ByteArray = encodeCaptureSetting(
         seq = seq,
         timestamp = timestamp,
@@ -180,6 +187,9 @@ object SuperScreenCodec {
         resolutionType = 0,
         dpi = 0,
         bitrateMbps = bitrateMbps,
+        chromaFormat = chromaFormat,
+        enableHdr = enableHdr,
+        codecType = codecType,
     )
 
     private fun encodeRequest(

@@ -94,6 +94,9 @@ enum class StreamSettingAction {
     QUALITY,
     RESOLUTION,
     BITRATE,
+    CODEC,
+    TRUE_COLOR,
+    HDR,
     INPUT,
     KEYBOARD,
     MUTE,
@@ -190,6 +193,9 @@ class StreamSettingsState(private val version: String = "") {
             it.copy(value = bitrate, desc = "当前 $bitrate · 自适应")
         }
         setSeg("picture", "帧率", listOf(30, 60, 90, 144).indexOf(effective.fps).coerceAtLeast(0))
+        setSeg("picture", "编码", if (effective.codec == "h265") 1 else 0)
+        setSwitch("picture", "真彩 4:4:4", settings.trueColor)
+        setSwitch("picture", "HDR", settings.hdr)
         setSeg("display", "画面缩放", listOf("fit", "fill", "original").indexOf(settings.videoScale).coerceAtLeast(0))
         setSwitch("display", "串流时保持常亮", settings.keepScreenOn)
         setSeg("gamepad", "ABXY 布局", if (settings.gamepadStyle == GamepadStyle.RETRO) 1 else 0)
@@ -293,8 +299,10 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
             StreamSettingRow("画质", "越高越清晰，占用更多带宽", StreamSettingType.SEG, options = listOf("高清", "清晰", "流畅"), selected = 0, tag = StreamSettingTag.VIP, action = StreamSettingAction.QUALITY),
             StreamSettingRow("码率", "当前 自动 · 自适应", StreamSettingType.VALUE, value = "自动", tag = StreamSettingTag.VIP, action = StreamSettingAction.BITRATE),
             StreamSettingRow("帧率", "高帧率需要更多带宽", StreamSettingType.SEG, options = listOf("30", "60", "90", "144"), selected = 1, tag = StreamSettingTag.VIP, action = StreamSettingAction.FPS),
-            StreamSettingRow("编码", "优先使用硬件编码", StreamSettingType.FIXED, value = "H.264 · 硬件"),
-            StreamSettingRow("解码", "本机硬件解码", StreamSettingType.FIXED, value = "硬件"),
+            StreamSettingRow("编码", "H.265 更省带宽；需主机支持，重连后生效", StreamSettingType.SEG, options = listOf("H.264", "H.265"), selected = 0, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.CODEC),
+            StreamSettingRow("真彩 4:4:4", "4:4:4 色度；需电脑与设备支持，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.TRUE_COLOR),
+            StreamSettingRow("HDR", "10-bit HDR 采集；需电脑与 HDR 支持，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.HDR),
+            StreamSettingRow("解码", "本机硬件解码（MediaCodec）", StreamSettingType.FIXED, value = "硬件"),
         ),
     ),
     StreamSettingCategory(
@@ -435,6 +443,10 @@ fun StreamSettingsDrawer(
                 settings.copy(quality = qualityKeys[index.coerceIn(0, 2)]),
             )
 
+            StreamSettingAction.CODEC -> onUpdateSettings(
+                settings.copy(codec = if (index == 1) "h265" else "h264"),
+            )
+
             StreamSettingAction.INPUT -> {
                 val mode = ScreenInputMode.entries.getOrNull(index) ?: ScreenInputMode.OFF
                 ui.selectScreenInput(mode)
@@ -502,7 +514,8 @@ fun StreamSettingsDrawer(
             else -> Unit
         }
         if (row.action != StreamSettingAction.PRIVACY && row.action != StreamSettingAction.SHUTDOWN_TIMER) {
-            say("${row.title}：${row.options.getOrNull(index) ?: ""}")
+            val suffix = if (row.tag == StreamSettingTag.RECONNECT) "（应用并重连后生效）" else ""
+            say("${row.title}：${row.options.getOrNull(index) ?: ""}$suffix")
         }
     }
 
@@ -510,6 +523,8 @@ fun StreamSettingsDrawer(
         val next = !row.on
         state.updateRow(cat.id, index) { it.copy(on = next) }
         when (row.action) {
+            StreamSettingAction.TRUE_COLOR -> onUpdateSettings(settings.copy(trueColor = next))
+            StreamSettingAction.HDR -> onUpdateSettings(settings.copy(hdr = next))
             StreamSettingAction.VIBRATION -> onUpdateSettings(settings.copy(vibration = next))
             StreamSettingAction.VIEW_ONLY -> onUpdateSettings(settings.copy(viewOnly = next))
             StreamSettingAction.CLIPBOARD -> onUpdateSettings(settings.copy(clipboardSync = next))
@@ -524,7 +539,8 @@ fun StreamSettingsDrawer(
 
             else -> Unit
         }
-        say("${row.title}：${if (next) "开启" else "关闭"}")
+        val suffix = if (row.tag == StreamSettingTag.RECONNECT) "（应用并重连后生效）" else ""
+        say("${row.title}：${if (next) "开启" else "关闭"}$suffix")
     }
 
     fun activateValue(catId: String, row: StreamSettingRow) {

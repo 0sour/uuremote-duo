@@ -296,6 +296,9 @@ class SessionController(
     private var privacyTimeoutJob: Job? = null
     private var shutdownTimerJob: Job? = null
     private var lockOnDisconnect = false
+    private var desiredCodec = "h264"
+    private var desiredTrueColor = false
+    private var desiredHdr = false
     private var virtualOpCreate = false
     private var virtualOpAccepted = false
     private var virtualOpBeforeIds: Set<Int> = emptySet()
@@ -537,8 +540,14 @@ class SessionController(
         gamepadEmulation: String = "off",
         audioPlayback: Boolean = true,
         lockOnDisconnect: Boolean = false,
+        codec: String = "h264",
+        trueColor: Boolean = false,
+        hdr: Boolean = false,
     ) {
         this.audioPlayback = audioPlayback
+        this.desiredCodec = if (codec == "h265") "h265" else "h264"
+        this.desiredTrueColor = trueColor
+        this.desiredHdr = hdr
         rtc?.setAudioPlayout(audioPlayback)
         val lockChanged = this.lockOnDisconnect != lockOnDisconnect
         this.lockOnDisconnect = lockOnDisconnect
@@ -2843,7 +2852,12 @@ class SessionController(
             val clientId = remoteClientId ?: grant.clientId
             remoteClientId = grant.clientId.ifBlank { clientId }
             iceId = grant.iceId
-            val peer = UuRtcClient(appContext, eglContext(), rtcListener(run))
+            val peer = UuRtcClient(
+                appContext,
+                eglContext(),
+                rtcListener(run),
+                preferredCodec = desiredCodec,
+            )
             rtc = peer
             setState(SessionStage.CONNECTING, "正在建立音视频通道…")
             peer.start(grant, roomIceServers)
@@ -3593,6 +3607,9 @@ class SessionController(
                 resolutionType = if (explicit) 4 else 0,
                 dpi = dpi,
                 bitrateMbps = bitrateMbps,
+                chromaFormat = if (desiredTrueColor) 3 else 1,
+                enableHdr = desiredHdr,
+                codecType = if (desiredCodec == "h265") 2 else 1,
             ),
         )
         if (!sent) pendingControlRpcs.remove(requestId)
@@ -3837,6 +3854,9 @@ class SessionController(
                 quality = qualityValue,
                 cursorCapture = hostCursorCaptureRequested,
                 bitrateMbps = bitrateMbps,
+                chromaFormat = if (desiredTrueColor) 3 else 1,
+                enableHdr = desiredHdr,
+                codecType = if (desiredCodec == "h265") 2 else 1,
             ),
         )
         if (!sent) {
@@ -3894,6 +3914,9 @@ class SessionController(
                 resolutionType = 3,
                 dpi = 0,
                 bitrateMbps = screenDesiredBitrate,
+                chromaFormat = if (desiredTrueColor) 3 else 1,
+                enableHdr = desiredHdr,
+                codecType = if (desiredCodec == "h265") 2 else 1,
             ),
         )
         if (!sent) pendingControlRpcs.remove(requestId)
