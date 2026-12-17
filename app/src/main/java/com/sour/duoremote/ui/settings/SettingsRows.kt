@@ -171,7 +171,7 @@ internal fun settingsRows(
             ) { onChange(settings.copy(bitrateMbps = it)) },
             choiceRow(
                 "视频编码",
-                "H.265 更省带宽；需电脑与设备硬解支持，重连后生效",
+                "H.265 更省带宽；设备不支持时自动回退 H.264，重连后生效",
                 if (settings.codec == "h265") "H.265" else "H.264",
                 listOf("h264", "h265"),
                 if (settings.codec == "h265") "h265" else "h264",

@@ -53,6 +53,7 @@
 - 文档：同步 README、gamepad-emulation、file-transfer、icon、tokens、ui 历史参考与下载站更新说明；服务器部署与 Duo 覆盖安装验证见复测清单。
 
 - 2026-12-16 后续修复：详情页关闭诊断时提前 return 导致 Compose 槽位崩溃改为 if/else，并把诊断统计默认开启（旧默认 false 自动迁移）；串流下屏右上角改为本机电量百分比+电池图标；本地菜单/屏幕/超级屏/串流设置抽屉宽度从 0.72 屏宽修正为 `widthIn(max=240dp).fillMaxWidth()` 紧凑布局。
+- 2026-12-17 音频/H.265/超级屏/延迟修复：① 远端无声根因是握手未发 `SimpleAction 25 (SPEAKER_OPENED)`，补 25/26 订阅与静音同步，Duo 真机确认音频 RTP 到达且 AudioTrack 播放；② H.265 原生解码不支持导致 `libjingle_peerconnection_so` SIGSEGV，取消合成 H.265 能力，连接时自动回退 H.264 并提示/写回设置；③ 连接时主机已处于超级屏则自动应用保存的超级屏分辨率与缩放；④ RTT 改为读取 transport `selectedCandidatePairId` 对应 candidate-pair，修复卡顿后延迟停在 823/2055ms 不恢复。
 - 2026-12-16 多屏切换修复：`ScreenSources.current_screen_id` 按 proto3 默认值处理（缺省为 0，主屏 id 0 不编码在 wire 上）；修复初始不凸显当前屏、切回主屏后因解析为 -1 导致一直“正在切换屏幕”并 15 秒超时卡住的问题。真机验证 DP↔屏幕 2 切换与高亮均正常。
 - 2026-12-16 设备列表真实数据修复：在线判断改为 `status == CONNECTED && controllable != false`（修复 `DISCONNECTED` 被当成在线），兼容嵌套 `device`；主页设备详情移除假的「最近在线 / 上次画面」，改为真实平台与 `version_name` 客户端版本；返回前台及每 15 秒自动刷新设备列表。
 - 2026-12-16 设备管理关机接通：主页设备管理「关机」不再占位，在线设备确认后若已有同设备会话则直接发送 SimpleAction 12，否则建立临时无采集 CT_FILETRANSFER 控制会话，握手就绪后发送并释放；离线/跨设备占用/仅观看会阻止。未在测试中真实触发关机。

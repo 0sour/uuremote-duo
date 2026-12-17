@@ -1,6 +1,5 @@
 package com.sour.duoremote.protocol.rtc
 
-import org.webrtc.MediaStreamTrack
 import org.webrtc.RtpCapabilities
 
 /**
@@ -18,17 +17,13 @@ object VideoCodecPreferences {
     const val H264 = "h264"
     const val H265 = "h265"
 
-    private val H265_PARAMETERS = mapOf(
-        "profile-id" to "1",
-        "tier-flag" to "0",
-        "level-id" to "123",
-        "tx-mode" to "SRST",
-        "sprop-max-don-diff" to "0",
-    )
-
     fun h264WithRtx(
         capabilities: List<RtpCapabilities.CodecCapability>,
     ): List<RtpCapabilities.CodecCapability> = withRtx(capabilities, H264)
+
+    /** True only when the bundled WebRTC decoder factory actually advertises H.265. */
+    fun hasH265(capabilities: List<RtpCapabilities.CodecCapability>): Boolean =
+        capabilities.any { isCodec(it, "H265") && it.preferredPayloadType > 0 }
 
     /**
      * Selects codecs matching [requestedCodec]. H.265 requests keep H.264 second in the list
@@ -45,12 +40,10 @@ object VideoCodecPreferences {
             .toMutableSet()
         val result = ArrayList<RtpCapabilities.CodecCapability>()
         for (name in names) {
-            var primary = capabilities.filter { isCodec(it, name) && it.preferredPayloadType > 0 }
-            if (primary.isEmpty() && name == "H265") {
-                val pt = (96..127).firstOrNull { it !in used } ?: continue
-                used += pt
-                primary = listOf(syntheticH265(pt))
-            }
+            val primary = capabilities.filter { isCodec(it, name) && it.preferredPayloadType > 0 }
+            // Never synthesize H.265: the bundled decoder factory has no HEVC decoder and
+            // offering it lets the host pick an undecodable stream (native crash). Fall back
+            // to the H.264 entry that follows in [names] / callers notify the user.
             if (primary.isEmpty()) continue
             result += primary
             val payloadTypes = primary.mapTo(HashSet()) { it.preferredPayloadType }
@@ -68,12 +61,4 @@ object VideoCodecPreferences {
             (name == "H265" && mime.equals("video/HEVC", ignoreCase = true))
     }
 
-    private fun syntheticH265(payloadType: Int) = RtpCapabilities.CodecCapability().apply {
-        mimeType = "video/H265"
-        name = "H265"
-        preferredPayloadType = payloadType
-        kind = MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO
-        clockRate = 90000
-        parameters = H265_PARAMETERS.toMutableMap()
-    }
 }

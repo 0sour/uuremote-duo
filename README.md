@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Status: beta</b> · v0.5.0 (versionCode 9) · Android 8.0+ · GPL-3.0
+  <b>Status: beta</b> · v0.5.0 (versionCode 10) · Android 8.0+ · GPL-3.0
 </p>
 
 > **v0.5.0 首个公开测试版。** 当前代码已在 Retroid Pocket Duo 上完成串流、双屏/单屏、屏幕切换与超级屏、串流设置和文件传输新流程的主要验收，并新增应用内更新（国内源 + GitHub 双源）与国内精简下载站；尚未实现或未完整验收的边界功能见[功能与边界](#功能与边界)与[路线图](#路线图)。
@@ -22,7 +22,7 @@
 - **国内下载站（主源）**：[duo-remote.sourden.xyz](https://duo-remote.sourden.xyz/)
 - **GitHub Releases（备用源）**：[v0.5.0 首个公开测试版](https://github.com/0sour/uuremote-duo/releases/tag/v0.5.0)
 - **应用内更新清单**：[update-beta.json](https://duo-remote.sourden.xyz/update-beta.json)（备用：[GitHub raw](https://raw.githubusercontent.com/0sour/uuremote-duo/main/update-beta.json)）
-- **当前发布**：`0.5.0` / `versionCode 9`，`duo-remote-0.5.0-release.apk`（45,449,417 字节，2026-12-16）
+- **当前发布**：`0.5.0` / `versionCode 10`，`duo-remote-0.5.0-release.apk`
 
 ---
 
@@ -57,7 +57,7 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `0.5.0`（首个公开测试版，versionCode 9，2026-12-16 发布） |
+| 版本 | `0.5.0`（首个公开测试版，versionCode 10，2026-12-17 更新） |
 | 主要验证设备 | Retroid Pocket Duo（双屏 1920×1080 + 1280×960，Android 掌机） |
 | 开发范围 | **当前聚焦双屏**（上屏只读 + 下屏操作）；单屏布局保留代码，暂不作为近期验收重点 |
 | 自动测试 | 237 个 JVM 单测通过（CI 执行） |
@@ -76,10 +76,10 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 登录 | 扫码登录、短信登录、token 持久化；登录页支持单屏二维码；短信验证码使用应用内数字键盘、不唤醒系统输入法；焦点环与手柄数字键盘导航已适配；登录过期提示覆盖全部页面 |
 | 界面 | LumaDuo 风格壳层（左侧导航 + 顶栏 + 模式栏）；全局设置 8 类（画面/屏幕/超级屏/外设/安全/网络/外观/关于）；串流内设置紧凑左侧栏两级分类；主题支持深色/浅色/跟随系统，列表、详情、设置、文件、更新全应用适配亮色（视频画布、自制键盘键帽与视频 OSD 保持深色高对比） |
 | 设备 | 设备列表按生产接口 `status == CONNECTED && controllable != false` 判定在线，兼容嵌套 `device`；返回前台及每 15 秒自动刷新；详情展示真实平台与 `version_name` 客户端版本（不再显示假的最近在线/上次画面占位）；设备管理支持改名、重启、删除、在线设备真实关机（SimpleAction 12，临时无采集控制会话）与二次确认；在线优先/按名称/最近连接排序 |
-| 串流 | 加入房间、信令、control、WebRTC H.264/H.265/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps、H.264/H.265、真彩 4:4:4、HDR；H.264/H.265 SDP 手工协商 RTX 修复周期性 ~3s 卡顿 |
+| 串流 | 加入房间、信令、control、WebRTC H.264/H.265/Opus；30 / 60 / 90 / 144 FPS、流畅 / 清晰 / 高清 / 原画、自动或 20–500 Mbps、H.264/H.265、真彩 4:4:4、HDR；H.264/H.265 SDP 手工协商 RTX 修复周期性 ~3s 卡顿；设备不支持 H.265 解码时自动回退 H.264 并提示 |
 | 会员 | 读取昵称、`member_type`、试用状态与到期时间；免费版连接时按 30 帧 / 高清 / 自动码率收敛，VIP / SVIP 保留保存值；不做客户端校验绕过 |
 | 双屏/单屏 | 上屏 Activity 只读视频/摘要；下屏 Presentation 承载完整 UI；单屏由上屏或下屏作为唯一宿主 |
-| 屏幕切换 | 串流左侧栏「屏幕」列出 Main 7 屏幕源，高亮当前屏（proto3 缺省 `current_screen_id` 按主屏 0 处理），按 `CaptureSetting.screen_id` 切屏；切屏/退出超级屏后按 follow-remote 恢复原生完整采集 |
+| 屏幕切换 | 串流左侧栏「屏幕」列出 Main 7 屏幕源，高亮当前屏（proto3 缺省 `current_screen_id` 按主屏 0 处理），按 `CaptureSetting.screen_id` 切屏；连接时若主机已处于超级屏会自动应用保存的分辨率/缩放；切屏/退出超级屏后按 follow-remote 恢复原生完整采集 |
 | 本地旋转 | 屏幕面板支持 自动 / 0° / 90° / 180° / 270° 本地旋转；180° 用 EGL 水平+垂直镜像，触屏/触摸板/光标输入坐标同步补偿 |
 | 超级屏 | 串流左侧栏「超级屏」独立面板：总开关 + 分辨率（跟随当前屏 / 1920×1080 / 2560×1440 / 3840×2160）+ 缩放（100/125/150/175/200%），无刷新率选项；全局设置提供同一组默认值；`dpi_scale` 直接发送缩放百分比 |
 | 虚拟屏 | 屏幕面板可创建 1920×1080 虚拟屏（RPC 12）并按行删除（RPC 13）；上限 3 个虚拟屏、物理+虚拟最多 5 个；超级屏开启或仅观看时禁用 |
@@ -93,7 +93,8 @@ DuoRemote 是一个 Kotlin / Jetpack Compose 写的 Android 远程桌面客户�
 | 多屏/多轨 | Main 7 多屏切换与虚拟屏 RPC 12/13；多个 `video_track_index` 时按当前屏发送 `SendVideoTrackRequest`（RPC 15），>1 条视频轨道时可在屏幕面板手动选择轨道并显示主机错误码 |
 | 应用内更新 | 全局设置 → 关于 → 检查更新 + 自动检查开关；主源 `https://duo-remote.sourden.xyz/update-beta.json`，备用 GitHub raw；只比较 versionCode；清单校验 HTTPS/versionCode/下载源/size/SHA-256；双源按钮手动选择（国内源失败不静默切 GitHub）；当前国内源与 GitHub Release `v0.5.0` 均已上线；下载进度/速度/取消/重试；安装前校验 HTTP 长度、文件大小、SHA-256、包名、APK 内 versionCode 与当前签名证书；未知来源授权后拉起系统安装器；双屏内嵌 overlay（非 Dialog） |
 | 画面缩放 | `fit` / `fill` / `original`；触屏坐标映射同步；本地即时生效，不重连 |
-| 诊断 | 全局/串流设置「诊断统计」开关控制详情页是否显示 FPS/码率/RTT/丢包/事件流（关闭时显示提示）；上屏 OSD 与下屏实时状态胶囊始终显示；本地菜单同步主机协议事件（采集异常/锁屏安全桌面/画面权限/分辨率变化）；支持复制诊断信息 |
+| 声音 | 远端音频：握手发送 `SimpleAction 25/26` 订阅/关闭主机扬声器；WebRTC Opus 播放走 `USAGE_MEDIA` 媒体音量/扬声器通路；静音开关与切后台自动释放/恢复 |
+| 诊断 | 全局/串流设置「诊断统计」开关控制详情页是否显示 FPS/码率/RTT/丢包/事件流（关闭时显示提示）；上屏 OSD 与下屏实时状态胶囊始终显示；RTT 取 transport 当前选中 candidate-pair 并随网络切换恢复；本地菜单同步主机协议事件（采集异常/锁屏安全桌面/画面权限/分辨率变化）；支持复制诊断信息 |
 | 品牌 | A1 双屏手柄 adaptive icon；应用内品牌位使用 512 图标；扁平双色双屏语言 |
 
 ### 部分可用 / 未完整验收

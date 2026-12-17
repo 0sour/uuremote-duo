@@ -152,7 +152,7 @@ CaptureSettingSync (Main 25)
 | 20 | `STOP_ACQUIRE_UPDATE` | 停止获取更新 | 未用 |
 | 21 | `QUIT_CAPTURE` | 退出采集 | 未用 |
 | 22 | `ACQUIRE_SYSTEM_INFO` | 获取系统信息 | 未用 |
-| 23–27 | 麦克风/扬声器状态、需要重启 | 状态通知 | 未用 |
+| 23–27 | 麦克风/扬声器状态、需要重启 | 扬声器订阅：25 开 / 26 关（控制器握手后发送，主机才开始推送音频）；23/24/27 状态通知 | **25/26 已接**；23/24/27 未用 |
 
 编码：`Main { 1: seq, 2: now, 3: SimpleAction { 1: action, 4?: FeatureFlag, 5?: value } }`（binary，CONTROL）。
 `CaptureWindow` 的 `args` 是 JSON `{"hwnd":...}`；`CaptureDesktop` 没有额外参数。

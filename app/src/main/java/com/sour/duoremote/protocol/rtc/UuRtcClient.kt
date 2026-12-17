@@ -1,6 +1,7 @@
 package com.sour.duoremote.protocol.rtc
 
 import android.content.Context
+import android.media.AudioAttributes
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.sour.duoremote.protocol.signaling.SignalingClient
@@ -45,6 +46,9 @@ class UuRtcClient(
 
         /** All remote video tracks seen so far on this connection, in discovery order. */
         fun onRemoteVideoTracks(tracks: List<VideoTrack>) {}
+
+        /** Requested codec is unavailable on this device and was downgraded for this session. */
+        fun onCodecFallback(requested: String, actual: String) {}
         fun onDataChannel(label: String, channel: DataChannel)
         fun onConnectionState(state: PeerConnection.PeerConnectionState)
         fun onIceConnectionState(state: PeerConnection.IceConnectionState)
@@ -114,10 +118,32 @@ class UuRtcClient(
                     }
                 }
                 val members = video?.members.orEmpty()
-                val pair = stats.values.firstOrNull {
-                    it.type == "candidate-pair" &&
-                        (it.members["state"] == "succeeded" || it.members["nominated"] == true)
-                }
+                // Follow the transport's actual selected pair. Picking the first
+                // succeeded/nominated candidate-pair can latch onto a stale ICE path whose
+                // RTT stays at a transient spike (e.g. 823/2055 ms) after the network recovers.
+                val selectedPairId = stats.values.firstOrNull { it.type == "transport" }
+                    ?.members
+                    ?.get("selectedCandidatePairId") as? String
+                val pair = selectedPairId?.let { stats[it] }
+                    ?.takeIf { it.type == "candidate-pair" }
+                    ?: stats.values.firstOrNull {
+                        it.type == "candidate-pair" &&
+                            it.members["state"] == "succeeded" &&
+                            it.members["nominated"] == true
+                    }
+                    ?: stats.values.firstOrNull {
+                        it.type == "candidate-pair" && it.members["state"] == "succeeded"
+                    }
+                val pairMembers = pair?.members.orEmpty()
+                val currentRtt = (pairMembers["currentRoundTripTime"] as? Number)?.toDouble()
+                val totalRtt = (pairMembers["totalRoundTripTime"] as? Number)?.toDouble() ?: 0.0
+                val responses = (pairMembers["responsesReceived"] as? Number)?.toDouble() ?: 0.0
+                val rttSeconds = currentRtt?.takeIf { it.isFinite() && it > 0.0 }
+                    ?: if (totalRtt.isFinite() && totalRtt > 0.0 && responses > 0.0) {
+                        totalRtt / responses
+                    } else {
+                        0.0
+                    }
                 val codecId = members["codecId"] as? String
                 val codec = codecId?.let { stats[it] }
                     ?.members
@@ -151,8 +177,7 @@ class UuRtcClient(
                             (members["totalProcessingDelay"] as? Number)?.toDouble()?.times(1000.0) ?: 0.0,
                         totalAssemblyMs =
                             (members["totalAssemblyTime"] as? Number)?.toDouble()?.times(1000.0) ?: 0.0,
-                        rttMs = ((pair?.members?.get("currentRoundTripTime") as? Number)?.toDouble()
-                            ?: 0.0) * 1000.0,
+                        rttMs = rttSeconds * 1000.0,
                         jitterMs = ((members["jitter"] as? Number)?.toDouble() ?: 0.0) * 1000.0,
                         jitterBufferMs = if (jitterBufferEmitted > 0.0) {
                             jitterBufferDelay / jitterBufferEmitted * 1000.0
@@ -260,9 +285,8 @@ class UuRtcClient(
         val connection = factory?.createPeerConnection(config, observer)
             ?: throw IllegalStateException("无法创建 WebRTC PeerConnection")
         peer = connection
-        // The probe stage has no speaker/mute UI yet, so keep remote audio silent
-        // until the streaming surface owns audio lifecycle.
-        connection.setAudioPlayout(false)
+        // Receive-only controller: never capture microphone audio. Remote audio playout is
+        // applied by SessionController right after start().
         connection.setAudioRecording(false)
 
         val video = connection.addTransceiver(
@@ -272,12 +296,21 @@ class UuRtcClient(
         val videoCodecs = factory?.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO)
             ?.codecs
             .orEmpty()
-        var preferred = VideoCodecPreferences.withRtx(videoCodecs, preferredCodec)
+        val requestedCodec = preferredCodec
+        val effectiveCodec = if (
+            requestedCodec == VideoCodecPreferences.H265 &&
+            !VideoCodecPreferences.hasH265(videoCodecs)
+        ) {
+            listener.onCodecFallback(requestedCodec, VideoCodecPreferences.H264)
+            VideoCodecPreferences.H264
+        } else {
+            requestedCodec
+        }
+        var preferred = VideoCodecPreferences.withRtx(videoCodecs, effectiveCodec)
         if (preferred.isNotEmpty()) {
             val applied = runCatching { video.setCodecPreferences(preferred) }.isSuccess
-            if (!applied && preferredCodec == VideoCodecPreferences.H265) {
-                // Synthetic H.265 capability unsupported by this native build: keep H.264
-                // working instead of failing the session.
+            if (!applied && effectiveCodec == VideoCodecPreferences.H265) {
+                listener.onCodecFallback(requestedCodec, VideoCodecPreferences.H264)
                 preferred = VideoCodecPreferences.h264WithRtx(videoCodecs)
                 if (preferred.isNotEmpty()) runCatching { video.setCodecPreferences(preferred) }
             }
@@ -442,9 +475,17 @@ class UuRtcClient(
                 initialized.set(true)
             }
         }
+        // Receive-only playback must use the media stream. WebRTC's default
+        // USAGE_VOICE_COMMUNICATION builds a VOIP_PLAYBACK AudioTrack on STREAM_VOICE_CALL,
+        // which fails on some handheld HALs (e.g. Retroid Pocket Duo) or routes at call volume.
+        val playbackAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
         val audio = JavaAudioDeviceModule.builder(appContext)
-            .setUseHardwareAcousticEchoCanceler(true)
-            .setUseHardwareNoiseSuppressor(true)
+            .setAudioAttributes(playbackAttributes)
+            .setUseHardwareAcousticEchoCanceler(false)
+            .setUseHardwareNoiseSuppressor(false)
             .createAudioDeviceModule()
         factory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(audio)

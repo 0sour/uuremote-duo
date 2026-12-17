@@ -350,7 +350,7 @@ private fun defaultCategories(version: String): List<StreamSettingCategory> = li
             StreamSettingRow("画质", "越高越清晰，占用更多带宽", StreamSettingType.SEG, options = SettingOptions.qualities.map { SettingOptions.qualityLabel(it) }, selected = 1, tag = StreamSettingTag.VIP, action = StreamSettingAction.QUALITY),
             StreamSettingRow("码率上限", "当前 自动 · 自适应", StreamSettingType.VALUE, value = "自动", tag = StreamSettingTag.VIP, action = StreamSettingAction.BITRATE),
             StreamSettingRow("帧率", "高帧率需要更多带宽", StreamSettingType.SEG, options = listOf("30", "60", "90", "144"), selected = 1, tag = StreamSettingTag.VIP, action = StreamSettingAction.FPS),
-            StreamSettingRow("视频编码", "H.265 更省带宽；需主机支持，重连后生效", StreamSettingType.SEG, options = listOf("H.264", "H.265"), selected = 0, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.CODEC),
+            StreamSettingRow("视频编码", "H.265 更省带宽；设备不支持时自动回退 H.264，重连后生效", StreamSettingType.SEG, options = listOf("H.264", "H.265"), selected = 0, tag = StreamSettingTag.RECONNECT, action = StreamSettingAction.CODEC),
             StreamSettingRow("真彩 4:4:4", "4:4:4 色度；需电脑与设备支持，VIP/SVIP 权益，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, vip = true, action = StreamSettingAction.TRUE_COLOR),
             StreamSettingRow("HDR", "10-bit HDR 采集；需电脑与 HDR 支持，VIP/SVIP 权益，重连后生效", StreamSettingType.SWITCH, tag = StreamSettingTag.RECONNECT, vip = true, action = StreamSettingAction.HDR),
             StreamSettingRow("解码", "本机硬件解码（MediaCodec）", StreamSettingType.FIXED, value = "硬件"),

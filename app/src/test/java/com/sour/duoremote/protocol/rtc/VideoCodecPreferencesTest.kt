@@ -77,7 +77,7 @@ class VideoCodecPreferencesTest {
     }
 
     @Test
-    fun h265RequestSynthesizesCapabilityWhenMissing() {
+    fun h265RequestFallsBackToH264WhenDecoderCapabilityMissing() {
         val h264 = codec("video/H264", 102)
         val vp8 = codec("video/VP8", 96)
 
@@ -86,13 +86,9 @@ class VideoCodecPreferencesTest {
             VideoCodecPreferences.H265,
         )
 
-        val names = preferred.map { it.name }
-        assertEquals(listOf("H265", "H264"), names)
-        val synthetic = preferred.first()
-        assertEquals("video/H265", synthetic.mimeType)
-        assertEquals(90000, synthetic.clockRate)
-        assertEquals("1", synthetic.parameters["profile-id"])
-        assertEquals("SRST", synthetic.parameters["tx-mode"])
+        assertEquals(listOf("H264"), preferred.map { it.name })
+        assertTrue(!VideoCodecPreferences.hasH265(listOf(vp8, h264)))
+        assertTrue(VideoCodecPreferences.hasH265(listOf(codec("video/H265", 104))))
     }
 
     @Test

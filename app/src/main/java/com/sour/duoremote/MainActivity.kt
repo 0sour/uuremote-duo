@@ -388,6 +388,11 @@ class MainActivity : ComponentActivity() {
                     codec = saved.codec,
                     trueColor = saved.trueColor,
                     hdr = saved.hdr,
+                    superScreenResolution = saved.superScreenResolution,
+                    superScreenScale = saved.superScreenScale,
+                    streamQuality = saved.quality,
+                    streamBitrateMbps = saved.bitrateMbps,
+                    streamFps = saved.fps,
                 )
                 if (!autoUpdateChecked) {
                     autoUpdateChecked = true
@@ -501,6 +506,9 @@ class MainActivity : ComponentActivity() {
                                 api = client,
                                 scope = this@MainActivity.lifecycleScope,
                                 eglContext = { RtcRuntime.eglBase.eglBaseContext },
+                                onCodecFallback = {
+                                    updateSettings(duoSettings.copy(codec = "h264"))
+                                },
                             ).also {
                                 it.configure(
                                     member = memberState,
@@ -518,6 +526,11 @@ class MainActivity : ComponentActivity() {
                                     codec = duoSettings.codec,
                                     trueColor = duoSettings.trueColor,
                                     hdr = duoSettings.hdr,
+                                    superScreenResolution = duoSettings.superScreenResolution,
+                                    superScreenScale = duoSettings.superScreenScale,
+                                    streamQuality = duoSettings.quality,
+                                    streamBitrateMbps = duoSettings.bitrateMbps,
+                                    streamFps = duoSettings.fps,
                                 )
                             }
                         }
@@ -2824,6 +2837,11 @@ class MainActivity : ComponentActivity() {
             codec = resolved.codec,
             trueColor = resolved.trueColor,
             hdr = resolved.hdr,
+            superScreenResolution = resolved.superScreenResolution,
+            superScreenScale = resolved.superScreenScale,
+            streamQuality = resolved.quality,
+            streamBitrateMbps = resolved.bitrateMbps,
+            streamFps = resolved.fps,
         )
         lifecycleScope.launch { settingsStore.save(resolved) }
     }
@@ -2912,6 +2930,11 @@ class MainActivity : ComponentActivity() {
                 codec = duoSettings.codec,
                 trueColor = duoSettings.trueColor,
                 hdr = duoSettings.hdr,
+                superScreenResolution = duoSettings.superScreenResolution,
+                superScreenScale = duoSettings.superScreenScale,
+                streamQuality = duoSettings.quality,
+                streamBitrateMbps = duoSettings.bitrateMbps,
+                streamFps = duoSettings.fps,
             )
         }.onFailure {
             if (isAuthExpired(it)) sessionExpired = true

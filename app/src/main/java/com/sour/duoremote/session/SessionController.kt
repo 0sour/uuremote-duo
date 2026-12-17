@@ -154,6 +154,7 @@ class SessionController(
      * blocked the first frame; it is only needed once a remote video channel is granted.
      */
     private val eglContext: () -> EglBase.Context,
+    private val onCodecFallback: () -> Unit = {},
 ) {
     var stage by mutableStateOf(SessionStage.IDLE)
         private set
@@ -277,11 +278,14 @@ class SessionController(
         private set
     private var handshakeJob: Job? = null
     private var protocolSequence = 1L
+    /** Whether SimpleAction 25/26 (speaker opened/closed) was sent for this connection. */
+    private var speakerActionSent = false
     private var controlRequestId = 1000L
     private val pendingControlRpcs = ConcurrentHashMap.newKeySet<Long>()
     private val pendingSuperScreenRpcs = ConcurrentHashMap<Long, Boolean>()
     private var superScreenRequestedEnter: Boolean? = null
     private var superScreenTimeoutJob: Job? = null
+    private var superInitialSyncApplied = false
     private var superDesiredResolution = "follow"
     private var superDesiredFps = 60
     private var superDesiredScale = 100
@@ -441,6 +445,7 @@ class SessionController(
         stopStats()
         protocolReady = false
         protocolSequence = 1L
+        speakerActionSent = false
         controlRequestId = 1000L
         pendingControlRpcs.clear()
         resetSuperScreenState()
@@ -533,6 +538,7 @@ class SessionController(
         stopStats()
         protocolReady = false
         protocolSequence = 1L
+        speakerActionSent = false
         controlRequestId = 1000L
         pendingControlRpcs.clear()
         hostCursorCaptureApplied = null
@@ -572,13 +578,32 @@ class SessionController(
         codec: String = "h264",
         trueColor: Boolean = false,
         hdr: Boolean = false,
+        superScreenResolution: String = "follow",
+        superScreenScale: Int = 100,
+        streamQuality: String = "hd",
+        streamBitrateMbps: Int = 0,
+        streamFps: Int = 60,
     ) {
         this.member = member
+        val audioChanged = this.audioPlayback != audioPlayback
         this.audioPlayback = audioPlayback
         this.desiredCodec = if (codec == "h265") "h265" else "h264"
         this.desiredTrueColor = member.allowsTrueColor() && trueColor
         this.desiredHdr = member.allowsHdr() && hdr
+        // Keep the saved super-screen defaults ready for a session that connects while the
+        // host is already in super-screen mode, so resolution/scale apply without touching UI.
+        this.superDesiredResolution = when (superScreenResolution) {
+            "1920x1080", "2560x1440", "3840x2160" -> superScreenResolution
+            else -> "follow"
+        }
+        this.superDesiredScale = superScreenScale.coerceIn(100, 300)
+        this.superDesiredQuality = streamQuality.ifBlank { "hd" }
+        this.superDesiredBitrate = streamBitrateMbps.coerceAtLeast(0)
+        this.superDesiredFps = streamFps.coerceIn(1, 240)
         rtc?.setAudioPlayout(audioPlayback)
+        if (audioChanged && protocolReady) {
+            speakerActionSent = sendSpeakerState(audioPlayback)
+        }
         val lockChanged = this.lockOnDisconnect != lockOnDisconnect
         this.lockOnDisconnect = lockOnDisconnect
         if (lockChanged && protocolReady) {
@@ -1426,8 +1451,12 @@ class SessionController(
     }
 
     fun setAudioPlayout(enabled: Boolean) {
+        val changed = audioPlayback != enabled
         audioPlayback = enabled
         rtc?.setAudioPlayout(enabled)
+        if (changed && protocolReady) {
+            speakerActionSent = sendSpeakerState(enabled)
+        }
     }
 
     /**
@@ -2822,6 +2851,18 @@ class SessionController(
             }
         }
 
+        override fun onCodecFallback(requested: String, actual: String) {
+            if (run != generation) return
+            scope.launch(Dispatchers.Main.immediate) {
+                if (run != generation) return@launch
+                if (desiredCodec == requested) {
+                    desiredCodec = actual
+                    publishHostNotice("当前设备不支持 H.265 解码，已自动回退到 H.264", warning = true)
+                    onCodecFallback()
+                }
+            }
+        }
+
         override fun onRemoteVideoTracks(tracks: List<VideoTrack>) {
             if (run != generation) return
             tracks.forEach { track ->
@@ -2956,6 +2997,23 @@ class SessionController(
                             if (!superScreenActive) applyPhysicalScreenCapture()
                         }
                     }
+                    // Host may still be in super-screen mode from a previous session; apply the
+                    // saved resolution/scale once instead of waiting for a manual UI adjustment.
+                    if (active && !superScreenPending && !superInitialSyncApplied) {
+                        superInitialSyncApplied = true
+                        scope.launch {
+                            delay(250)
+                            if (superScreenActive) {
+                                applySuperScreenDisplay(
+                                    superDesiredResolution,
+                                    superDesiredScale,
+                                    superDesiredQuality,
+                                    superDesiredBitrate,
+                                    superDesiredFps,
+                                )
+                            }
+                        }
+                    }
                     if (superScreenPending && superScreenRequestedEnter == active) {
                         val entering = superScreenRequestedEnter == true
                         superScreenPending = false
@@ -2964,6 +3022,7 @@ class SessionController(
                         superScreenTimeoutJob?.cancel()
                         superScreenTimeoutJob = null
                         if (entering) {
+                            superInitialSyncApplied = true
                             // Apply the chosen super-screen resolution/scale/fps after the
                             // host exposes the new screen; saved host display preferences may
                             // otherwise ignore the values carried by EnterSuperScreenRequest.
@@ -3287,6 +3346,7 @@ class SessionController(
         // source between sessions. The official client explicitly sends CaptureDesktop after
         // the control session is up; do the same so a stale window source cannot stall us.
         if (firstReady) {
+            if (!speakerActionSent) speakerActionSent = sendSpeakerState(audioPlayback)
             if (!lastFileTransferOnly) sendCaptureAction(4, "desktop_on_ready")
             sendAutoLockSetting(lockOnDisconnect, "protocol_ready")
             rtc?.sendProtobufText(
@@ -3867,6 +3927,7 @@ class SessionController(
         remoteScreens = emptyList()
         currentRemoteScreenId = -1
         previousScreenWasSuper = false
+        superInitialSyncApplied = false
     }
 
     private fun sendHostCursorCapture(enabled: Boolean, reason: String) {
@@ -3895,6 +3956,22 @@ class SessionController(
      */
     fun onVideoFrame() {
         lastVideoFrameAt = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * Tells the host whether this controller's speaker is open. The official host only
+     * starts sending its audio track after SimpleAction 25 (SPEAKER_OPENED); 26 closes it.
+     */
+    private fun sendSpeakerState(enabled: Boolean): Boolean {
+        val currentRtc = rtc ?: return false
+        return currentRtc.sendBinary(
+            UuRtcClient.CONTROL_CHANNEL,
+            FileTransferCodec.encodeAction(
+                seq = protocolSequence++,
+                timestamp = System.currentTimeMillis(),
+                action = if (enabled) 25 else 26,
+            ),
+        )
     }
 
     private fun sendCaptureAction(action: Int, reason: String) {
@@ -4100,6 +4177,9 @@ class SessionController(
                     delay(300)
                     return@repeat
                 }
+                if (!speakerActionSent) {
+                    speakerActionSent = sendSpeakerState(audioPlayback)
+                }
                 delay(500)
             }
         }
@@ -4200,6 +4280,7 @@ class SessionController(
         stopStats()
         protocolReady = false
         protocolSequence = 1L
+        speakerActionSent = false
         controlRequestId = 1000L
         pendingControlRpcs.clear()
         hostCursorCaptureApplied = null
